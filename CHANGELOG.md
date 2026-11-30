@@ -1,3 +1,12 @@
+## [1.59.4](https://github.com/pksep/chat_client/compare/v1.59.3...v1.59.4) (2026-11-30)
+
+
+### Bug Fixes
+
+* **ai:** clear the submitted editor content on acceptance ([6049de0](https://github.com/pksep/chat_client/commit/6049de0ee232cb92af75faebf5d213ceea297e38))
+* **ai:** use the Chat session for desktop agent models ([1bb7822](https://github.com/pksep/chat_client/commit/1bb7822176bd0d27406b1750e5ca0da084ff423a))
+* join message tails without a seam at fractional display scales [skip ci] ([c4625fc](https://github.com/pksep/chat_client/commit/c4625fc07fd08d43c9b5b1bd806ba46c70714cd8))
+
 ## [1.59.3](https://github.com/pksep/chat_client/compare/v1.59.2...v1.59.3) (2026-11-27)
 
 
