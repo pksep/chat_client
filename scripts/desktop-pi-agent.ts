@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { createReasoningSummaryReporter } from './desktop-agent-reasoning-summary';
 import type { AgentWorkEntry } from '../src/types/agent-work';
 import { Type } from 'typebox';
+import { z } from 'zod';
 import {
   clampThinkingLevel,
   getSupportedThinkingLevels
@@ -52,6 +53,7 @@ type Request = {
     prompt?: PromptPart[];
     requestId?: number;
     texts?: string[];
+    access?: AgentAccess;
   };
 };
 type PermissionReply = {
@@ -66,8 +68,33 @@ type SessionConfig = {
   options: ConfigChoice[];
 };
 
-const provider = 'codex-lb';
-const providerUrl = 'https://codex-lb.pksep.ru/v1';
+const providerNames = {
+  openai: 'codex-lb',
+  'opencode-go': 'sep-opencode-go',
+  openrouter: 'sep-openrouter'
+} as const;
+const accessSchema = z.object({
+  baseUrl: z.string().url(),
+  token: z.string().min(1)
+});
+type AgentAccess = z.infer<typeof accessSchema>;
+const catalogSchema = z.object({
+  models: z
+    .array(
+      z.object({
+        id: z
+          .string()
+          .regex(
+            /^(?:(?:openai|opencode-go|openrouter)\|)?[\w][\w./:-]{0,179}$/
+          ),
+        name: z.string().min(1),
+        provider: z.enum(['openai', 'opencode-go', 'openrouter']),
+        efforts: z.array(z.string())
+      })
+    )
+    .min(1),
+  defaults: z.object({ quick: z.string() })
+});
 
 class AgentError extends Error {
   constructor(
@@ -95,10 +122,11 @@ const effortLabels: Record<string, string> = {
   max: 'Максимальный'
 };
 
-const agentDir = process.env.SEP_CHAT_PI_DATA_DIR;
-if (!agentDir || !isAbsolute(agentDir))
+const configuredAgentDir = process.env.SEP_CHAT_PI_DATA_DIR;
+if (!configuredAgentDir || !isAbsolute(configuredAgentDir))
   throw new Error('Missing Pi data directory');
 
+const agentDir: string = configuredAgentDir;
 const shell = process.platform === 'win32' ? 'powershell' : 'bash';
 const tools = ['read', 'ls', 'edit', 'write', 'share_file', shell];
 const titles: Record<string, string> = {
@@ -223,24 +251,40 @@ function permissionExtension(cwd: string): ExtensionFactory {
   };
 }
 
-let modelRuntime: ModelRuntime | undefined;
+type ModelConnection = {
+  baseUrl: string;
+  token: string;
+  runtime: ModelRuntime;
+  providers: string[];
+  defaultModel?: string;
+};
 
-async function createModelRuntime(directory: string): Promise<ModelRuntime> {
-  const key =
-    process.env.SEP_CHAT_CODEX_API_KEY?.trim() ||
-    (
-      await readFile(join(directory, 'codex-api-key.txt'), 'utf8').catch(
-        (error: NodeJS.ErrnoException): string => {
-          if (error.code === 'ENOENT') return '';
-          throw error;
-        }
-      )
-    ).trim();
-  if (!key) throw new AgentError('provider_config');
-  delete process.env.SEP_CHAT_CODEX_API_KEY;
+let modelConnection: Promise<ModelConnection> | undefined;
 
-  const response = await fetch(providerUrl + '/models', {
-    headers: { Authorization: 'Bearer ' + key },
+function readAgentAccess(input: unknown): AgentAccess {
+  const result = accessSchema.safeParse(input);
+  if (!result.success) throw new AgentError('provider_config');
+
+  const url = new URL(result.data.baseUrl);
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+  if (
+    url.username ||
+    url.password ||
+    url.hash ||
+    url.search ||
+    (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))
+  ) {
+    throw new AgentError('provider_config');
+  }
+
+  return { baseUrl: url.href.replace(/\/+$/, ''), token: result.data.token };
+}
+
+async function createModelRuntime(
+  access: AgentAccess
+): Promise<ModelConnection> {
+  const response = await fetch(access.baseUrl + '/response-models', {
+    headers: { Authorization: 'Bearer ' + access.token },
     redirect: 'error',
     signal: AbortSignal.timeout(10_000)
   }).catch((): never => {
@@ -248,47 +292,94 @@ async function createModelRuntime(directory: string): Promise<ModelRuntime> {
   });
   if (!response.ok) throw providerError(String(response.status));
 
-  const payload: { data?: unknown } = await response.json();
-  const ids = Array.isArray(payload?.data)
-    ? [
-        ...new Set(
-          payload.data
-            .map((entry: { id?: unknown } | null): unknown => entry?.id)
-            .filter(
-              (id): id is string =>
-                typeof id === 'string' && /^[\w][\w.\/:-]{0,127}$/.test(id)
-            )
-        )
-      ]
-    : [];
-  if (!ids.length) throw new AgentError('provider_catalog');
+  const catalog = catalogSchema.safeParse(await response.json());
+  if (!catalog.success) throw new AgentError('provider_catalog');
 
   const runtime = await ModelRuntime.create({
-    authPath: join(directory, 'auth.json'),
+    authPath: join(agentDir, 'auth.json'),
     modelsPath: null,
     refreshOnCreate: false
   });
-  runtime.registerProvider(provider, {
-    baseUrl: providerUrl,
-    api: 'openai-responses',
-    models: ids.map(id => {
-      const known = runtime.getModel('openai', id);
+  const providers: string[] = [];
+  let defaultModel: string | undefined;
+  for (const provider of Object.keys(providerNames) as Array<
+    keyof typeof providerNames
+  >) {
+    const models = catalog.data.models.filter(
+      model => model.provider === provider
+    );
+    if (!models.length) continue;
 
-      return {
-        id,
-        name: known?.name ?? id,
-        input: known?.input ?? ['text'],
-        reasoning: known?.reasoning ?? false,
-        thinkingLevelMap: known?.thinkingLevelMap,
-        contextWindow: known?.contextWindow ?? 32_768,
-        maxTokens: known?.maxTokens ?? 4_096,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
-      };
-    })
-  });
-  await runtime.setRuntimeApiKey(provider, key);
+    const alias = providerNames[provider];
+    const responses = provider === 'openai';
+    runtime.registerProvider(alias, {
+      baseUrl: access.baseUrl + '/desktop-agent/' + provider + '/v1',
+      api: responses ? 'openai-responses' : 'openai-completions',
+      models: models.map(model => {
+        const id = model.id.replace(/^[^|]+\|/, '');
+        const known = runtime.getModel(provider, id);
+        if (model.id === catalog.data.defaults.quick)
+          defaultModel = alias + '/' + id;
 
-  return runtime;
+        return {
+          id,
+          name: model.name,
+          input: known?.input ?? ['text'],
+          reasoning: model.efforts.length > 0 || (known?.reasoning ?? false),
+          thinkingLevelMap: known?.thinkingLevelMap,
+          contextWindow: known?.contextWindow ?? 32_768,
+          maxTokens: known?.maxTokens ?? 4_096,
+          cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          compat: responses
+            ? undefined
+            : {
+                supportsStore: false,
+                supportsDeveloperRole: false,
+                maxTokensField: 'max_tokens'
+              }
+        };
+      })
+    });
+    await runtime.setRuntimeApiKey(alias, access.token);
+    providers.push(alias);
+  }
+
+  return { ...access, runtime, providers, defaultModel };
+}
+
+async function connectModels(input: unknown): Promise<ModelConnection> {
+  const access = readAgentAccess(input);
+  modelConnection ??= createModelRuntime(access).catch(
+    (error: unknown): never => {
+      modelConnection = undefined;
+      throw error;
+    }
+  );
+  const connection = await modelConnection;
+  if (connection.baseUrl !== access.baseUrl)
+    throw new AgentError('provider_config');
+  if (connection.token !== access.token) {
+    await Promise.all(
+      connection.providers.map(provider =>
+        connection.runtime.setRuntimeApiKey(provider, access.token)
+      )
+    );
+    connection.token = access.token;
+  }
+
+  return connection;
+}
+
+function availableModels(
+  connection: ModelConnection
+): ReturnType<ModelRuntime['getModels']> {
+  return connection.providers.flatMap(provider =>
+    connection.runtime.getModels(provider)
+  );
+}
+
+function modelValue(model: { provider: string; id: string }): string {
+  return model.provider + '/' + model.id;
 }
 
 function isUnavailableAccountEvent(event: unknown): boolean {
@@ -333,24 +424,29 @@ type CatalogModel = ConfigChoice & {
   defaultEffort: string;
 };
 
-async function listModels(): Promise<CatalogModel[]> {
-  const runtime = (modelRuntime ??= await createModelRuntime(agentDir));
-  return runtime.getModels(provider).map(model => ({
-    value: provider + '/' + model.id,
+async function listModels(access: AgentAccess | undefined): Promise<CatalogModel[]> {
+  const models = availableModels(await connectModels(access));
+
+  return models.map(model => ({
+    value: modelValue(model),
     name: model.name,
     efforts: getSupportedThinkingLevels(model).map(effortChoice),
     defaultEffort: clampThinkingLevel(model, 'medium')
   }));
 }
 
-async function translateNotes(texts: string[]): Promise<string[]> {
+async function translateNotes(texts: string[], access: AgentAccess | undefined): Promise<string[]> {
   if (!Array.isArray(texts) || !texts.length || texts.length > 16 ||
       texts.some(text => typeof text !== 'string' || !text.trim() || text.length > 24000)) {
     throw new Error('Некорректные пояснения для перевода.');
   }
 
-  const runtime = (modelRuntime ??= await createModelRuntime(agentDir));
-  const model = session?.model ?? runtime.getModel(provider, 'gpt-6.2-sol') ?? runtime.getModels(provider)[0];
+  const connection = await connectModels(access);
+  const { runtime } = connection;
+  const models = availableModels(connection);
+  const model = session?.model
+    ?? models.find(entry => modelValue(entry) === connection.defaultModel)
+    ?? models[0];
   if (!model) throw new AgentError('provider_catalog');
 
   const response = await runtime.completeSimple(model, {
@@ -369,14 +465,16 @@ async function translateNotes(texts: string[]): Promise<string[]> {
   return result;
 }
 
-function configOptions(active: AgentSession): SessionConfig[] {
+async function configOptions(active: AgentSession): Promise<SessionConfig[]> {
+  const connection = await modelConnection;
+  const models = connection ? availableModels(connection) : [];
   const options: SessionConfig[] = [
     {
       id: 'model',
       category: 'model',
-      currentValue: provider + '/' + active.model?.id,
-      options: (modelRuntime?.getModels(provider) ?? []).map(model => ({
-        value: provider + '/' + model.id,
+      currentValue: active.model ? modelValue(active.model) : '',
+      options: models.map(model => ({
+        value: modelValue(model),
         name: model.name
       }))
     }
@@ -396,6 +494,7 @@ function configOptions(active: AgentSession): SessionConfig[] {
 
 async function openSession(
   directory: string,
+  access: AgentAccess | undefined,
   previousId?: string,
   preferredModel?: string,
   requireApproved = false,
@@ -419,11 +518,12 @@ async function openSession(
     if (!approved?.isFile()) throw new AgentError('project_approval');
   }
 
-  const runtime = (modelRuntime ??= await createModelRuntime(agentDir));
-  const selection = preferredModel?.startsWith(provider + '/')
-    ? runtime.getModel(provider, preferredModel.slice(provider.length + 1))
-    : undefined;
-  const model = selection ?? runtime.getModels(provider)[0];
+  const connection = await connectModels(access);
+  const { runtime } = connection;
+  const models = availableModels(connection);
+  const model = models.find(entry => modelValue(entry) === preferredModel)
+    ?? models.find(entry => modelValue(entry) === connection.defaultModel)
+    ?? models[0];
   if (!model) throw new AgentError('provider_catalog');
 
   const restored = resetContext ? undefined : saved;
@@ -475,7 +575,7 @@ async function openSession(
 
   return {
     sessionId: sessionManager.getSessionId(),
-    configOptions: configOptions(session),
+    configOptions: await configOptions(session),
     restored: Boolean(restored)
   };
 }
@@ -499,11 +599,9 @@ async function configure(
   configId: string,
   value: string
 ): Promise<object> {
-  if (configId === 'model' && value.startsWith(provider + '/')) {
-    const model = modelRuntime?.getModel(
-      provider,
-      value.slice(provider.length + 1)
-    );
+  if (configId === 'model') {
+    const connection = await modelConnection;
+    const model = connection && availableModels(connection).find(entry => modelValue(entry) === value);
     if (!model) throw new Error('Model unavailable');
     await active.setModel(model);
   } else if (configId === 'effort') {
@@ -516,7 +614,7 @@ async function configure(
     throw new Error('Invalid configuration');
   }
 
-  return { configOptions: configOptions(active) };
+  return { configOptions: await configOptions(active) };
 }
 
 async function runPrompt(
@@ -549,7 +647,7 @@ async function runPrompt(
     await previousStreamHandler?.(data, model);
     if (!cancelled && model.api === 'openai-responses') {
       // Штатный повтор Pi продолжает с последнего результата инструмента.
-      if (model.provider === provider && isUnavailableAccountEvent(data)) {
+      if (model.provider === providerNames.openai && isUnavailableAccountEvent(data)) {
         throw new Error('Service temporarily unavailable: preferred_account_unavailable');
       }
       progress.receiveEvent(data);
@@ -778,8 +876,8 @@ async function cancel(): Promise<void> {
 async function handle(request: Request): Promise<object> {
   const params = request.params ?? {};
   if (request.method === 'initialize') return { protocolVersion: 1 };
-  if (request.method === 'models/list') return { models: await listModels() };
-  if (request.method === 'notes/translate') return translateNotes(params.texts ?? []);
+  if (request.method === 'models/list') return { models: await listModels(params.access) };
+  if (request.method === 'notes/translate') return translateNotes(params.texts ?? [], params.access);
   if (request.method === '$/cancel_request') {
     if (promptId !== undefined && promptId === params.requestId) await cancel();
     return {};
@@ -796,9 +894,10 @@ async function handle(request: Request): Promise<object> {
   ) {
     return openSession(
       params.cwd,
+      params.access,
       request.method === 'session/resume' ? params.sessionId : undefined,
       params.preferredModel ??
-        (session?.model ? provider + '/' + session.model.id : undefined),
+        (session?.model ? modelValue(session.model) : undefined),
       params.requireApproved,
       params.resetContext
     );
@@ -820,6 +919,7 @@ async function handle(request: Request): Promise<object> {
   ) {
     promptId = request.id;
     try {
+      await connectModels(params.access);
       return await runPrompt(session, params.prompt);
     } finally {
       promptId = undefined;

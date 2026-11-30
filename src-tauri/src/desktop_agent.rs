@@ -214,9 +214,9 @@ impl AcpTransport {
                         Ok(message["result"].clone())
                     } else {
                         let error = match message["error"]["data"].as_str() {
-                            Some("provider_config") => "Для локального агента не настроено подключение к ИИ. Обычный ИИ-чат доступен во вкладке «Чаты».",
-                            Some("provider_auth") => "Не удалось подключить агента. Проверьте ключ доступа к ИИ.",
-                            Some("provider_access") => "Нет доступа к моделям ИИ. Проверьте права ключа доступа.",
+                            Some("provider_config") => "Не удалось подключить агента к серверу ИИ.",
+                            Some("provider_auth") => "Сессия истекла. Войдите в Чат снова.",
+                            Some("provider_access") => "Нет доступа к выбранной модели ИИ.",
                             Some("provider_limit") => "Достигнут лимит запросов к ИИ. Попробуйте позже.",
                             Some("provider_catalog") => "Нет доступных моделей ИИ для этого подключения.",
                             Some("provider_interrupted") => "Связь с ИИ прервалась до завершения ответа. Если агент мог изменить файлы, проверьте их перед повтором.",
@@ -254,6 +254,7 @@ impl AcpProcess {
         let mut command = Command::new(executable);
         command
             .env("SEP_CHAT_PI_DATA_DIR", directory)
+            .env_remove("SEP_CHAT_CODEX_API_KEY")
             .current_dir(directory)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -423,6 +424,13 @@ fn agent_launch_directory(window: &tauri::WebviewWindow) -> Result<PathBuf, Stri
     Ok(directory)
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentAccess {
+    base_url: String,
+    token: String,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct AgentOpenRequest<'a> {
@@ -431,6 +439,7 @@ struct AgentOpenRequest<'a> {
     preferred_model: Option<String>,
     require_approved: bool,
     reset_context: bool,
+    access: AgentAccess,
 }
 
 fn open_agent_connection(
@@ -468,11 +477,11 @@ fn open_agent_connection(
 }
 
 #[tauri::command]
-pub async fn desktop_agent_models(window: tauri::WebviewWindow) -> Reply {
+pub async fn desktop_agent_models(window: tauri::WebviewWindow, access: AgentAccess) -> Reply {
     tauri::async_runtime::spawn_blocking(move || {
         let directory = agent_data_directory(&window)?;
         let process = AcpProcess::start(&directory, None)?;
-        process.request("models/list", json!({}), REQUEST_TIMEOUT)
+        process.request("models/list", json!({ "access": access }), REQUEST_TIMEOUT)
     })
     .await
     .map_err(|_| "Не удалось загрузить список моделей.".to_string())?
@@ -484,6 +493,7 @@ pub async fn desktop_agent_translate_notes(
     state: State<'_, Arc<DesktopAgentState>>,
     thread_id: String,
     texts: Vec<String>,
+    access: AgentAccess,
 ) -> Reply {
     if texts.is_empty()
         || texts.len() > 16
@@ -498,7 +508,7 @@ pub async fn desktop_agent_translate_notes(
         .ok()
         .filter(|s| !s.process.transport.closed.load(Ordering::Acquire));
     tauri::async_runtime::spawn_blocking(move || {
-        let params = json!({ "texts": texts });
+        let params = json!({ "texts": texts, "access": access });
         if let Some(session) = session {
             return session
                 .process
@@ -520,6 +530,7 @@ pub async fn desktop_agent_pick_directory(
     preferred_model: Option<String>,
     previous_session: Option<String>,
     previous_directory: Option<String>,
+    access: AgentAccess,
 ) -> Result<Option<DesktopAgentConnection>, String> {
     let state = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
@@ -572,6 +583,7 @@ pub async fn desktop_agent_pick_directory(
             preferred_model,
             require_approved: false,
             reset_context: false,
+            access,
         };
         open_agent_connection(&state, thread_id, process, request).map(Some)
     })
@@ -589,6 +601,7 @@ pub async fn desktop_agent_resume_directory(
     previous_session: String,
     preferred_model: Option<String>,
     reset_context: bool,
+    access: AgentAccess,
 ) -> Result<DesktopAgentConnection, String> {
     let state = Arc::clone(state.inner());
     tauri::async_runtime::spawn_blocking(move || {
@@ -627,6 +640,7 @@ pub async fn desktop_agent_resume_directory(
             preferred_model,
             require_approved: true,
             reset_context,
+            access,
         };
         open_agent_connection(&state, thread_id, process, request)
     })
@@ -667,6 +681,7 @@ pub async fn desktop_agent_prompt(
     text: String,
     history_context: Option<String>,
     attachments: Option<Vec<PromptAttachment>>,
+    access: AgentAccess,
 ) -> Reply {
     let attachments = attachments.unwrap_or_default();
     if attachments.len() > 10
@@ -724,7 +739,7 @@ pub async fn desktop_agent_prompt(
             .map_err(|_| "Дождитесь завершения операции.")?;
         let reply = session.process.request(
             "session/prompt",
-            json!({"sessionId": session.id()?, "prompt": prompt}),
+            json!({"sessionId": session.id()?, "prompt": prompt, "access": access}),
             PROMPT_TIMEOUT,
         );
 

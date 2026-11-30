@@ -1,6 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { reactive, shallowReactive } from 'vue';
 import { getAiErrorMessage } from '../services/aiErrorMessages';
+import { getAiServerAccess } from '../services/aiResponseModels';
 import { cachedRussianNote } from '../services/agent-note-language';
 import type { AgentWorkEntry } from '../types/agent-work';
 import {
@@ -32,7 +33,8 @@ export interface DesktopAgentModel extends AgentChoice {
 
 export async function fetchDesktopAgentModels(): Promise<DesktopAgentModel[]> {
   const result = await invoke<{ models: DesktopAgentModel[] }>(
-    'desktop_agent_models'
+    'desktop_agent_models',
+    { access: getAiServerAccess() }
   );
   if (!result?.models?.length) throw new Error('Нет доступных моделей ИИ.');
 
@@ -270,7 +272,12 @@ export async function connectDesktopAgentChat(
     const events = new Channel<AgentEvent>();
     events.onmessage = (event): void =>
       receive(chat, events, event, autoApprove);
-    const args = { threadId: chat.id, events, preferredModel };
+    const args = {
+      threadId: chat.id,
+      events,
+      preferredModel,
+      access: getAiServerAccess()
+    };
     let connection: Connection | null;
 
     if ('savedProject' in directorySelection) {
@@ -488,7 +495,8 @@ export async function sendDesktopAgentPrompt(
             ? `В ответ на: ${replyTo.content}\n\n${content}`
             : content,
           historyContext,
-          attachments
+          attachments,
+          access: getAiServerAccess()
         });
         cancelled = reply.stopReason === 'cancelled';
         if (reply.workLog) {

@@ -25,15 +25,19 @@ const catalogSchema = z.object({
 
 export type ResponseCatalog = z.infer<typeof catalogSchema>;
 
-export async function fetchAiResponseCatalog(
-  signal: AbortSignal
-): Promise<ResponseCatalog> {
+export function getAiServerAccess(): { baseUrl: string; token: string } {
   const base = getConfig().CHAT_MASTRA_URL?.replace(/\/+$/, '');
   const token = getAuthToken() || getStoredChatAccessToken();
   if (!base || !token) throw new Error('Не удалось подключиться к ИИ.');
 
-  const server = base.replace(/\/api$/, '');
-  const response = await fetchWithAiAccess(server + '/response-models', {
+  return { baseUrl: base.replace(/\/api$/, ''), token };
+}
+
+export async function fetchAiResponseCatalog(
+  signal: AbortSignal
+): Promise<ResponseCatalog> {
+  const { baseUrl, token } = getAiServerAccess();
+  const response = await fetchWithAiAccess(baseUrl + '/response-models', {
     headers: { Authorization: 'Bearer ' + token },
     signal: AbortSignal.any([signal, AbortSignal.timeout(12000)])
   });
