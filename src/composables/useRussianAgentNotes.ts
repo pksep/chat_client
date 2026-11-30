@@ -1,5 +1,6 @@
 import { computed, ref, watch, type ComputedRef } from 'vue';
 import { invoke } from '@tauri-apps/api/core';
+import { getAiServerAccess } from '../services/aiResponseModels';
 import {
   cachedRussianNote,
   needsRussianTranslation,
@@ -31,7 +32,8 @@ async function translate(threadId: string, sources: string[]): Promise<void> {
       .then(async (): Promise<void> => {
         const items = await invoke<string[]>('desktop_agent_translate_notes', {
           threadId,
-          texts: batch
+          texts: batch,
+          access: getAiServerAccess()
         });
         batch.forEach((text, index) => {
           const value = items[index]?.trim();

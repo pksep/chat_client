@@ -2251,9 +2251,13 @@ const validateAttachmentSelection = (event: Event): void => {
 const handleSend = async (
   payload?: IContentEditorSendPayload
 ): Promise<void> => {
-  const value = stripHtml(payload?.content ?? draft.value);
+  const submittedDraft = draft.value;
+  const submittedHtml =
+    payload?.content ??
+    contentEditorRef.value?.editor?.getHTML() ??
+    submittedDraft;
+  const value = stripHtml(submittedHtml);
   const submittedForwardDraft = activeForwardDraft.value;
-  const submittedHtml = draft.value;
   const submittedReply = replyMessage.value;
   const editedMessage = editingMessage.value;
   const regularFiles = payload?.files ? Array.from(payload.files) : [];
@@ -2284,17 +2288,20 @@ const handleSend = async (
       composerSubmissions.delete(attempt.key);
     isUploadingAttachments.value = composerSubmissions.has(composerKey.value);
   };
-  const onAccepted = () => {
+  const onAccepted = (): void => {
     accepted = true;
     releaseBusy();
     // Пользователь мог дописать новый текст во время подготовки. Не затираем его.
     if (isAssistantMounted && composerKey.value === attempt.key) {
+      const editor = contentEditorRef.value?.editor;
       if (
-        draft.value === submittedHtml &&
+        (draft.value === submittedDraft || draft.value === submittedHtml) &&
+        (!editor || editor.getHTML() === submittedHtml) &&
         replyMessage.value === submittedReply &&
         editingMessage.value === editedMessage &&
         activeForwardDraft.value === submittedForwardDraft
       ) {
+        editor?.commands.clearContent(false);
         draft.value = '';
         if (replyMessage.value === submittedReply) replyMessage.value = null;
         if (editingMessage.value === editedMessage) editingMessage.value = null;
@@ -2303,7 +2310,8 @@ const handleSend = async (
     } else {
       const saved = composerDrafts.get(attempt.key);
       if (
-        saved?.html === submittedHtml &&
+        saved &&
+        (saved.html === submittedDraft || saved.html === submittedHtml) &&
         saved.reply === submittedReply &&
         saved.editing === editedMessage
       ) {

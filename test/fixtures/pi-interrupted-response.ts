@@ -10,13 +10,77 @@ async function gateway(
   init?: RequestInit
 ): Promise<Response> {
   const request = new Request(input, init);
-  if (request.url === 'https://codex-lb.pksep.ru/v1/models') {
-    return Response.json({ data: [{ id: 'gpt-6.2-sol' }] });
+  const token = request.headers.get('authorization');
+  if (request.url === 'https://chat-ai.invalid/response-models') {
+    if (token !== 'Bearer session-token')
+      return new Response(null, { status: 401 });
+
+    return Response.json({
+      models: [
+        {
+          id: 'gpt-6.2-sol',
+          provider: 'openai',
+          name: 'GPT-6.2 Sol (OpenAI)',
+          efforts: ['low', 'medium', 'high']
+        },
+        {
+          id: 'opencode-go|deepseek-test',
+          provider: 'opencode-go',
+          name: 'DeepSeek (OpenCode Go)',
+          efforts: []
+        }
+      ],
+      defaults: { quick: 'gpt-6.2-sol', advanced: 'gpt-6.2-sol' }
+    });
   }
 
-  if (request.url !== 'https://codex-lb.pksep.ru/v1/responses') {
-    throw new Error('Неожиданный запрос в тесте');
+  if (
+    request.url ===
+    'https://chat-ai.invalid/desktop-agent/opencode-go/v1/chat/completions'
+  ) {
+    const body = await request.json();
+    if (
+      token !== 'Bearer rotated-token' ||
+      body.model !== 'deepseek-test' ||
+      !JSON.stringify(body.messages).includes('kotik.svg')
+    ) {
+      return new Response(null, { status: 400 });
+    }
+
+    const chunk = {
+      id: 'chatcmpl-qa',
+      object: 'chat.completion.chunk',
+      model: body.model,
+      created: 1
+    };
+    return new Response(
+      [
+        {
+          ...chunk,
+          choices: [
+            {
+              index: 0,
+              delta: { role: 'assistant', content: 'Да, помню.' },
+              finish_reason: null
+            }
+          ]
+        },
+        { ...chunk, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }
+      ]
+        .map(entry => 'data: ' + JSON.stringify(entry) + '\n\n')
+        .join('') + 'data: [DONE]\n\n',
+      {
+        headers: { 'Content-Type': 'text/event-stream' }
+      }
+    );
   }
+
+  if (
+    request.url !== 'https://chat-ai.invalid/desktop-agent/openai/v1/responses'
+  )
+    throw new Error('Запрос отправлен вне сервера ИИ-чата.');
+  if (token !== (call >= 4 ? 'Bearer rotated-token' : 'Bearer session-token'))
+    return new Response(null, { status: 401 });
 
   const body = await request.json();
   if (
@@ -202,7 +266,10 @@ async function gateway(
       type: 'response.failed',
       response: {
         status: 'failed',
-        error: { code: 'preferred_account_unavailable', message: 'Preferred account is not available' }
+        error: {
+          code: 'preferred_account_unavailable',
+          message: 'Preferred account is not available'
+        }
       }
     });
   } else if (call === 1 || call === 3) {

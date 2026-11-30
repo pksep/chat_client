@@ -75,8 +75,7 @@ test('агент продолжает после обрывов до и посл
     {
       env: {
         ...process.env,
-        SEP_CHAT_PI_DATA_DIR: directory,
-        SEP_CHAT_CODEX_API_KEY: 'test'
+        SEP_CHAT_PI_DATA_DIR: directory
       },
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'ignore']
@@ -92,13 +91,20 @@ test('агент продолжает после обрывов до и посл
   const summaries: string[] = [];
   let translated = false;
 
-  const send = (value: object): void => {
-    child.stdin.write(JSON.stringify(value) + '\n');
+  const send = (value: { method?: string; params?: object; id: number; result?: object }): void => {
+    const request = value.method
+      ? { ...value, params: { ...value.params, access: {
+          baseUrl: 'https://chat-ai.invalid',
+          token: value.id >= 4 && value.id <= 7 ? 'rotated-token' : 'session-token'
+        } } }
+      : value;
+
+    child.stdin.write(JSON.stringify(request) + '\n');
   };
   const timeout = setTimeout(() => child.kill(), 25_000);
 
   try {
-    send({ id: 1, method: 'session/new', params: { cwd: directory } });
+    send({ id: 100, method: 'models/list' });
     for await (const line of lines) {
       expect(line).not.toContain('PRIVATE_TEST_MARKER');
       // Предупреждения зависимостей пропускаем, как и нативный транспорт.
@@ -131,7 +137,13 @@ test('агент продолжает после обрывов до и посл
       ) {
         notes.push(message.params.update.commentary);
       }
-      if (message.id === 99) {
+      if (message.id === 100) {
+        expect(message.result.models).toEqual([
+          expect.objectContaining({ value: 'codex-lb/gpt-6.2-sol', name: 'GPT-6.2 Sol (OpenAI)' }),
+          expect.objectContaining({ value: 'sep-opencode-go/deepseek-test', name: 'DeepSeek (OpenCode Go)' })
+        ]);
+        send({ id: 1, method: 'session/new', params: { cwd: directory } });
+      } else if (message.id === 99) {
         expect(message.result).toEqual([
           'Готовлю SVG-контуры кота',
           'Реализую преобразование контуров'
@@ -221,6 +233,20 @@ test('агент продолжает после обрывов до и посл
         expect(message.result.outputFiles).toEqual([
           { path: join(directory, 'kotik.svg'), relativePath: 'kotik.svg' }
         ]);
+        send({
+          id: 6,
+          method: 'session/set_config_option',
+          params: { sessionId, configId: 'model', value: 'sep-opencode-go/deepseek-test' }
+        });
+      } else if (message.id === 6) {
+        expect(message.result.configOptions[0].currentValue).toBe('sep-opencode-go/deepseek-test');
+        send({
+          id: 7,
+          method: 'session/prompt',
+          params: { sessionId, prompt: [{ type: 'text', text: 'Ты помнишь файл?' }] }
+        });
+      } else if (message.id === 7) {
+        expect(message.result.responseText).toBe('Да, помню.');
         break;
       }
     }

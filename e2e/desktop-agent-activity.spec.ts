@@ -14,6 +14,14 @@ test('Агенты показывают ход работы, запрос раз
 }, testInfo): Promise<void> => {
   test.skip(testInfo.project.use.isMobile, 'Вкладка «Агенты» доступна на ПК');
   test.setTimeout(90_000);
+  const apiUrl = 'http://127.0.0.1:65530';
+  const aiUrl = 'http://127.0.0.1:4111';
+  await page.route(apiUrl + '/config', route =>
+    route.fulfill({
+      contentType: 'text/plain',
+      body: `VITE_CHAT_API_DOMAIN=${apiUrl}\nVITE_MASTRA_URL=${aiUrl}`
+    })
+  );
   let photo: Buffer | null = null;
   await page.route('**/media/upload-target', route => {
     const body = route.request().postDataJSON();
@@ -38,9 +46,8 @@ test('Агенты показывают ход работы, запрос раз
     })
   );
 
-  await page.addInitScript((): void => {
+  await page.addInitScript(({ apiUrl, aiUrl }): void => {
     localStorage.setItem('erp-theme-color-scheme', 'theme-dark');
-    const apiUrl = 'http://127.0.0.1:65530';
     localStorage.setItem(
       'chat_runtime_organizations',
       JSON.stringify([
@@ -48,6 +55,7 @@ test('Агенты показывают ход работы, запрос раз
           url: apiUrl,
           config: {
             CHAT_API_DOMAIN: apiUrl,
+            CHAT_MASTRA_URL: aiUrl,
             CHAT_WS_DOMAIN: 'ws://127.0.0.1:65530'
           }
         }
@@ -88,10 +96,17 @@ test('Агенты показывают ход работы, запрос раз
               events?: { onmessage: (event: unknown) => void };
               directory?: string;
               previousSession?: string;
+              access?: { baseUrl: string; token: string };
               paths?: string[];
               texts?: string[];
             } = {}
           ): Promise<unknown> => {
+            if (
+              /^desktop_agent_(?:models|pick_directory|resume_directory|prompt|translate_notes)$/.test(command) &&
+              (args.access?.baseUrl !== aiUrl || args.access.token !== 'test-token')
+            ) {
+              throw new Error('Агент не получил текущую сессию Чата.');
+            }
             if (command === 'get_telemetry_os') return 'windows';
             if (command === 'desktop_agent_cancel') {
               window.dispatchEvent(new CustomEvent('agent-test-update', { detail: 'cancel' }));
@@ -309,9 +324,9 @@ test('Агенты показывают ход работы, запрос раз
         }
       }
     });
-  });
+  }, { apiUrl, aiUrl });
 
-  await page.goto('/ai');
+  await page.goto('/ai?organization=' + encodeURIComponent(apiUrl));
 
   const assistant = page.getByTestId('AI-Assistant');
   const thread = assistant.locator('.ai-assistant__conversation');

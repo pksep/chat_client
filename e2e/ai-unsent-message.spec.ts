@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixtures/ai-history';
+import type { Editor } from '@tiptap/core';
 
 test.setTimeout(90_000);
 const first = 'qa-unsent-first',
@@ -379,6 +380,45 @@ test('принятое сообщение очищает редактор до �
   ).toBeVisible();
   await expect(editor(page)).toHaveText('Следующий черновик');
   expect(runs).toBe(1);
+});
+
+test('очищает отправленный текст, когда внешний черновик уже пуст', async ({
+  page
+}): Promise<void> => {
+  const delayed = hold();
+  const input = 'Можешь создать новую задачу на доске задач';
+  await page.route('**/conversations/**', route =>
+    route.fulfill({
+      json: new URL(route.request().url()).pathname.endsWith('/messages')
+        ? snapshot([textMessage('old-answer', quote)])
+        : { generation: 0, deleted: false, protocol: 1 }
+    })
+  );
+  await page.route('**/api/agents/generalAgent/stream*', async route => {
+    await delayed.promise;
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'data: {"type":"finish"}\n\n'
+    });
+  });
+
+  await open(page);
+  await editor(page).evaluate((element, text): void => {
+    const surface = element as HTMLElement & { editor: Editor };
+    surface.editor.commands.setContent(text, { emitUpdate: false });
+  }, input);
+  await page
+    .locator('.ai-assistant__editor .toolbar-button.right:visible')
+    .click();
+
+  try {
+    await expect(page.locator('.ai-assistant__message--user')).toContainText(
+      input
+    );
+    await expect(editor(page)).toHaveText('');
+  } finally {
+    delayed.resolve();
+  }
 });
 
 for (const kind of ['chat', 'task'] as const) {
