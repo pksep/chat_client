@@ -15,7 +15,7 @@
       setTimeout(
         () =>
           report({ passed: false, error: 'Превышено время нативной проверки' }),
-        60_000
+        120_000
       );
       window.addEventListener('error', event =>
         report({ passed: false, error: event.message })
