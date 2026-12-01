@@ -161,16 +161,24 @@ async function checkNotificationLayout() {
         '[aria-label="Закрыть уведомление"]'
       );
       if (!close) throw new Error('Нет кнопки закрытия уведомления');
-      const button = close.getBoundingClientRect();
-      if (
-        !close.contains(
-          document.elementFromPoint(
-            button.x + button.width / 2,
-            button.y + button.height / 2
-          )
-        )
-      )
-        throw new Error('Диалог перекрыл кнопку закрытия уведомления');
+      const hitTarget = () => {
+        const button = close.getBoundingClientRect();
+        return document.elementFromPoint(
+          button.x + button.width / 2,
+          button.y + button.height / 2
+        );
+      };
+      try {
+        await wait(
+          () => close.contains(hitTarget()),
+          'Кнопка закрытия недоступна'
+        );
+      } catch (error) {
+        const hit = hitTarget();
+        throw new Error(
+          `${String(error)}. Вместо кнопки: ${hit?.tagName} ${hit?.getAttribute('class')}`
+        );
+      }
       close.click();
       await wait(
         () => cards().length === 1,
