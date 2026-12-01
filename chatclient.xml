@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<fb version="0.19.6" size="460972">
+<fb version="0.19.6" size="461081">
   <f>
     <added t="I">8</added>
     <cycles t="I">1</cycles>
     <deleted t="I">8</deleted>
+    <error t="S">GET https://api.github.com/repos/pksep/chat_client/pulls/358/reviews?per_page=100: 500 - </error>
     <inserted t="I">8</inserted>
-    <seconds t="F">331.189275169</seconds>
+    <seconds t="F">256.524041305</seconds>
     <version t="S">0.60.0</version>
     <what t="S">judges-summary</what>
-    <when t="T">2026-11-30T14:29:14Z</when>
+    <when t="T">2026-12-01T05:05:36Z</when>
   </f>
   <f>
     <_id t="I">1</_id>
@@ -30493,19 +30494,6 @@
     <when t="T">2026-11-28T04:57:27Z</when>
   </f>
   <f>
-    <_id t="I">1625</_id>
-    <_job t="I">112961</_job>
-    <_time t="T">2026-11-28T05:03:17Z</_time>
-    <_version t="S">0.19.16/0.61.1/0.17.11!0.17.23</_version>
-    <analyzers t="I">18</analyzers>
-    <text t="S">The average number of builds per week (80.4) is decreasing (R=-0.73).
-The average number of commits per week (34.5) is increasing (R=0.23).
-The average number of releases per month (6.4) is decreasing (R=-0.21).
-The average monthly turnover (2.0 developers) is decreasing (R=0.33).</text>
-    <what t="S">assessment</what>
-    <when t="T">2026-11-28T05:03:17Z</when>
-  </f>
-  <f>
     <_id t="I">1626</_id>
     <_job t="I">46154895854</_job>
     <_time t="T">2026-11-28T14:30:21Z</_time>
@@ -30777,19 +30765,6 @@ The average monthly turnover (2.0 developers) is decreasing (R=0.33).</text>
     <who t="I">93074025</who>
   </f>
   <f>
-    <_id t="I">1643</_id>
-    <_job t="I">46438294617</_job>
-    <_time t="T">2026-11-30T14:23:52Z</_time>
-    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
-    <earliest_issue_was_found t="I">1</earliest_issue_was_found>
-    <events_were_scanned t="I">28723354164</events_were_scanned>
-    <latest_issue_was_found t="I">72</latest_issue_was_found>
-    <min_pull_was_found t="I">484</min_pull_was_found>
-    <repository t="I">1053332035</repository>
-    <what t="S">iterate</what>
-    <where t="S">github</where>
-  </f>
-  <f>
     <_id t="I">1644</_id>
     <_job t="I">46438294617</_job>
     <_time t="T">2026-11-30T14:23:56Z</_time>
@@ -30806,5 +30781,31 @@ The average monthly turnover (2.0 developers) is decreasing (R=0.33).</text>
     <total_stars t="I">0</total_stars>
     <what t="S">dimensions-of-terrain</what>
     <when t="T">2026-11-30T14:23:56Z</when>
+  </f>
+  <f>
+    <_id t="I">1645</_id>
+    <_job t="I">113501</_job>
+    <_time t="T">2026-11-30T14:29:35Z</_time>
+    <_version t="S">0.19.16/0.61.1/0.17.11!0.17.23</_version>
+    <analyzers t="I">18</analyzers>
+    <text t="S">The average number of builds per week (80.4) is decreasing (R=-0.73).
+The average number of commits per week (34.5) is increasing (R=0.23).
+The average number of releases per month (6.4) is decreasing (R=-0.21).
+The average monthly turnover (2.0 developers) is decreasing (R=0.33).</text>
+    <what t="S">assessment</what>
+    <when t="T">2026-11-30T14:29:35Z</when>
+  </f>
+  <f>
+    <_id t="I">1646</_id>
+    <_job t="I">46579783162</_job>
+    <_time t="T">2026-12-01T05:01:27Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <earliest_issue_was_found t="I">1</earliest_issue_was_found>
+    <events_were_scanned t="I">28784641225</events_were_scanned>
+    <latest_issue_was_found t="I">72</latest_issue_was_found>
+    <min_pull_was_found t="I">484</min_pull_was_found>
+    <repository t="I">1053332035</repository>
+    <what t="S">iterate</what>
+    <where t="S">github</where>
   </f>
 </fb>
