@@ -39,6 +39,11 @@
     @close="closeIosInstallHelp"
   />
 
+  <DesktopInstallPromptModal
+    v-if="showDesktopInstallPrompt"
+    @close="desktopInstallDismissed = true"
+  />
+
   <NotificationStack />
 </template>
 <script lang="ts" setup>
@@ -51,6 +56,7 @@ import {
   ref
 } from 'vue';
 import { Capacitor } from '@capacitor/core';
+import { isTauri } from '@tauri-apps/api/core';
 import NotificationStack from './components/UI/NotificationStack.vue';
 import DesktopTitleBar from './components/Desktop/DesktopTitleBar.vue';
 import DesktopMediaPermissionDialog from './components/Desktop/DesktopMediaPermissionDialog.vue';
@@ -62,6 +68,7 @@ import ChatContainerRoot from './ChatContainerRoot.vue';
 import { useIosInstallPrompt } from './composables/useIosInstallPrompt';
 import { areChatConfigsEqual, setConfig } from './services/useConfig';
 import {
+  authedUser,
   clearErpAuthSession,
   clearBootstrapErpSession,
   consumeAuthRedirectStartupShellSkip,
@@ -91,12 +98,17 @@ import {
   prepareMessageExperience,
   prepareMessageListAfterPaint
 } from './utils/load-message-list';
+import { desktopBrowserPlatform } from './utils/desktop-app-downloads';
+import { open as isCallOpen } from './services/useCallState';
 
 const AuthorizationScreen = defineAsyncComponent(
   () => import('./components/AuthorizationScreen.vue')
 );
 const IosInstallPromptModal = defineAsyncComponent(
   () => import('./components/Menu/IosInstallPromptModal.vue')
+);
+const DesktopInstallPromptModal = defineAsyncComponent(
+  () => import('./components/Menu/DesktopInstallPromptModal.vue')
 );
 
 const ORGANIZATIONS_KEY = 'chat_runtime_organizations';
@@ -150,6 +162,25 @@ const isStartupShellVisible = ref(
   !shouldSkipStartupShell && Boolean(startupShellElement)
 );
 const isChatContentReady = ref(false);
+const desktopInstallDismissed = ref(false);
+const navigation = performance.getEntriesByType('navigation')[0] as
+  | PerformanceNavigationTiming
+  | undefined;
+const offerDesktopInstall =
+  navigation?.type === 'reload' &&
+  !isTauri() &&
+  !Capacitor.isNativePlatform() &&
+  desktopBrowserPlatform(navigator) !== 'mobile';
+const showDesktopInstallPrompt = computed(
+  () =>
+    offerDesktopInstall &&
+    !desktopInstallDismissed.value &&
+    !isStartupShellVisible.value &&
+    !isBootstrapping.value &&
+    isChatContentReady.value &&
+    !!authedUser.value &&
+    !isCallOpen.value
+);
 let isAuthorizationReady = false;
 const identifierValue = ref('');
 const passwordValue = ref('');
