@@ -163,11 +163,7 @@ const isStartupShellVisible = ref(
 );
 const isChatContentReady = ref(false);
 const desktopInstallDismissed = ref(false);
-const navigation = performance.getEntriesByType('navigation')[0] as
-  | PerformanceNavigationTiming
-  | undefined;
 const offerDesktopInstall =
-  navigation?.type === 'reload' &&
   !isTauri() &&
   !Capacitor.isNativePlatform() &&
   desktopBrowserPlatform(navigator) !== 'mobile';

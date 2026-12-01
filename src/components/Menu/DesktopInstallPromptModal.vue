@@ -32,7 +32,8 @@
         <Icon :name="IconNameEnum.crossLarge" aria-hidden="true" />
       </button>
       <p id="desktop-install-description">
-        Установите СЭП Чат для наиболее стабильной работы
+        Установите СЭП Чат<br />
+        для наиболее стабильной работы
       </p>
       <div class="desktop-install-prompt__installers">
         <a
@@ -76,43 +77,38 @@ const closeOnBackdrop = (event: MouseEvent) => {
 
 <style scoped>
 .desktop-install-prompt {
+  --dialog-padding: 30px;
+  --installer-surface: var(--table-surface-header);
   box-sizing: border-box;
   position: fixed;
   inset: 0;
   margin: auto;
-  width: min(646px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - 32px));
   max-width: none;
   max-height: calc(100dvh - 32px);
-  padding: clamp(20px, 5.5vw, 40px);
+  padding: var(--dialog-padding);
   overflow: auto;
-  border: 1px solid var(--border-subtle, transparent);
-  border-radius: 28px;
+  border: 0;
+  border-radius: 20px;
+  box-shadow: inset 0 0.5px 0 var(--border-table);
   background: var(--surface-overlay);
   color: var(--text-primary);
-  --installer-surface: #f0f5fd;
-  --installer-accent: #6393ff;
 }
 
 .desktop-install-prompt::backdrop {
-  background: rgb(26 33 51 / 42%);
-}
-
-:is(.theme-dark, [data-theme='dark']) .desktop-install-prompt {
-  border-color: #505970;
-  --installer-surface: #242837;
-  --installer-accent: #a4c4ff;
+  background: rgb(28 38 53 / 40%);
 }
 
 .desktop-install-prompt__header {
   display: flex;
   align-items: center;
-  gap: 20px;
-  padding-right: 28px;
+  gap: 15px;
+  padding-right: 31px;
 }
 
 .desktop-install-prompt__logo {
-  width: 70px;
-  height: 70px;
+  width: 52px;
+  height: 52px;
   flex-shrink: 0;
 }
 
@@ -127,9 +123,9 @@ const closeOnBackdrop = (event: MouseEvent) => {
 
 .desktop-install-prompt__header h2 {
   margin: 0;
-  font-size: clamp(20px, 4vw, 28px);
-  line-height: 1.22;
-  font-weight: 750;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
 }
 
 .desktop-install-prompt__header h2:focus {
@@ -142,54 +138,54 @@ const closeOnBackdrop = (event: MouseEvent) => {
 
 .desktop-install-prompt__close {
   position: absolute;
-  inset: 32px 32px auto auto;
+  top: calc(var(--dialog-padding) - 8px);
+  right: calc(var(--dialog-padding) - 8px);
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  color: var(--icon-secondary);
+  width: 32px;
+  height: 32px;
+  color: var(--text-secondary);
   cursor: pointer;
 }
 
 .desktop-install-prompt__close :deep(svg) {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
 }
 
 #desktop-install-description {
-  margin: 28px 0;
-  font-size: clamp(17px, 3.2vw, 22px);
-  font-weight: 350;
-  line-height: 1.22;
-  text-wrap: balance;
+  margin: 20px 0;
+  font-size: 16px;
+  font-weight: 300;
+  line-height: 19.5px;
 }
 
 .desktop-install-prompt__installers {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 12px;
 }
 
 .desktop-install-prompt__installers a {
   display: grid;
-  gap: 5px;
+  gap: 3px;
   align-content: center;
   box-sizing: border-box;
-  min-height: 76px;
-  padding: 10px 18px;
-  border: 1px solid var(--installer-accent);
-  border-radius: 14px;
+  min-height: 56px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--action-primary-bg);
   background: var(--installer-surface);
   color: inherit;
   text-decoration: none;
-  line-height: 1.2;
+  line-height: 1.3;
 }
 
 .desktop-install-prompt__installers a:hover {
   background: color-mix(
     in srgb,
     var(--installer-surface) 86%,
-    var(--installer-accent)
+    var(--action-primary-bg)
   );
 }
 
@@ -199,33 +195,22 @@ const closeOnBackdrop = (event: MouseEvent) => {
 }
 
 .desktop-install-prompt__installers strong {
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .desktop-install-prompt__installers span {
-  color: var(--installer-accent);
-  font-size: 16px;
+  color: var(--text-brand);
+  font-size: 12px;
+  font-weight: 400;
 }
 
-@media (max-width: 500px) {
+@media (max-width: 440px) {
   .desktop-install-prompt {
-    border-radius: 20px;
+    --dialog-padding: 20px;
   }
   .desktop-install-prompt__installers {
     grid-template-columns: 1fr;
-    gap: 10px;
-  }
-  .desktop-install-prompt__installers a {
-    min-height: 58px;
-  }
-  .desktop-install-prompt__close {
-    top: 10px;
-    right: 10px;
-  }
-  .desktop-install-prompt__logo {
-    width: 52px;
-    height: 52px;
   }
 }
 </style>
