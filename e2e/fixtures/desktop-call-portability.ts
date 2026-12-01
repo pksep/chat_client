@@ -88,20 +88,26 @@ async function checkNotificationLayout() {
   const cards = () => [
     ...document.querySelectorAll<HTMLElement>('[data-testid="Notification"]')
   ];
+  const isIn = (card: HTMLElement, target: HTMLElement) =>
+    card.closest('.app-notification-stack')?.parentElement === target;
   const bounds = () => cards().map(card => card.getBoundingClientRect());
   const verify = async (target: HTMLElement) => {
     await wait(
       () =>
         cards().length === 2 &&
         cards().every(
-          card =>
-            card.parentElement === target &&
-            card.getBoundingClientRect().height > 0
+          card => isIn(card, target) && card.getBoundingClientRect().height > 0
         ),
       'Уведомления не появились в нужном слое'
     );
     const [first, second] = bounds();
-    if (first.height !== 48 || second.height < 48 || second.height > 144)
+    // Системный масштаб и шрифт могут добавить вторую строку короткому тексту.
+    if (
+      first.height < 47 ||
+      first.height > 70 ||
+      second.height < 47 ||
+      second.height > 144
+    )
       throw new Error(
         `Вытянутая карточка уведомления: ${first.height}, ${second.height}`
       );
@@ -143,6 +149,14 @@ async function checkNotificationLayout() {
       const regular = await verify(document.body);
       modal.showModal();
       const overDialog = await verify(modal);
+      await report({
+        step: dark ? 'native-notifications-dark' : 'native-notifications-light',
+        passed: true,
+        regular,
+        overDialog,
+        viewport: { width: innerWidth, height: innerHeight },
+        userAgent: navigator.userAgent
+      });
       const close = cards()[0].querySelector<HTMLButtonElement>(
         '[aria-label="Закрыть уведомление"]'
       );
@@ -164,17 +178,9 @@ async function checkNotificationLayout() {
       );
       modal.close();
       await wait(
-        () => cards()[0]?.parentElement === document.body,
+        () => !!cards()[0] && isIn(cards()[0], document.body),
         'Уведомление не вернулось из закрывшегося диалога'
       );
-      await report({
-        step: dark ? 'native-notifications-dark' : 'native-notifications-light',
-        passed: true,
-        regular,
-        overDialog,
-        viewport: { width: innerWidth, height: innerHeight },
-        userAgent: navigator.userAgent
-      });
       closeNotification();
       if (!dark) {
         await mainWindow.setSize(new LogicalSize(440, 680));

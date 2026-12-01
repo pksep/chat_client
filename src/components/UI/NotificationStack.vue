@@ -1,29 +1,26 @@
 <template>
   <Teleport :to="target">
-    <AppNotification
-      v-for="(notification, index) in state.items"
-      :key="notification.key"
-      ref="notificationRefs"
-      class="app-notification-stack__item"
-      :style="getNotificationStyle(index)"
-      :notification="notification"
-      :data-testid="props.dataTestid"
-      @pointerenter="pauseNotificationTimeout(notification.key)"
-      @pointerleave="resumeNotificationTimeout(notification.key)"
-      @close="closeNotification(notification.key)"
-    />
+    <div
+      v-if="state.items.length"
+      ref="layer"
+      class="app-notification-stack"
+      :popover="supportsPopover ? 'manual' : undefined"
+    >
+      <AppNotification
+        v-for="notification in state.items"
+        :key="notification.key"
+        :notification="notification"
+        :data-testid="props.dataTestid"
+        @pointerenter="pauseNotificationTimeout(notification.key)"
+        @pointerleave="resumeNotificationTimeout(notification.key)"
+        @close="closeNotification(notification.key)"
+      />
+    </div>
   </Teleport>
 </template>
 
 <script setup lang="ts">
-import {
-  nextTick,
-  onBeforeUnmount,
-  onMounted,
-  ref,
-  shallowRef,
-  watch
-} from 'vue';
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import AppNotification from './AppNotification.vue';
 import { useNotifications } from '../../composables/useNotifications';
 
@@ -37,11 +34,8 @@ const {
   resumeNotificationTimeout
 } = useNotifications();
 const target = shallowRef<HTMLElement | string>('body');
-const notificationRefs = ref<
-  { showPopover: () => void; element: HTMLElement | null }[]
->([]);
-const heights = ref<number[]>([]);
-let resizeObserver: ResizeObserver | undefined;
+const layer = ref<HTMLElement | null>(null);
+const supportsPopover = typeof HTMLElement.prototype.showPopover === 'function';
 let dialogs: HTMLDialogElement[] = [];
 let observer: MutationObserver | undefined;
 
@@ -51,11 +45,6 @@ const trackDialog = (dialog: HTMLDialogElement) => {
 };
 
 onMounted(() => {
-  resizeObserver = new ResizeObserver(() => {
-    heights.value = notificationRefs.value.map(
-      item => item.element?.offsetHeight || 48
-    );
-  });
   document
     .querySelectorAll<HTMLDialogElement>('dialog:modal')
     .forEach(trackDialog);
@@ -92,33 +81,46 @@ onMounted(() => {
 });
 
 watch(
-  [target, () => state.items.map(item => item.key).join(',')],
-  async () => {
-    await nextTick();
-    notificationRefs.value.forEach(notification => notification.showPopover());
-    resizeObserver?.disconnect();
-    notificationRefs.value.forEach(notification => {
-      if (notification.element) resizeObserver?.observe(notification.element);
-    });
-    heights.value = notificationRefs.value.map(
-      item => item.element?.offsetHeight || 48
-    );
+  [target, layer],
+  () => {
+    if (
+      supportsPopover &&
+      layer.value?.isConnected &&
+      !layer.value.matches(':popover-open')
+    ) {
+      layer.value.showPopover();
+    }
   },
-  { flush: 'post', immediate: true }
+  { flush: 'post' }
 );
 
 onBeforeUnmount(() => {
   observer?.disconnect();
-  resizeObserver?.disconnect();
-});
-
-const getNotificationStyle = (index: number) => ({
-  position: 'fixed',
-  top: `calc(var(--notification-viewport-top, 0px) + ${16 + heights.value.slice(0, index).reduce((sum, height) => sum + height + 8, 0)}px)`,
-  right: '16px',
-  left: 'auto',
-  bottom: 'auto',
-  margin: '0',
-  zIndex: `${3000 - index}`
 });
 </script>
+
+<style scoped>
+.app-notification-stack {
+  position: fixed;
+  inset: calc(var(--notification-viewport-top, 0px) + 16px) 16px auto auto;
+  z-index: 3000;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(320px, calc(100vw - 32px));
+  /* WKWebView может растянуть top-layer элемент. Размер карточек задаёт flex. */
+  height: 0;
+  min-height: 0;
+  max-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  pointer-events: none;
+}
+.app-notification-stack[popover]:not(:popover-open) {
+  display: none;
+}
+</style>

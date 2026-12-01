@@ -246,6 +246,7 @@ jobs:
           path: |
             test-results-native/call-portability-*/report.json
             test-results-native/call-portability-*/native-call.png
+            test-results-native/call-portability-*/native-notification-*.png
           if-no-files-found: warn
           retention-days: 7
 

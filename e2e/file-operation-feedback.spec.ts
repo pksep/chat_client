@@ -300,7 +300,7 @@ test('уведомления, полученные до открытия инт�
   expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height + 8);
 });
 
-test('уведомление о выходе из звонка не заполняет высоту при установленных отступах popover', async ({
+test('уведомление о выходе из звонка сохраняет высоту и кнопку закрытия поверх диалога', async ({
   page
 }) => {
   await open(page);
@@ -317,17 +317,26 @@ test('уведомление о выходе из звонка не заполн
     }, dark);
     const card = page.getByTestId('Notification');
     await expect(card).toBeVisible();
-    // Проверяем, что два вертикальных inset не растягивают popover с коротким текстом.
     await card.evaluate(element => {
       element.dispatchEvent(new PointerEvent('pointerenter'));
-      element.style.bottom = '0px';
+      const dialog = document.createElement('dialog');
+      dialog.className = 'notification-test-dialog';
+      dialog.style.cssText = 'height:70vh;width:50vw;transform:translateZ(0)';
+      document.body.append(dialog);
+      dialog.showModal();
     });
+    await expect(
+      page.locator('.notification-test-dialog').getByTestId('Notification')
+    ).toBeVisible();
     const box = await card.boundingBox();
     expect(box!.height).toBeLessThanOrEqual(64);
     expect(box!.width).toBe(Math.min(320, width - 32));
     expect(box!.y).toBe(16);
     await card.getByRole('button', { name: 'Закрыть уведомление' }).click();
     await expect(card).toHaveCount(0);
+    await page
+      .locator('.notification-test-dialog')
+      .evaluate(dialog => dialog.remove());
   }
 });
 

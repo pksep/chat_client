@@ -1,7 +1,5 @@
 <template>
   <div
-    ref="element"
-    popover="manual"
     :id="String(notification.key)"
     class="push-notification-yui-kit app-notification"
     :class="`push-notification-yui-kit_${notification.type}`"
@@ -38,7 +36,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed } from 'vue';
 import { Icon, IconNameEnum, MessageTypeEnum } from '@pksep/yui';
 import type { INotificationItem } from '../../composables/useNotifications';
 
@@ -47,7 +45,6 @@ const props = withDefaults(
   { dataTestid: 'Notification' }
 );
 defineEmits<{ close: [] }>();
-const element = ref<HTMLElement | null>(null);
 const text = computed(() => {
   const { title, description } = props.notification;
   return !title ||
@@ -65,20 +62,14 @@ const icon = computed(
       [MessageTypeEnum.info]: IconNameEnum.info
     })[props.notification.type]
 );
-const showPopover = () => {
-  if (element.value?.isConnected && !element.value.matches(':popover-open'))
-    element.value.showPopover();
-};
-defineExpose({ showPopover, element });
-onMounted(showPopover);
 </script>
 
 <style scoped>
 .app-notification {
   --notification-color: var(--action-primary-bg);
   box-sizing: border-box;
-  width: min(320px, calc(100vw - 32px));
-  height: fit-content;
+  flex: none;
+  width: 100%;
   max-height: calc(100dvh - var(--notification-viewport-top, 0px) - 32px);
   overflow-y: auto;
   min-height: 48px;
@@ -90,8 +81,6 @@ onMounted(showPopover);
   box-shadow: 0 4px 9.8px rgb(0 0 0 / 5%);
   outline: 0;
   pointer-events: auto;
-}
-.app-notification:popover-open {
   display: grid;
   grid-template-columns: 29px minmax(0, 1fr) 16px;
   gap: 5px;

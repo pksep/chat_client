@@ -70,11 +70,16 @@ const api = Bun.serve({
     const report = await request.json();
     reports.push(report);
     console.log(JSON.stringify(report));
-    if (report.step === 'native-grid' && process.platform === 'darwin') {
+    const screenshotName = {
+      'native-grid': 'native-call.png',
+      'native-notifications-light': 'native-notification-light.png',
+      'native-notifications-dark': 'native-notification-dark.png'
+    }[String(report.step)];
+    if (screenshotName && process.platform === 'darwin') {
       try {
         execFileSync('/usr/sbin/screencapture', [
           '-x',
-          path.join(root, 'native-call.png')
+          path.join(root, screenshotName)
         ]);
       } catch (error) {
         console.log(
