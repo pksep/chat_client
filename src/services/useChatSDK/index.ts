@@ -1089,7 +1089,13 @@ export class ChatSDK {
           if (isAuthError(error)) {
             if (this.authRecoveryInFlight) return;
             if (authReconnectAttempted) {
-              await handleConfirmedInactiveSession();
+              if (
+                !(await handleConfirmedInactiveSession()) &&
+                this.socket === socket
+              ) {
+                authReconnectAttempted = false;
+                this.socketReconnect.schedule('auth_refresh_unavailable');
+              }
               rejectOnce(error);
               return;
             }
@@ -1110,7 +1116,8 @@ export class ChatSDK {
                 return;
               }
 
-              await handleConfirmedInactiveSession();
+              if (!(await handleConfirmedInactiveSession()))
+                authReconnectAttempted = false;
               rejectOnce(error);
             } catch (refreshError) {
               authReconnectAttempted = false;

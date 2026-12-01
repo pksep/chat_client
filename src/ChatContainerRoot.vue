@@ -790,11 +790,8 @@ const runAppInitialization = async () => {
       }
       try {
         const refreshed = await tryRefreshErpSession();
-        if (!refreshed) {
-          await handleConfirmedInactiveSession();
-          return;
-        }
-        authData = refreshed;
+        if (refreshed) authData = refreshed;
+        else if (await handleConfirmedInactiveSession()) return;
       } catch (error) {
         console.warn(
           'Не удалось обновить сессию при запуске, открываем сохранённый чат:',

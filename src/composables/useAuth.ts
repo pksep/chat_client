@@ -1044,7 +1044,7 @@ const scheduleSharedTokenRefresh = (token: string): void => {
 
     void tryRefreshErpSession()
       .then(refreshed => {
-        if (!refreshed) return handleConfirmedInactiveSession();
+        if (!refreshed) return confirmInactiveSessionAndRetry(token);
       })
       .catch(error => {
         console.warn(
@@ -1061,8 +1061,53 @@ const scheduleSharedTokenRefresh = (token: string): void => {
   }, delayMs);
 };
 
-export const handleConfirmedInactiveSession = async (): Promise<void> => {
-  await endChatSession(true, true, 'auth_inactive');
+let inactiveSessionCheck: {
+  revision: number;
+  promise: Promise<boolean>;
+} | null = null;
+
+export const handleConfirmedInactiveSession = (): Promise<boolean> => {
+  if (isEndingSession) return Promise.resolve(true);
+  const revision = authSessionRevision;
+  if (inactiveSessionCheck?.revision === revision)
+    return inactiveSessionCheck.promise;
+  const token = getAuthToken() || getStoredChatAccessToken();
+  const promise = (async () => {
+    try {
+      // Отказ запроса или refresh сам по себе не подтверждает выход из аккаунта.
+      if (token && (await validateChatToken(token))) return false;
+    } catch (error) {
+      console.warn('Не удалось проверить сессию чата, вход сохранён:', error);
+      return false;
+    }
+    if (
+      authSessionRevision !== revision ||
+      (getAuthToken() || getStoredChatAccessToken()) !== token ||
+      sessionRefreshPromise
+    )
+      return false;
+    // Устаревший ответ не должен отзывать refresh-cookie на сервере.
+    await endChatSession(false, true, 'auth_inactive');
+    return true;
+  })().finally(() => {
+    if (inactiveSessionCheck?.promise === promise) inactiveSessionCheck = null;
+  });
+  inactiveSessionCheck = { revision, promise };
+  return promise;
+};
+
+const confirmInactiveSessionAndRetry = async (token: string): Promise<void> => {
+  const inactive = await handleConfirmedInactiveSession();
+  if (
+    !inactive &&
+    !proactiveRefreshTimer &&
+    (getAuthToken() || getStoredChatAccessToken()) === token
+  ) {
+    proactiveRefreshTimer = setTimeout(
+      () => scheduleSharedTokenRefresh(token),
+      5000
+    );
+  }
 };
 
 export const withAuthResponseRefresh = async (

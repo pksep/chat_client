@@ -16,7 +16,8 @@ import {
   withAuthResponseRefresh,
   setAuthUser,
   getAuthUser,
-  loginWithQrToken
+  loginWithQrToken,
+  handleConfirmedInactiveSession
 } from '../src/composables/useAuth';
 import {
   getAuthToken,
@@ -127,6 +128,62 @@ describe('обновление общей сессии чата', () => {
     clearChatAuthSession();
     useLogout();
     mock.restore();
+  });
+
+  test('401 отдельного запроса не завершает активную сессию, подтверждённую сервером', async () => {
+    const token = sharedToken('still-active');
+    setAuthToken(token, 900);
+    saveChatAuthSession({ token, user, source: 'chat_credentials' });
+    const requests: string[] = [];
+    globalThis.fetch = mock(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requests.push(url);
+      return url.endsWith('/auth/session')
+        ? Response.json(user)
+        : Response.json({ code: 'CHAT_REFRESH_MISSING' }, { status: 401 });
+    }) as typeof fetch;
+    const response = await withAuthResponseRefresh(
+      async () => new Response(null, { status: 401 })
+    );
+    expect(response.status).toBe(401);
+    expect(requests).toEqual([
+      'http://chat.test/api/auth/refresh',
+      'http://chat.test/api/auth/session'
+    ]);
+    expect(getChatAuthSession()?.token).toBe(token);
+    expect(getAuthToken()).toBe(token);
+  });
+
+  test('запоздалое подтверждение 401 не завершает уже обновлённую сессию', async () => {
+    const oldToken = sharedToken('confirmation-old');
+    const newToken = sharedToken('confirmation-new');
+    setAuthToken(oldToken, 900);
+    saveChatAuthSession({ token: oldToken, user, source: 'chat_credentials' });
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    globalThis.fetch = mock(async () => {
+      await gate;
+      return new Response(null, { status: 401 });
+    }) as typeof fetch;
+    const confirmation = handleConfirmedInactiveSession();
+    setAuthToken(newToken, 900);
+    saveChatAuthSession({ token: newToken, user, source: 'chat_credentials' });
+    release();
+    await expect(confirmation).resolves.toBe(false);
+    expect(getChatAuthSession()?.token).toBe(newToken);
+  });
+
+  test('недоступность проверки сессии не подтверждает необходимость выхода', async () => {
+    const token = sharedToken('confirmation-offline');
+    setAuthToken(token, 900);
+    saveChatAuthSession({ token, user, source: 'chat_credentials' });
+    globalThis.fetch = mock(
+      async () => new Response(null, { status: 503 })
+    ) as typeof fetch;
+    await expect(handleConfirmedInactiveSession()).resolves.toBe(false);
+    expect(getChatAuthSession()?.token).toBe(token);
   });
 
   for (const activeUser of [true, false]) {

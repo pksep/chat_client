@@ -106,7 +106,9 @@ for (const intent of ['manual_user', 'auth_inactive'] as const) {
           url: String(url),
           body: init?.body ? JSON.parse(String(init.body)) : undefined
         });
-        return Response.json({ ok: true });
+        return String(url).endsWith('/auth/session')
+          ? new Response(null, { status: 401 })
+          : Response.json({ ok: true });
       }
     ) as typeof fetch;
     setAuthToken('test-secret-token', 900);
@@ -121,26 +123,33 @@ for (const intent of ['manual_user', 'auth_inactive'] as const) {
         : auth.handleConfirmedInactiveSession;
     await Promise.all([end(), end()]);
     const logout = requests.filter(r => r.url.endsWith('/auth/logout'));
-    expect(logout).toHaveLength(1);
-    expect(logout[0].body).toEqual({
-      clientIntent: intent,
-      clientAttemptId: expect.stringMatching(/^logout-/)
-    });
-    expect(JSON.stringify(logout[0].body)).not.toContain('test-secret-token');
+    const manual = intent === 'manual_user';
+    expect(logout).toHaveLength(manual ? 1 : 0);
+    expect(requests.filter(r => r.url.endsWith('/auth/session'))).toHaveLength(
+      manual ? 0 : 1
+    );
     const events = requests
       .filter(r => r.url.endsWith('/telemetry/events'))
       .flatMap(r => r.body.events);
-    expect(events).toContainEqual(
+    const endEvent = events.find(
+      event => event.name === 'auth.session.end_requested'
+    );
+    expect(endEvent).toEqual(
       expect.objectContaining({
         name: 'auth.session.end_requested',
-        traceId: logout[0].body.clientAttemptId,
+        traceId: expect.stringMatching(/^logout-/),
         payload: {
           clientIntent: intent,
-          clientAttemptId: logout[0].body.clientAttemptId,
-          logoutOnServer: true
+          clientAttemptId: endEvent?.traceId,
+          logoutOnServer: manual
         }
       })
     );
+    if (manual)
+      expect(logout[0].body).toEqual({
+        clientIntent: intent,
+        clientAttemptId: endEvent.traceId
+      });
     expect(location.replace).toHaveBeenCalledTimes(1);
   });
 }
