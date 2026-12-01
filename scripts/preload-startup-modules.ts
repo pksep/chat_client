@@ -14,7 +14,7 @@ export const preloadStartupModules = (): Plugin => {
       order: 'post',
       handler(html, context) {
         const bundle = context.bundle;
-        if (!bundle) return;
+        if (!bundle || context.path !== '/index.html') return;
         const main = Object.values(bundle).find(
           chunk =>
             chunk.type === 'chunk' &&

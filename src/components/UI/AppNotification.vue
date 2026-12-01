@@ -70,7 +70,10 @@ const icon = computed(
   box-sizing: border-box;
   flex: none;
   width: 100%;
-  max-height: calc(100dvh - var(--notification-viewport-top, 0px) - 32px);
+  max-height: var(
+    --notification-max-height,
+    calc(100dvh - var(--notification-viewport-top, 0px) - 32px)
+  );
   overflow-y: auto;
   min-height: 48px;
   padding: 10px 10px 10px 15px;

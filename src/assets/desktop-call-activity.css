@@ -1,0 +1,26 @@
+html[data-theme],
+html,
+body {
+  margin: 0;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+body {
+  box-sizing: border-box;
+  width: 100vw;
+  padding: 8px;
+  min-height: 0;
+  height: auto;
+}
+
+#call-activity {
+  --notification-max-height: 120px;
+  width: min(320px, 100%);
+  margin-left: auto;
+}
+
+#call-activity > div {
+  cursor: pointer;
+}

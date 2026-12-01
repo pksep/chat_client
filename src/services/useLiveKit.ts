@@ -54,6 +54,7 @@ import {
 import { prewarmCallBackgroundAssets } from './callBackgroundWarmup';
 import { createMediapipeMulticlassBackgroundTrackProcessor } from './mediapipeMulticlassBackgroundTrackProcessor';
 import { copyTextToClipboard } from '../utils/copyTextToClipboard';
+import { callPresenceNotification } from '../utils/call-presence-notification';
 import {
   buildPublicGroupCallInviteUrl,
   parseGroupCallInviteUrl
@@ -4161,12 +4162,7 @@ const showGroupCallPresenceNotification = (
   const participantName = resolveParticipantDisplayName(participant);
   const currentRoomId = roomId.value;
   const showInChat = () =>
-    showNotification({
-      title: participantName,
-      description:
-        action === 'joined' ? 'присоединился к звонку' : 'покинул звонок',
-      type: MessageTypeEnum.success
-    });
+    showNotification(callPresenceNotification(participantName, action));
   if (isTauriRuntime() && currentRoomId) {
     void showTauriCallActivityNotification(
       {

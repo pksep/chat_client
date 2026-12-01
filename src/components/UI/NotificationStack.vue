@@ -3,7 +3,7 @@
     <div
       v-if="state.items.length"
       ref="layer"
-      class="app-notification-stack"
+      class="notification-column app-notification-stack"
       :popover="supportsPopover ? 'manual' : undefined"
     >
       <AppNotification
@@ -22,6 +22,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import AppNotification from './AppNotification.vue';
+import '../../assets/notification-column.css';
 import { useNotifications } from '../../composables/useNotifications';
 
 const props = withDefaults(defineProps<{ dataTestid?: string }>(), {
@@ -106,8 +107,6 @@ onBeforeUnmount(() => {
   z-index: 3000;
   box-sizing: border-box;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
   width: min(320px, calc(100vw - 32px));
   /* WKWebView может растянуть top-layer элемент. Размер карточек задаёт flex. */
   height: 0;

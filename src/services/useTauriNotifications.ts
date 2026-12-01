@@ -1,6 +1,8 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { MessageTypeEnum } from '@pksep/yui';
+import { callPresenceNotification } from '../utils/call-presence-notification';
 import {
   onAction,
   removeActive,
@@ -310,21 +312,24 @@ export const showTauriCallActivityNotification = async (
   };
   if (!isTauriRuntime()) return false;
   const key = `${activity.participantId}:${activity.kind}`;
-  const text = {
-    hand: `${activity.participantName} поднимает руку`,
-    reaction:
-      `${activity.participantName}: реакция ${activity.reaction ? emoji[activity.reaction] : ''}`.trim(),
-    joined: `${activity.participantName} присоединился к звонку`,
-    left: `${activity.participantName} покинул звонок`
-  }[activity.kind];
+  const notification =
+    activity.kind === 'joined' || activity.kind === 'left'
+      ? callPresenceNotification(activity.participantName, activity.kind)
+      : {
+          title: '',
+          type: MessageTypeEnum.info,
+          description:
+            activity.kind === 'hand'
+              ? `${activity.participantName} поднимает руку`
+              : `${activity.participantName}: реакция ${activity.reaction ? emoji[activity.reaction] : ''}`.trim()
+        };
   try {
     if (
       await invoke<boolean>('desktop_call_toast_show', {
         card: {
           key,
           roomId: activity.roomId,
-          kind: activity.kind,
-          text,
+          ...notification,
           dark: document.documentElement.classList.contains('theme-dark')
         }
       })
@@ -339,7 +344,9 @@ export const showTauriCallActivityNotification = async (
   return showTauriNotification({
     id: hashNotificationId(`call-activity:${activity.roomId}:${key}`),
     title: 'Звонок — СЭП Чат',
-    body: text,
+    body: [notification.title, notification.description]
+      .filter(Boolean)
+      .join(' '),
     group: `call-activity:${activity.roomId}`,
     extra: {
       type: 'call_activity',

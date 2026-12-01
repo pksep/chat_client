@@ -403,6 +403,10 @@ export default defineConfig(({ mode }: ConfigEnv): UserConfig => {
       emptyOutDir: false,
       sourcemap: mode !== 'production',
       rollupOptions: {
+        input: {
+          main: resolve('index.html'),
+          'desktop-call-activity': resolve('desktop-call-activity.html')
+        },
         output: {
           onlyExplicitManualChunks: true,
           manualChunks: getManualChunk

@@ -1,7 +1,6 @@
-use std::{collections::VecDeque, sync::Mutex, time::Duration};
+use std::{collections::VecDeque, sync::Mutex};
 use tauri::{
-    webview::PageLoadEvent, AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, Runtime, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 #[cfg(not(windows))]
 use tauri::{PhysicalPosition, PhysicalSize};
@@ -10,15 +9,15 @@ pub const LABEL: &str = "call-activity";
 const PAGE: &str = "desktop-call-activity.html";
 const WIDTH: f64 = 336.0;
 const MAX_CARDS: usize = 3;
-const LIFETIME: Duration = Duration::from_secs(7);
 
 #[derive(Clone, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Card {
     key: String,
     room_id: String,
-    kind: String,
-    text: String,
+    title: String,
+    description: String,
+    r#type: String,
     dark: bool,
 }
 
@@ -42,6 +41,10 @@ fn render<R: Runtime>(app: &AppHandle<R>, state: &Toasts) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window(LABEL) else {
         return Ok(());
     };
+    if state.ready {
+        let data = serde_json::json!({"revision": state.revision, "cards": state.cards});
+        window.eval(format!("void window.renderCallActivity({data})"))?;
+    }
     if state.cards.is_empty() {
         #[cfg(windows)]
         if let Ok(handle) = window.hwnd() {
@@ -55,10 +58,6 @@ fn render<R: Runtime>(app: &AppHandle<R>, state: &Toasts) -> tauri::Result<()> {
             return Ok(());
         }
         return window.hide();
-    }
-    if state.ready {
-        let data = serde_json::json!({"revision": state.revision, "cards": state.cards});
-        window.eval(format!("window.renderCallActivity({data})"))?;
     }
     Ok(())
 }
@@ -82,7 +81,7 @@ fn ensure_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     }
     app.state::<DesktopCallToasts>().0.lock().unwrap().ready = false;
     let path = format!("/{PAGE}");
-    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(path.clone().into()))
+    let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(path.clone().into()))
         .title("События звонка — СЭП Чат")
         .visible(false)
         .focused(false)
@@ -94,23 +93,21 @@ fn ensure_window<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .always_on_top(true)
         .visible_on_all_workspaces(true)
         .inner_size(WIDTH, 72.0)
-        .on_navigation(move |url| url.path() == path)
-        .on_page_load(|window, event| {
-            if event.event() != PageLoadEvent::Finished {
-                return;
-            }
-            let app = window.app_handle();
-            let storage = app.state::<DesktopCallToasts>();
-            let mut state = storage.0.lock().unwrap();
-            state.ready = true;
-            let _ = render(app, &state);
-        })
-        .build()?;
+        .on_navigation(move |url| url.path() == path);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.transparent(true);
+    #[cfg(windows)]
+    let builder = builder.shadow(false);
+    #[cfg(target_os = "macos")]
+    let builder = builder.background_color(tauri::window::Color(0, 0, 0, 0));
+    let window = builder.build()?;
     #[cfg(target_os = "macos")]
     if let Ok(pointer) = window.ns_window() {
-        use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior as Behavior};
+        use objc2_app_kit::{NSColor, NSWindow, NSWindowCollectionBehavior as Behavior};
         // Окно должно оставаться поверх активного Space, включая полноэкранный.
         let window = unsafe { &*pointer.cast::<NSWindow>() };
+        window.setOpaque(false);
+        window.setBackgroundColor(Some(&NSColor::clearColor()));
         window.setCollectionBehavior(
             Behavior::CanJoinAllSpaces | Behavior::FullScreenAuxiliary | Behavior::IgnoresCycle,
         );
@@ -128,7 +125,7 @@ pub async fn desktop_call_toast_show<R: Runtime>(
     if window.label() != "main"
         || card.room_id.is_empty()
         || card.key.is_empty()
-        || card.text.is_empty()
+        || card.description.is_empty()
     {
         return Ok(false);
     }
@@ -144,21 +141,15 @@ pub async fn desktop_call_toast_show<R: Runtime>(
             let storage = ui.state::<DesktopCallToasts>();
             let mut state = storage.0.lock().unwrap();
             state.revision = state.revision.wrapping_add(1);
-            let id = state.revision;
             state.cards.retain(|(_, existing)| {
                 existing.room_id == card.room_id && existing.key != card.key
             });
-            state.cards.push_front((id, card));
-            state.cards.truncate(MAX_CARDS);
+            let id = state.revision;
+            state.cards.push_back((id, card));
+            if state.cards.len() > MAX_CARDS {
+                state.cards.pop_front();
+            }
             render(&ui, &state)?;
-            let expiry = ui.clone();
-            tauri::async_runtime::spawn(async move {
-                tokio::time::sleep(LIFETIME).await;
-                let main = expiry.clone();
-                let _ = expiry.run_on_main_thread(move || {
-                    remove_card(&main, id);
-                });
-            });
             Ok(true)
         });
         let _ = complete.send(result);
@@ -187,19 +178,31 @@ pub fn desktop_call_toast_clear<R: Runtime>(window: WebviewWindow<R>, room_id: S
 }
 
 #[tauri::command]
-pub fn desktop_call_toast_rendered<R: Runtime>(
-    window: WebviewWindow<R>,
-    revision: u32,
-    height: u32,
-) -> Result<(), String> {
+pub fn desktop_call_toast_ready<R: Runtime>(window: WebviewWindow<R>) -> Result<(), String> {
     if window.label() != LABEL {
         return Ok(());
     }
     let app = window.app_handle();
     let storage = app.state::<DesktopCallToasts>();
+    let mut state = storage.0.lock().unwrap();
+    state.ready = true;
+    render(app, &state).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn desktop_call_toast_rendered<R: Runtime>(
+    window: WebviewWindow<R>,
+    revision: u32,
+    height: u32,
+) -> Result<bool, String> {
+    if window.label() != LABEL {
+        return Ok(false);
+    }
+    let app = window.app_handle();
+    let storage = app.state::<DesktopCallToasts>();
     let state = storage.0.lock().unwrap();
-    if state.revision != revision || state.cards.is_empty() || !(40..=280).contains(&height) {
-        return Ok(());
+    if state.revision != revision || state.cards.is_empty() || !(40..=400).contains(&height) {
+        return Ok(false);
     }
     let monitor = app
         .cursor_position()
@@ -209,7 +212,8 @@ pub fn desktop_call_toast_rendered<R: Runtime>(
         .ok_or("Не найден монитор для уведомления звонка")?;
     let ratio = monitor.scale_factor();
     let work = monitor.work_area();
-    let margin = (16.0 * ratio).round() as u32;
+    // В WebView уже есть 8 px для тени. Отступ края самой карточки — 16 px.
+    let margin = (8.0 * ratio).round() as u32;
     let width = ((WIDTH * ratio).round() as u32).min(work.size.width.saturating_sub(margin * 2));
     let height = ((f64::from(height) * ratio).ceil() as u32)
         .min(work.size.height.saturating_sub(margin * 2));
@@ -237,6 +241,7 @@ pub fn desktop_call_toast_rendered<R: Runtime>(
                 SWP_NOACTIVATE | SWP_SHOWWINDOW,
             )
         }
+        .map(|_| true)
         .map_err(|error| error.to_string());
     }
     #[cfg(not(windows))]
@@ -249,9 +254,12 @@ pub fn desktop_call_toast_rendered<R: Runtime>(
         if let Ok(pointer) = window.ns_window() {
             let native = unsafe { &*pointer.cast::<objc2_app_kit::NSWindow>() };
             native.orderFrontRegardless();
-            return Ok(());
+            return Ok(true);
         }
-        window.show().map_err(|error| error.to_string())
+        window
+            .show()
+            .map(|_| true)
+            .map_err(|error| error.to_string())
     }
 }
 

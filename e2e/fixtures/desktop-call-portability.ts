@@ -221,8 +221,9 @@ async function checkDesktopCallActivity(wayland: boolean) {
       card: {
         key: 'wayland',
         roomId,
-        kind: 'hand',
-        text: 'Участник поднимает руку',
+        title: '',
+        type: 'info',
+        description: 'Участник поднимает руку',
         dark: false
       }
     });
@@ -272,7 +273,7 @@ async function checkDesktopCallActivity(wayland: boolean) {
     await wait(
       async () =>
         (await overlay.innerSize()).height >=
-        180 * (await overlay.scaleFactor()),
+        176 * (await overlay.scaleFactor()) - 2,
       'События звонка не собрались в стек'
     );
     const cursor = await cursorPosition();
@@ -282,7 +283,7 @@ async function checkDesktopCallActivity(wayland: boolean) {
     const point = await overlay.outerPosition();
     if (!monitor) throw new Error('Нет монитора для проверки');
     const { position, size: work } = monitor.workArea;
-    const margin = 16 * monitor.scaleFactor;
+    const margin = 8 * monitor.scaleFactor;
     if (
       Math.abs(position.x + work.width - point.x - size.width - margin) > 2 ||
       Math.abs(point.y - position.y - margin) > 2 ||

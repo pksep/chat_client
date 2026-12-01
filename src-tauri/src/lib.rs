@@ -708,6 +708,8 @@ pub fn run() {
             #[cfg(desktop)]
             desktop_call_toasts::desktop_call_toast_clear,
             #[cfg(desktop)]
+            desktop_call_toasts::desktop_call_toast_ready,
+            #[cfg(desktop)]
             desktop_call_toasts::desktop_call_toast_rendered,
             #[cfg(desktop)]
             desktop_call_toasts::desktop_call_toast_action,

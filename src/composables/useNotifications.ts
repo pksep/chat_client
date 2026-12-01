@@ -1,5 +1,6 @@
 import { reactive, readonly } from 'vue';
 import { MessageTypeEnum } from '@pksep/yui';
+import { createNotificationTimeouts } from '../utils/notification-timeouts';
 import {
   recordErrorNotification,
   type NotificationDiagnostics
@@ -23,16 +24,11 @@ interface INotificationState {
   items: INotificationItem[];
 }
 
-const NOTIFICATION_TIMEOUT_MS = 3000;
-
 const state = reactive<INotificationState>({
   items: []
 });
 
-const closeNotificationTimeouts = new Map<
-  number,
-  ReturnType<typeof setTimeout>
->();
+const timeouts = createNotificationTimeouts(key => closeNotification(key));
 let nextNotificationKey = 1;
 
 const formatNotificationDescription = (value: unknown): string => {
@@ -53,26 +49,13 @@ const formatNotificationDescription = (value: unknown): string => {
   return String(value);
 };
 
-const pauseNotificationTimeout = (key: number): void => {
-  const timeout = closeNotificationTimeouts.get(key);
-
-  if (!timeout) {
-    return;
-  }
-
-  clearTimeout(timeout);
-  closeNotificationTimeouts.delete(key);
-};
+const pauseNotificationTimeout = timeouts.pause;
 
 const resumeNotificationTimeout = (key: number): void => {
   const item = state.items.find(item => item.key === key);
   if (!item || item.busy) return;
 
-  pauseNotificationTimeout(key);
-  closeNotificationTimeouts.set(
-    key,
-    setTimeout(() => closeNotification(key), NOTIFICATION_TIMEOUT_MS)
-  );
+  timeouts.resume(key);
 };
 
 export const closeNotification = (key?: number) => {
