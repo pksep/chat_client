@@ -147,6 +147,9 @@ test('Tauri: отдельная поверхность, управление о�
     exact: true
   });
   await expect(mic).toHaveAttribute('aria-checked', 'false');
+  await expect(menu.getByText(/^Включ[её]н[а]?$|^Выключен[а]?$/)).toHaveCount(
+    0
+  );
   await mic.click();
   await expect(
     menu.getByRole('menuitemcheckbox', {
@@ -158,7 +161,7 @@ test('Tauri: отдельная поверхность, управление о�
     .poll(() =>
       page.evaluate(() => (window as any).callControlsSnapshots.at(-1))
     )
-    .toMatchObject({ microphone: true, enabled: true });
+    .toMatchObject({ active: true, microphone: true, enabled: true });
   await menu
     .getByRole('menuitemcheckbox', { name: 'Выключить микрофон', exact: true })
     .click();
@@ -178,6 +181,7 @@ test('Tauri: отдельная поверхность, управление о�
       page.evaluate(() => (window as any).callControlsSnapshots.at(-1))
     )
     .toMatchObject({
+      active: false,
       enabled: false,
       microphone: false,
       camera: false,

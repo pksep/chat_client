@@ -106,8 +106,9 @@ import {
   stopDesktopScreenCapture
 } from '../../services/desktop-screen-capture';
 
-const visible = ref(false);
 const callWindow = useDesktopCallWindowContext();
+const bootstrapped = !!document.getElementById('desktop-chrome-bootstrap');
+const visible = ref(isTauri() && (bootstrapped || Boolean(callWindow)));
 const pinLabel = computed(() =>
   !callWindow?.pinSupported
     ? 'Закрепление поверх окон недоступно в этой оконной системе'
@@ -208,6 +209,10 @@ const startDrag = (event: MouseEvent) => {
 
 onMounted(async () => {
   if (!isTauri()) return;
+  if (!callWindow && bootstrapped) {
+    renderDocument.documentElement.classList.add('chat-desktop-custom-chrome');
+    window.dispatchEvent(new Event('sep-chat:desktop-titlebar-ready'));
+  }
   try {
     if (/mac/i.test(navigator.platform || navigator.userAgent)) {
       customMacChrome =

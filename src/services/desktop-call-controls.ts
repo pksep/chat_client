@@ -47,6 +47,7 @@ export async function installDesktopCallControls(
   if (!isTauri()) return () => {};
   const stopWatch = watch(
     () => ({
+      active: canControlDesktopCall.value,
       enabled: canControlDesktopCall.value && !desktopCallControlBusy.value,
       microphone: open.value && state.isMicActive,
       camera: open.value && state.isVideoActive,

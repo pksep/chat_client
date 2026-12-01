@@ -31,6 +31,8 @@ export const verifyNativeShell = async (
     () => !!document.querySelector('[data-testid="DesktopTitleBar"]'),
     'Шапка не появилась'
   );
+  if (document.getElementById('desktop-chrome-bootstrap'))
+    throw new Error('Временная шапка осталась после загрузки Vue');
   if (await appWindow.isDecorated())
     throw new Error('Системная рамка не отключена');
   click('[aria-label="Свернуть"]');
