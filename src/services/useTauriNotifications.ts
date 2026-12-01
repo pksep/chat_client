@@ -1,6 +1,8 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { MessageTypeEnum } from '@pksep/yui';
+import { callPresenceNotification } from '../utils/call-presence-notification';
 import {
   onAction,
   removeActive,
@@ -291,7 +293,13 @@ export const showTauriNotification = async ({
   return true;
 };
 
-export const showTauriCallActivityNotification = (
+export const clearTauriCallActivityNotifications = (roomId: string): void => {
+  if (isTauriRuntime()) {
+    void invoke('desktop_call_toast_clear', { roomId }).catch(() => undefined);
+  }
+};
+
+export const showTauriCallActivityNotification = async (
   activity: DesktopCallActivity,
   options?: { soundPlayed?: boolean }
 ): Promise<boolean> => {
@@ -302,15 +310,43 @@ export const showTauriCallActivityNotification = (
     joy: '😂',
     sob: '😭'
   };
+  if (!isTauriRuntime()) return false;
+  const key = `${activity.participantId}:${activity.kind}`;
+  const notification =
+    activity.kind === 'joined' || activity.kind === 'left'
+      ? callPresenceNotification(activity.participantName, activity.kind)
+      : {
+          title: '',
+          type: MessageTypeEnum.info,
+          description:
+            activity.kind === 'hand'
+              ? `${activity.participantName} поднимает руку`
+              : `${activity.participantName}: реакция ${activity.reaction ? emoji[activity.reaction] : ''}`.trim()
+        };
+  try {
+    if (
+      await invoke<boolean>('desktop_call_toast_show', {
+        card: {
+          key,
+          roomId: activity.roomId,
+          ...notification,
+          dark: document.documentElement.classList.contains('theme-dark')
+        }
+      })
+    )
+      return true;
+  } catch (error) {
+    console.warn(
+      'Не удалось показать уведомление звонка поверх рабочего стола:',
+      error
+    );
+  }
   return showTauriNotification({
-    id: hashNotificationId(
-      `call-activity:${activity.roomId}:${activity.participantId}:${activity.kind}`
-    ),
+    id: hashNotificationId(`call-activity:${activity.roomId}:${key}`),
     title: 'Звонок — СЭП Чат',
-    body:
-      activity.kind === 'hand'
-        ? `${activity.participantName} поднимает руку`
-        : `${activity.participantName}: реакция ${activity.reaction ? emoji[activity.reaction] : ''}`,
+    body: [notification.title, notification.description]
+      .filter(Boolean)
+      .join(' '),
     group: `call-activity:${activity.roomId}`,
     extra: {
       type: 'call_activity',

@@ -16,11 +16,13 @@ import {
   resolveNotificationTopicId
 } from './useNotificationNavigation';
 import {
+  activateTauriAppWindow,
   clearAllTauriNotifications,
   clearTauriCallNotification,
   initTauriNotifications,
   isTauriRuntime
 } from './useTauriNotifications';
+import { readDesktopWindowState } from './desktop-window-state';
 import { getTelemetryErrorPayload, recordTelemetryEvent } from './useTelemetry';
 import {
   addNativeNetworkStatusListener,
@@ -966,9 +968,14 @@ const initializePushNotifications = async () => {
   if (
     await initTauriNotifications(payload => {
       if (payload.type === 'call_activity') {
-        void import('./useCallState').then(call => {
-          if (call.open.value && call.roomId.value === payload.roomId)
-            call.requestCallPresentation();
+        void import('./useCallState').then(async call => {
+          const current = () =>
+            call.open.value && call.roomId.value === payload.roomId;
+          if (!current()) return;
+          call.requestCallPresentation();
+          await readDesktopWindowState('call').catch(() => {
+            if (current()) return activateTauriAppWindow();
+          });
         });
         return;
       }

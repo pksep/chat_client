@@ -54,6 +54,7 @@ import {
 import { prewarmCallBackgroundAssets } from './callBackgroundWarmup';
 import { createMediapipeMulticlassBackgroundTrackProcessor } from './mediapipeMulticlassBackgroundTrackProcessor';
 import { copyTextToClipboard } from '../utils/copyTextToClipboard';
+import { callPresenceNotification } from '../utils/call-presence-notification';
 import {
   buildPublicGroupCallInviteUrl,
   parseGroupCallInviteUrl
@@ -73,6 +74,10 @@ import {
   stopDesktopScreenCapture
 } from './desktop-screen-capture';
 import { requestDesktopScreenCaptureConsent } from './desktop-media-permissions';
+import {
+  clearTauriCallActivityNotifications,
+  showTauriCallActivityNotification
+} from './useTauriNotifications';
 import { mergeRemoteParticipantsDuringReconnect } from './call-reconnect-participants';
 import { createCallConnectionDiagnostics } from './call-connection-diagnostics';
 import { createCallWebRtcDiagnostics } from './call-webrtc-diagnostics';
@@ -148,6 +153,12 @@ import {
 } from './live-kit-page-reload-intent';
 
 export type { CallReaction } from './useCallState';
+
+watch([open, roomId], ([active, current], [wasActive, previous]) => {
+  if (wasActive && previous && (!active || previous !== current)) {
+    clearTauriCallActivityNotifications(previous);
+  }
+});
 
 type LiveKitCallStatus = {
   active: boolean;
@@ -4148,13 +4159,29 @@ const showGroupCallPresenceNotification = (
     return;
   }
 
-  showNotification({
-    title: resolveParticipantDisplayName(participant),
-    description:
-      action === 'joined' ? 'присоединился к звонку' : 'покинул звонок',
-    type: MessageTypeEnum.success
-  });
-
+  const participantName = resolveParticipantDisplayName(participant);
+  const currentRoomId = roomId.value;
+  const showInChat = () =>
+    showNotification(callPresenceNotification(participantName, action));
+  if (isTauriRuntime() && currentRoomId) {
+    void showTauriCallActivityNotification(
+      {
+        roomId: currentRoomId,
+        topicId: topicId.value,
+        participantId: participant.identity,
+        participantName,
+        kind: action
+      },
+      { soundPlayed: true }
+    )
+      .catch(() => false)
+      .then(shown => {
+        if (!shown && open.value && roomId.value === currentRoomId)
+          showInChat();
+      });
+  } else {
+    showInChat();
+  }
   void playGroupCallPresenceSound(action);
 };
 

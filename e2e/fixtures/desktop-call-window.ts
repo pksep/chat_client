@@ -505,10 +505,13 @@ const verify = async () => {
   call.handRaisedParticipants.value = {
     'ac7dbd0b-6e93-41ad-acf5-4e3b1dcc6a6f': true
   };
-  await nextTick();
-  await sleep(100);
-  if (activityNotifications.length)
-    throw new Error('Уведомление появилось поверх активного звонка');
+  await wait(
+    () =>
+      activityNotifications.length === 1 &&
+      activityNotifications[0].kind === 'hand',
+    'Нет уведомления о руке при видимом звонке'
+  );
+  activityNotifications.length = 0;
   call.handRaisedParticipants.value = {
     'ac7dbd0b-6e93-41ad-acf5-4e3b1dcc6a6f': false
   };

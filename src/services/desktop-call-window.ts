@@ -453,8 +453,9 @@ export async function openDesktopCallWindow(options: {
       };
       unlisten.push(
         installDesktopCallActivityNotifications({
-          notify: activity => {
-            const soundPlayed = activity.kind === 'hand' && handAlert.play();
+          notify: (activity, active) => {
+            const soundPlayed =
+              active || (activity.kind === 'hand' && handAlert.play());
             return (
               options.notifyActivity || showTauriCallActivityNotification
             )(activity, { soundPlayed });
