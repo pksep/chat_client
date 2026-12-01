@@ -300,6 +300,37 @@ test('уведомления, полученные до открытия инт�
   expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height + 8);
 });
 
+test('уведомление о выходе из звонка не заполняет высоту при установленных отступах popover', async ({
+  page
+}) => {
+  await open(page);
+  for (const [width, dark] of [
+    [984, true],
+    [320, false]
+  ] as const) {
+    await page.setViewportSize({ width, height: 740 });
+    await page.evaluate(dark => {
+      document.documentElement.classList.toggle('theme-dark', dark);
+      const fixture = (window as any).fileOperationFixture;
+      fixture.closeNotification();
+      fixture.notification('success', 'Участник покинул звонок');
+    }, dark);
+    const card = page.getByTestId('Notification');
+    await expect(card).toBeVisible();
+    // Проверяем, что два вертикальных inset не растягивают popover с коротким текстом.
+    await card.evaluate(element => {
+      element.dispatchEvent(new PointerEvent('pointerenter'));
+      element.style.bottom = '0px';
+    });
+    const box = await card.boundingBox();
+    expect(box!.height).toBeLessThanOrEqual(64);
+    expect(box!.width).toBe(Math.min(320, width - 32));
+    expect(box!.y).toBe(16);
+    await card.getByRole('button', { name: 'Закрыть уведомление' }).click();
+    await expect(card).toHaveCount(0);
+  }
+});
+
 for (const dark of [false, true]) {
   test(`новые уведомления соответствуют макету и не перекрываются — ${dark ? 'тёмные' : 'светлые'}`, async ({
     page

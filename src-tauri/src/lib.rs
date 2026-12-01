@@ -513,19 +513,16 @@ fn setup_desktop<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> {
         }
     }
 
-    let call_controls = desktop_call_controls::setup(app)?;
+    desktop_call_controls::setup(app)?;
     let tray_menu = MenuBuilder::new(app)
         .text(TRAY_SHOW_ID, "Открыть СЭП Чат")
         .text(TRAY_MINIMIZE_ID, "Свернуть")
-        .separator()
-        .item(&call_controls[0])
-        .item(&call_controls[1])
-        .item(&call_controls[2])
         .separator()
         .text(TRAY_INSPECT_ID, "Открыть инспектор")
         .separator()
         .text(TRAY_QUIT_ID, "Выйти")
         .build()?;
+    desktop_call_controls::bind_menu(app, &tray_menu);
 
     let mut tray_builder = TrayIconBuilder::with_id("sep-chat-tray")
         .menu(&tray_menu)
@@ -625,6 +622,7 @@ pub fn run() {
             if webview.label() == "main"
                 && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
             {
+                desktop_call_controls::reset(webview.app_handle());
                 let _ = desktop_call_window::close_call_window(webview.app_handle());
                 webview
                     .state::<desktop_screen_capture::DesktopScreenCapture>()

@@ -75,7 +75,8 @@ pub fn create_main_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> 
         .find(|window| window.label == "main")
         .ok_or_else(|| tauri::Error::WindowNotFound)?;
     let handle = app.handle().clone();
-    let main_builder = WebviewWindowBuilder::from_config(app, config)?;
+    let main_builder = WebviewWindowBuilder::from_config(app, config)?
+        .initialization_script(include_str!("desktop_chrome_bootstrap.js"));
     #[cfg(windows)]
     let main_builder = main_builder.data_directory(app.path().app_local_data_dir()?);
     #[cfg(target_os = "macos")]

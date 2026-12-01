@@ -6,10 +6,13 @@ import path from 'node:path';
 if (process.platform !== 'win32')
   throw new Error('Нативный smoke предназначен для Windows WebView2');
 if (
-  ['--links', '--shell', '--media'].filter(mode => process.argv.includes(mode))
-    .length > 1
+  ['--links', '--shell', '--media', '--chrome'].filter(mode =>
+    process.argv.includes(mode)
+  ).length > 1
 )
-  throw new Error('Выберите один режим smoke: --links, --shell или --media');
+  throw new Error(
+    'Выберите один режим smoke: --links, --shell, --media или --chrome'
+  );
 
 const root = path.resolve(
   'test-results-native',
@@ -23,6 +26,7 @@ const origin = 'http://127.0.0.1:5178';
 const reports: Array<Record<string, unknown>> = [];
 const isShellCheck = process.argv.includes('--shell');
 const isLinksCheck = process.argv.includes('--links');
+const isChromeCheck = process.argv.includes('--chrome');
 const linkLaunches: ChildProcess[] = [];
 const captureSourceTitle = `SEP Capture QA ${randomUUID()}`;
 let captureSourceBrowser: ChildProcess | null = null;
@@ -64,13 +68,14 @@ await writeFile(
     identifier: 'ru.pksep.chat.lifecycleqa',
     build: {
       beforeDevCommand: '',
-      devUrl: `${origin}/e2e/fixtures/desktop-native-smoke.html${isShellCheck ? '?shell=1' : isLinksCheck ? '?links=1' : process.argv.includes('--media') ? '?media=1' : ''}`
+      devUrl: `${origin}/e2e/fixtures/desktop-native-smoke.html${isShellCheck ? '?shell=1' : isLinksCheck ? '?links=1' : isChromeCheck ? '?chrome=1' : process.argv.includes('--media') ? '?media=1' : ''}`
     },
     app: {
       appDirectoriesOverride: profile,
       windows: [
         {
           label: 'main',
+          create: false,
           title: 'SEP Chat: локальный smoke',
           decorations: false,
           additionalBrowserArgs: isShellCheck

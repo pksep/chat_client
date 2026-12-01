@@ -26,7 +26,60 @@ try {
     const { verifyNativeCallLinks } = await import('./desktop-links-native');
     await verifyNativeCallLinks(report);
   }
-  if (new URLSearchParams(location.search).has('shell')) {
+  const chromeOnly = new URLSearchParams(location.search).has('chrome');
+  if (chromeOnly || new URLSearchParams(location.search).has('shell')) {
+    const appWindow = getCurrentWindow();
+    const earlyTitlebar = document.querySelector<HTMLElement>(
+      '#desktop-chrome-bootstrap'
+    );
+    assert(
+      earlyTitlebar?.getBoundingClientRect().height === 36,
+      'До запуска Vue нет шапки окна'
+    );
+    if (!sessionStorage.getItem('native-smoke-reload')) {
+      sessionStorage.setItem('native-smoke-reload', '1');
+      await report('native-titlebar-before-reload', { passed: true });
+      location.reload();
+      await new Promise(() => {});
+    }
+    await appWindow.show();
+    earlyTitlebar
+      ?.querySelector<HTMLButtonElement>('[aria-label="Свернуть"]')
+      ?.click();
+    const deadline = Date.now() + 3000;
+    while (!(await appWindow.isMinimized()) && Date.now() < deadline)
+      await new Promise(resolve => setTimeout(resolve, 50));
+    assert(
+      await appWindow.isMinimized(),
+      'После обновления ранняя кнопка не свернула окно'
+    );
+    await appWindow.unminimize();
+    await report('native-titlebar-after-reload', { passed: true });
+    if (chromeOnly) {
+      earlyTitlebar
+        ?.querySelector<HTMLButtonElement>('[aria-label="Закрыть окно"]')
+        ?.click();
+      const hideDeadline = Date.now() + 3000;
+      while ((await appWindow.isVisible()) && Date.now() < hideDeadline)
+        await new Promise(resolve => setTimeout(resolve, 50));
+      assert(
+        !(await appWindow.isVisible()),
+        'Ранняя кнопка закрытия не скрыла окно'
+      );
+      await appWindow.show();
+      await import('./desktop-shell');
+      assert(
+        document.querySelector('[data-testid="DesktopTitleBar"]'),
+        'После Vue нет шапки окна'
+      );
+      assert(
+        !document.getElementById('desktop-chrome-bootstrap'),
+        'Временная шапка осталась после загрузки Vue'
+      );
+      await report('complete', { passed: true });
+      await exit(0);
+      await new Promise(() => {});
+    }
     const { verifyNativeShell } = await import('./desktop-shell-native');
     const fixture = await (await fetch(`${api}/fixture`)).json();
     await verifyNativeShell(fixture.captureSourceTitle, report);

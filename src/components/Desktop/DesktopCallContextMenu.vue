@@ -30,7 +30,6 @@
           ><component :is="device.icon"
         /></span>
         <span>{{ device.label }}</span>
-        <small>{{ device.status }}</small>
       </button>
     </div>
     <div class="desktop-call-context-menu__separator" />
@@ -90,7 +89,6 @@ const devices = computed(() => [
     label: 'Микрофон',
     icon: state.isMicActive ? MicIcon : MicDisableIcon,
     enabled: state.isMicActive,
-    status: state.isMicActive ? 'Включён' : 'Выключен',
     actionLabel: state.isMicActive ? 'Выключить микрофон' : 'Включить микрофон'
   },
   {
@@ -98,7 +96,6 @@ const devices = computed(() => [
     label: 'Камера',
     icon: state.isVideoActive ? VideoIcon : VideoDisableIcon,
     enabled: state.isVideoActive,
-    status: state.isVideoActive ? 'Включена' : 'Выключена',
     actionLabel: state.isVideoActive ? 'Выключить камеру' : 'Включить камеру'
   },
   {
@@ -106,7 +103,6 @@ const devices = computed(() => [
     label: 'Экран',
     icon: ScreenShareIcon,
     enabled: state.isScreenSharingActive,
-    status: state.isScreenSharingActive ? 'Включена' : 'Выключена',
     actionLabel: state.isScreenSharingActive
       ? 'Остановить демонстрацию'
       : 'Начать демонстрацию'
@@ -281,11 +277,6 @@ onBeforeUnmount(() => {
   width: 20px;
   height: 20px;
   flex: 0 0 20px;
-}
-.desktop-call-context-menu small {
-  color: var(--text-secondary);
-  font-size: 11px;
-  white-space: nowrap;
 }
 .desktop-call-context-menu__separator {
   height: 1px;
