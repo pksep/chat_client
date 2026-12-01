@@ -1,3 +1,24 @@
+# [1.60.0](https://github.com/pksep/chat_client/compare/v1.59.4...v1.60.0) (2026-12-01)
+
+
+### Bug Fixes
+
+* **auth:** recover cookie refresh after a slow or lost response [skip ci] ([1a0859b](https://github.com/pksep/chat_client/commit/1a0859ba4f7e9a8b373e5643ea6a5d038227785f))
+* **auth:** verify the session before redirecting to sign-in [skip ci] ([3142cbb](https://github.com/pksep/chat_client/commit/3142cbb3c304990b5b4cbb42b5dcfe3c180c02b6))
+* **tauri:** keep notification cards compact in macOS WebKit [skip ci] ([b3e4920](https://github.com/pksep/chat_client/commit/b3e4920cfd862e4c3bb90288dbe30f2d17687a1a))
+* **tauri:** keep window controls available and show tray devices only in calls [skip ci] ([6eb90a4](https://github.com/pksep/chat_client/commit/6eb90a4d56b5cbf0322813c6b84a2f248350f691))
+* **tauri:** restore macOS call controls and window behavior (CHAT-565) [skip ci] ([d2ccb6d](https://github.com/pksep/chat_client/commit/d2ccb6d61ed7ddb4f77e6662a8f823a388ec1142))
+* **tauri:** reuse in-app call notification cards and timing [skip ci] ([9021c55](https://github.com/pksep/chat_client/commit/9021c559a996679999731001f017e6b57572ce4e))
+* **web:** show the install banner on first visit (CHAT-566) [skip ci] ([3f79a9e](https://github.com/pksep/chat_client/commit/3f79a9e40348f0ef79eac4c357dde510d17a3bd0))
+
+
+### Features
+
+* **notifications:** use the new design in chat and on desktop (CHAT-557) [skip ci] ([f529ecc](https://github.com/pksep/chat_client/commit/f529ecc3d0b4db22b5cf5a13ec024550b1e52f06))
+* **tauri:** show call activity above desktop windows [skip ci] ([0a0b26b](https://github.com/pksep/chat_client/commit/0a0b26bbb8741e48356c0c377546d3b624d3c085))
+* **web:** offer desktop installers after a browser reload [skip ci] ([9b8346e](https://github.com/pksep/chat_client/commit/9b8346efc47ca8e9e4978c716f7eba4d712b09b6))
+* **web:** show the desktop install prompt after reload (CHAT-566) [skip ci] ([31a679c](https://github.com/pksep/chat_client/commit/31a679c54428f26d787af6ca9ad59ea12f873474))
+
 ## [1.59.4](https://github.com/pksep/chat_client/compare/v1.59.3...v1.59.4) (2026-11-30)
 
 
