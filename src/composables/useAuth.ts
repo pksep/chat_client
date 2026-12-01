@@ -694,6 +694,7 @@ const validateChatToken = async (token: string): Promise<AuthUser | null> => {
       `${config.CHAT_API_DOMAIN.replace(/\/+$/, '')}/auth/session`,
       {
         method: 'GET',
+        cache: 'no-store',
         signal,
         headers: { Authorization: `Bearer ${token}` }
       }
@@ -789,21 +790,58 @@ const refreshThroughErp = async (
   };
 };
 
+const requestChatRefresh = async (
+  url: string,
+  revision: number
+): Promise<Response> => {
+  const started = Date.now();
+  const request = async () => {
+    const response = await fetchAuthWithCookies(url, 'POST');
+    if ([502, 503, 504].includes(response.status)) {
+      throw createAuthHttpError(
+        response.status,
+        'Сервис обновления сессии временно недоступен',
+        'AUTH_UNAVAILABLE'
+      );
+    }
+    return response;
+  };
+  const canRetry = () =>
+    !isEndingSession &&
+    revision === authSessionRevision &&
+    Date.now() - started < 20_000;
+  try {
+    return await request();
+  } catch (error) {
+    if (!canRetry()) throw error;
+    // sep-auth возвращает ту же ротацию в течение 30 секунд после потери ответа.
+    await new Promise(resolve => setTimeout(resolve, 250));
+    if (!canRetry()) throw error;
+    return request();
+  }
+};
+
 const requestSharedRefresh = async (
-  source: ChatAuthSessionSource
+  source: ChatAuthSessionSource,
+  revision: number
 ): Promise<AuthResponse | null> => {
   // ERP-сессия не должна обновляться через cookie от прежнего входа в чат.
   if (source === 'erp_bootstrap') return refreshThroughErp(source);
 
   const config = getConfig();
-  const response = await fetchAuthWithCookies(
+  const response = await requestChatRefresh(
     `${config.CHAT_API_DOMAIN.replace(/\/+$/, '')}/auth/refresh`,
-    'POST'
+    revision
   );
   const body = await readAuthErrorBody(response);
 
   if (response.status === 401) {
-    if (body.code === 'CHAT_REFRESH_MISSING' && source === 'unknown_shared') {
+    if (
+      body.code === 'CHAT_REFRESH_MISSING' &&
+      source === 'unknown_shared' &&
+      revision === authSessionRevision &&
+      !isEndingSession
+    ) {
       return refreshThroughErp(source);
     }
 
@@ -956,7 +994,7 @@ const refreshSharedSession = async (
     return null;
   }
 
-  const refreshed = await requestSharedRefresh(source);
+  const refreshed = await requestSharedRefresh(source, refreshRevision);
   if (!refreshed) return null;
 
   const applied = applyRefreshedSession(refreshed, refreshRevision, true);

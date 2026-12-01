@@ -595,7 +595,7 @@ describe('обновление общей сессии чата', () => {
     expect(getChatAuthSession()?.token).toBe(oldToken);
   });
 
-  test('незавершённый ответ refresh освобождает очередь и разрешает повтор без выхода', async () => {
+  test('после потери тела refresh общая операция повторяется один раз и восстанавливает токен', async () => {
     const oldToken = sharedToken('stalled-body');
     const newToken = sharedToken('recovered-body');
     setAuthToken(oldToken, 900);
@@ -604,46 +604,66 @@ describe('обновление общей сессии чата', () => {
       true
     );
     let body!: ReadableStreamDefaultController<Uint8Array>;
-    const fetchMock = mock(
-      async () =>
-        new Response(
-          new ReadableStream<Uint8Array>({
-            start(controller) {
-              body = controller;
-            }
-          }),
-          { headers: { 'Content-Type': 'application/json' } }
-        )
-    );
+    let attempts = 0;
+    const fetchMock = mock(async () => {
+      if (++attempts > 1) return Response.json({ token: newToken, user });
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            body = controller;
+          }
+        }),
+        { headers: { 'Content-Type': 'application/json' } }
+      );
+    });
     globalThis.fetch = fetchMock as typeof fetch;
     let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
-      const attempts = Array.from({ length: 20 }, () => tryRefreshErpSession());
+      const waiters = Array.from({ length: 20 }, () => tryRefreshErpSession());
       const bounded = Promise.race([
-        Promise.all(attempts),
+        Promise.all(waiters),
         new Promise((_, reject) => {
           deadline = setTimeout(
             () =>
               reject(new Error('Обновление сессии осталось заблокированным')),
-            5500
+            9000
           );
         })
       ]);
-      await expect(bounded).rejects.toMatchObject({ name: 'TimeoutError' });
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      expect(getChatAuthSession()?.token).toBe(oldToken);
-      expect(getAuthToken()).toBe(oldToken);
-      globalThis.fetch = mock(async () =>
-        Response.json({ token: newToken, user })
-      ) as typeof fetch;
-      await expect(tryRefreshErpSession()).resolves.toMatchObject({
-        token: newToken
-      });
+      const refreshed = (await bounded) as Awaited<
+        ReturnType<typeof tryRefreshErpSession>
+      >[];
+      expect(refreshed.every(result => result?.token === newToken)).toBe(true);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(getChatAuthSession()?.token).toBe(newToken);
+      expect(getAuthToken()).toBe(newToken);
     } finally {
       clearTimeout(deadline);
       body?.close();
     }
-  }, 6500);
+  }, 10_000);
+
+  test('смена сессии отменяет повтор прерванного продления', async () => {
+    const oldToken = sharedToken('before-switch');
+    const newToken = sharedToken('after-switch');
+    setAuthToken(oldToken, 900);
+    saveChatAuthSession({ token: oldToken, user, source: 'chat_credentials' });
+    let rejectRefresh!: (error: Error) => void;
+    const fetchMock = mock(
+      () =>
+        new Promise<Response>((_, reject) => {
+          rejectRefresh = reject;
+        })
+    );
+    globalThis.fetch = fetchMock as typeof fetch;
+    const pending = tryRefreshErpSession();
+    setAuthToken(newToken, 900);
+    saveChatAuthSession({ token: newToken, user, source: 'chat_credentials' });
+    rejectRefresh(new TypeError('Соединение прервано'));
+    await expect(pending).rejects.toThrow('Соединение прервано');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(getChatAuthSession()?.token).toBe(newToken);
+  });
 
   test('незавершённая проверка ERP-токена не блокирует последующий refresh', async () => {
     const oldToken = sharedToken('erp-stalled-validation');

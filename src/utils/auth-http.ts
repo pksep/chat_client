@@ -5,6 +5,8 @@ import {
   withNetworkTimeout
 } from './network-timeout';
 
+const AUTH_REFRESH_TIMEOUT_MS = 7500;
+
 export const fetchAuthWithCookies = async (
   url: string,
   method: 'GET' | 'POST',
@@ -16,6 +18,11 @@ export const fetchAuthWithCookies = async (
     ...(data ? { 'Content-Type': 'application/json' } : {}),
     ...requestHeaders
   };
+  // Сервис чата ждёт ответа центральной авторизации до 5 секунд.
+  const timeoutMs =
+    method === 'POST' && /\/auth\/refresh(?:\?|$)/.test(url)
+      ? AUTH_REFRESH_TIMEOUT_MS
+      : CHAT_CONTENT_REQUEST_TIMEOUT_MS;
 
   return withNetworkTimeout(async signal => {
     if (isTauri()) {
@@ -40,8 +47,8 @@ export const fetchAuthWithCookies = async (
         headers: { ...headers, 'Cache-Control': 'no-store' },
         data,
         responseType: 'json',
-        connectTimeout: CHAT_CONTENT_REQUEST_TIMEOUT_MS,
-        readTimeout: CHAT_CONTENT_REQUEST_TIMEOUT_MS,
+        connectTimeout: timeoutMs,
+        readTimeout: timeoutMs,
         disableRedirects: true
       });
       const body =
@@ -68,5 +75,5 @@ export const fetchAuthWithCookies = async (
     // Копия сохраняет метаданные и непрочитанное тело для вызывающего кода.
     await response.clone().arrayBuffer();
     return response;
-  });
+  }, timeoutMs);
 };

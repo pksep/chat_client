@@ -87,7 +87,14 @@ pub async fn desktop_auth_request<R: Runtime>(
             .map_err(|_| "Не удалось прочитать сессию")?;
 
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_millis(3500))
+        // Ротация должна успеть вернуть cookie до таймаута нативного транспорта.
+        .timeout(Duration::from_millis(
+            if method == Method::POST && url.path().ends_with("/auth/refresh") {
+                6500
+            } else {
+                3500
+            },
+        ))
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|_| "Не удалось создать запрос авторизации")?;
@@ -176,7 +183,12 @@ mod tests {
         )
         .build()
         .unwrap();
-        for status in [200, 401, 302] {
+        for (status, action, delay_ms) in [
+            (200, "credentials-login", 0),
+            (401, "credentials-login", 0),
+            (302, "credentials-login", 0),
+            (200, "refresh", 4200),
+        ] {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let address = listener.local_addr().unwrap();
             let server = std::thread::spawn(move || {
@@ -206,13 +218,14 @@ mod tests {
                 let mut body = vec![0; length];
                 reader.read_exact(&mut body).unwrap();
                 let response_body = r#"{"code":"TEST_RESPONSE"}"#;
+                std::thread::sleep(Duration::from_millis(delay_ms));
                 write!(stream, "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\nLocation: https://example.invalid/auth/login\r\nSet-Cookie: chat_refresh_token=test; Path=/api/auth; Max-Age=2592000; HttpOnly; SameSite=Lax\r\n\r\n{response_body}", response_body.len()).unwrap();
                 (headers, body)
             });
             let result = tauri::async_runtime::block_on(desktop_auth_request(
                 window.clone(),
                 AuthRequest {
-                    url: format!("http://{address}/api/auth/credentials-login"),
+                    url: format!("http://{address}/api/auth/{action}"),
                     method: "POST".into(),
                     headers: HashMap::from([
                         ("Content-Type".into(), "application/json".into()),
@@ -227,7 +240,7 @@ mod tests {
             assert_eq!(result.status, status);
             assert_eq!(result.body, r#"{"code":"TEST_RESPONSE"}"#);
             let (headers, body) = server.join().unwrap();
-            assert_eq!(headers[0], "POST /api/auth/credentials-login HTTP/1.1");
+            assert_eq!(headers[0], format!("POST /api/auth/{action} HTTP/1.1"));
             assert!(!headers
                 .iter()
                 .any(|line| line.to_ascii_lowercase().starts_with("cookie:")));
