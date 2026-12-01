@@ -1,8 +1,13 @@
-import { createApp, h } from 'vue';
+import { createApp, h, nextTick } from 'vue';
 import { createPinia } from 'pinia';
+import { MessageTypeEnum } from '@pksep/yui';
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { LogicalSize } from '@tauri-apps/api/dpi';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import NotificationStack from '../../src/components/UI/NotificationStack.vue';
+import DesktopTitleBar from '../../src/components/Desktop/DesktopTitleBar.vue';
+import { useNotifications } from '../../src/composables/useNotifications';
 import { desktopCallPageSize } from '../../src/services/desktop-call-layout';
 import { openDesktopCallWindow } from '../../src/services/desktop-call-window';
 import { authedUser } from '../../src/composables/useAuth';
@@ -15,7 +20,11 @@ import '../../src/assets/chat-container.css';
 setConfig({ CHAT_API_DOMAIN: location.origin + '/synthetic-only' });
 authedUser.value = { id: 'local-portability', initials: 'Вы' } as any;
 const app = createApp({
-  render: () => h('p', 'Синтетическая проверка отдельного окна звонка')
+  render: () => [
+    h(DesktopTitleBar),
+    h('p', 'Синтетическая проверка отдельного окна звонка'),
+    h(NotificationStack)
+  ]
 });
 const pinia = createPinia();
 app.use(pinia).mount(document.body.appendChild(document.createElement('main')));
@@ -63,6 +72,124 @@ const report = (value: unknown) =>
     method: 'POST',
     body: JSON.stringify(value)
   });
+
+async function checkNotificationLayout() {
+  const { showNotification, closeNotification, pauseNotificationTimeout } =
+    useNotifications();
+  const titleBar = document.querySelector<HTMLElement>(
+    '[data-testid="DesktopTitleBar"]'
+  );
+  if (!titleBar) throw new Error('Нет шапки основного окна');
+  const modal = document.createElement('dialog');
+  modal.textContent = 'Настройки звонка';
+  modal.style.cssText = 'height:70vh;width:50vw;transform:translateZ(0)';
+  document.body.append(modal);
+
+  const cards = () => [
+    ...document.querySelectorAll<HTMLElement>('[data-testid="Notification"]')
+  ];
+  const bounds = () => cards().map(card => card.getBoundingClientRect());
+  const verify = async (target: HTMLElement) => {
+    await wait(
+      () =>
+        cards().length === 2 &&
+        cards().every(
+          card =>
+            card.parentElement === target &&
+            card.getBoundingClientRect().height > 0
+        ),
+      'Уведомления не появились в нужном слое'
+    );
+    const [first, second] = bounds();
+    if (first.height !== 48 || second.height < 48 || second.height > 144)
+      throw new Error(
+        `Вытянутая карточка уведомления: ${first.height}, ${second.height}`
+      );
+    if (
+      Math.abs(first.top - titleBar.getBoundingClientRect().bottom - 16) > 1 ||
+      Math.abs(innerWidth - first.right - 16) > 1 ||
+      Math.abs(first.width - Math.min(320, innerWidth - 32)) > 1 ||
+      second.top < first.bottom + 7
+    )
+      throw new Error(
+        `Уведомления вышли за отступы: ${JSON.stringify(bounds())}`
+      );
+    return bounds().map(rect => rect.toJSON());
+  };
+
+  try {
+    const mainWindow = getCurrentWindow();
+    const startingSize = await mainWindow.innerSize();
+    const scale = await mainWindow.scaleFactor();
+    await mainWindow.setFocus().catch(() => undefined);
+    for (const dark of [false, true]) {
+      useThemeStore(pinia).setTheme(dark);
+      pauseNotificationTimeout(
+        showNotification({
+          title: 'Тестовый участник',
+          description: 'покинул звонок',
+          type: MessageTypeEnum.success
+        })
+      );
+      pauseNotificationTimeout(
+        showNotification({
+          title: 'Уведомление',
+          description:
+            'Второе уведомление с длинной строкой для проверки переноса текста в колонке уведомлений.',
+          type: MessageTypeEnum.info
+        })
+      );
+      await nextTick();
+      const regular = await verify(document.body);
+      modal.showModal();
+      const overDialog = await verify(modal);
+      const close = cards()[0].querySelector<HTMLButtonElement>(
+        '[aria-label="Закрыть уведомление"]'
+      );
+      if (!close) throw new Error('Нет кнопки закрытия уведомления');
+      const button = close.getBoundingClientRect();
+      if (
+        !close.contains(
+          document.elementFromPoint(
+            button.x + button.width / 2,
+            button.y + button.height / 2
+          )
+        )
+      )
+        throw new Error('Диалог перекрыл кнопку закрытия уведомления');
+      close.click();
+      await wait(
+        () => cards().length === 1,
+        'Уведомление не закрылось над диалогом'
+      );
+      modal.close();
+      await wait(
+        () => cards()[0]?.parentElement === document.body,
+        'Уведомление не вернулось из закрывшегося диалога'
+      );
+      await report({
+        step: dark ? 'native-notifications-dark' : 'native-notifications-light',
+        passed: true,
+        regular,
+        overDialog,
+        viewport: { width: innerWidth, height: innerHeight },
+        userAgent: navigator.userAgent
+      });
+      closeNotification();
+      if (!dark) {
+        await mainWindow.setSize(new LogicalSize(440, 680));
+        await wait(() => innerWidth < 500, 'Окно не стало узким');
+      }
+    }
+    await mainWindow.setSize(
+      new LogicalSize(startingSize.width / scale, startingSize.height / scale)
+    );
+  } finally {
+    closeNotification();
+    modal.remove();
+    useThemeStore(pinia).setTheme(false);
+  }
+}
 window.addEventListener(
   'unhandledrejection',
   e => void report({ passed: false, error: String(e.reason) })
@@ -112,6 +239,7 @@ try {
   await sleep(400);
   if (!doc.querySelector('.call-modal'))
     throw new Error('DOM окна потерян после навигации');
+  await checkNotificationLayout();
   const capabilities = await invoke<any>('desktop_call_window_capabilities');
   const readPin = () =>
     capabilities.os === 'linux'
