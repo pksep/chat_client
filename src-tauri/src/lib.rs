@@ -16,6 +16,8 @@ mod desktop_update_launch;
 #[cfg(desktop)]
 mod desktop_call_controls;
 #[cfg(desktop)]
+mod desktop_call_toasts;
+#[cfg(desktop)]
 mod desktop_call_window;
 mod desktop_files;
 #[cfg(desktop)]
@@ -606,6 +608,7 @@ pub fn run() {
         .manage(desktop_permission_preferences::DesktopPermissionPreferences::default())
         .manage(desktop_screen_capture::DesktopScreenCapture::default())
         .manage(desktop_call_window::DesktopCallWindow::default())
+        .manage(desktop_call_toasts::DesktopCallToasts::default())
         .on_permission_request(desktop_media_permissions::handle_request);
     #[cfg(desktop)]
     let builder = builder
@@ -700,6 +703,14 @@ pub fn run() {
             #[cfg(desktop)]
             desktop_agent::desktop_agent_reset,
             show_windows_notification,
+            #[cfg(desktop)]
+            desktop_call_toasts::desktop_call_toast_show,
+            #[cfg(desktop)]
+            desktop_call_toasts::desktop_call_toast_clear,
+            #[cfg(desktop)]
+            desktop_call_toasts::desktop_call_toast_rendered,
+            #[cfg(desktop)]
+            desktop_call_toasts::desktop_call_toast_action,
             desktop_notification_permission,
             clear_windows_topic_notifications,
             clear_all_windows_notifications,
@@ -752,8 +763,11 @@ pub fn run() {
                 }
             }
             #[cfg(desktop)]
-            if window.label() == desktop_call_window::CALL_WINDOW_LABEL {
-                // У окна звонка свой onCloseRequested; оно не прячет главное окно.
+            if matches!(
+                window.label(),
+                desktop_call_window::CALL_WINDOW_LABEL | desktop_call_toasts::LABEL
+            ) {
+                // Закрытие окна звонка или уведомления не прячет главное окно.
                 return;
             }
             #[cfg(desktop)]

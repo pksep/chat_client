@@ -72,6 +72,7 @@ const api = Bun.serve({
     console.log(JSON.stringify(report));
     const screenshotName = {
       'native-grid': 'native-call.png',
+      'native-call-activity': 'native-notification-desktop.png',
       'native-notifications-light': 'native-notification-light.png',
       'native-notifications-dark': 'native-notification-dark.png'
     }[String(report.step)];

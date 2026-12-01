@@ -16,13 +16,13 @@ export interface DesktopCallActivity {
   topicId: string | null;
   participantId: string;
   participantName: string;
-  kind: 'hand' | 'reaction';
+  kind: 'hand' | 'reaction' | 'joined' | 'left';
   reaction?: CallReaction;
 }
 
 export function installDesktopCallActivityNotifications(options: {
   isActive: () => Promise<boolean>;
-  notify?: (activity: DesktopCallActivity) => Promise<boolean>;
+  notify?: (activity: DesktopCallActivity, active: boolean) => Promise<boolean>;
 }) {
   let disposed = false;
   const notify = (
@@ -45,9 +45,11 @@ export function installDesktopCallActivityNotifications(options: {
       reaction
     };
     void (async () => {
-      if (await options.isActive()) return;
+      const active = await options.isActive();
+      if (active && kind === 'reaction') return;
       if (disposed || !open.value || roomId.value !== currentRoomId) return;
-      await (options.notify || showTauriCallActivityNotification)(activity);
+      await (options.notify?.(activity, active) ??
+        showTauriCallActivityNotification(activity));
     })().catch(error =>
       console.warn('Не удалось показать событие звонка:', error)
     );

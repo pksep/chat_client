@@ -4,7 +4,13 @@ import { MessageTypeEnum } from '@pksep/yui';
 import { invoke } from '@tauri-apps/api/core';
 import { getVersion } from '@tauri-apps/api/app';
 import { LogicalSize } from '@tauri-apps/api/dpi';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import {
+  cursorPosition,
+  getCurrentWindow,
+  monitorFromPoint,
+  primaryMonitor,
+  Window as TauriWindow
+} from '@tauri-apps/api/window';
 import NotificationStack from '../../src/components/UI/NotificationStack.vue';
 import DesktopTitleBar from '../../src/components/Desktop/DesktopTitleBar.vue';
 import { useNotifications } from '../../src/composables/useNotifications';
@@ -14,6 +20,8 @@ import { authedUser } from '../../src/composables/useAuth';
 import { setConfig } from '../../src/services/useConfig';
 import { useTopics } from '../../src/composables/useTopics';
 import { useThemeStore } from '../../src/stores/theme';
+import { showTauriCallActivityNotification } from '../../src/services/useTauriNotifications';
+import { readDesktopWindowState } from '../../src/services/desktop-window-state';
 import * as call from '../../src/services/useCallState';
 import '../../src/assets/chat-container.css';
 
@@ -204,6 +212,112 @@ async function checkNotificationLayout() {
     useThemeStore(pinia).setTheme(false);
   }
 }
+
+async function checkDesktopCallActivity(wayland: boolean) {
+  const roomId = 'local-portability-room';
+  const main = getCurrentWindow();
+  if (wayland) {
+    const accepted = await invoke<boolean>('desktop_call_toast_show', {
+      card: {
+        key: 'wayland',
+        roomId,
+        kind: 'hand',
+        text: 'Участник поднимает руку',
+        dark: false
+      }
+    });
+    if (accepted) throw new Error('В Wayland ожидалось системное уведомление');
+    await report({
+      step: 'native-call-activity-wayland-fallback',
+      passed: true
+    });
+    return;
+  }
+  await main.setFocus();
+  await wait(
+    async () => (await readDesktopWindowState('main')).focused,
+    'Основное окно не получило фокус'
+  );
+  const push = async (kind: 'hand' | 'joined' | 'left') => {
+    if (
+      !(await showTauriCallActivityNotification({
+        roomId,
+        topicId: call.topicId.value,
+        participantId: 'local-participant-1',
+        participantName: 'Тестовый участник',
+        kind
+      }))
+    )
+      throw new Error(`Уведомление звонка отклонено: ${kind}`);
+  };
+  const cardWindow = () => TauriWindow.getByLabel('call-activity');
+  try {
+    await push('hand');
+    await wait(
+      async () => !!(await (await cardWindow())?.isVisible()),
+      'Нет окна уведомления'
+    );
+    const overlay = (await cardWindow())!;
+    const alwaysOnTop = await overlay.isAlwaysOnTop();
+    const mainFocused = (await readDesktopWindowState('main')).focused;
+    if (!alwaysOnTop || !mainFocused) {
+      throw new Error(
+        `Уведомление изменило положение или фокус: ${JSON.stringify({ alwaysOnTop, mainFocused })}`
+      );
+    }
+    await main.minimize();
+    await wait(() => main.isMinimized(), 'Основное окно не свернулось');
+    await push('joined');
+    await push('left');
+    await wait(
+      async () =>
+        (await overlay.innerSize()).height >=
+        180 * (await overlay.scaleFactor()),
+      'События звонка не собрались в стек'
+    );
+    const cursor = await cursorPosition();
+    const monitor =
+      (await monitorFromPoint(cursor.x, cursor.y)) ?? (await primaryMonitor());
+    const size = await overlay.outerSize();
+    const point = await overlay.outerPosition();
+    if (!monitor) throw new Error('Нет монитора для проверки');
+    const { position, size: work } = monitor.workArea;
+    const margin = 16 * monitor.scaleFactor;
+    if (
+      Math.abs(position.x + work.width - point.x - size.width - margin) > 2 ||
+      Math.abs(point.y - position.y - margin) > 2 ||
+      !(await main.isMinimized()) ||
+      (await overlay.isFocused())
+    )
+      throw new Error(
+        `Уведомление не в правом верхнем углу: ${JSON.stringify({ point, size, monitor })}`
+      );
+    await report({
+      step: 'native-call-activity',
+      passed: true,
+      point,
+      size,
+      workArea: monitor.workArea
+    });
+    await wait(
+      async () => !(await overlay.isVisible()),
+      'Уведомления не закрылись по таймеру'
+    );
+    await push('hand');
+    await wait(
+      () => overlay.isVisible(),
+      'Окно уведомлений не открылось повторно'
+    );
+  } finally {
+    await invoke('desktop_call_toast_clear', { roomId });
+    await main.unminimize();
+  }
+  const overlay = (await cardWindow())!;
+  await wait(
+    async () => !(await overlay.isVisible()),
+    'Уведомления остались после завершения звонка'
+  );
+}
 window.addEventListener(
   'unhandledrejection',
   e => void report({ passed: false, error: String(e.reason) })
@@ -255,6 +369,9 @@ try {
     throw new Error('DOM окна потерян после навигации');
   await checkNotificationLayout();
   const capabilities = await invoke<any>('desktop_call_window_capabilities');
+  await checkDesktopCallActivity(
+    capabilities.os === 'linux' && !capabilities.pinSupported
+  );
   const readPin = () =>
     capabilities.os === 'linux'
       ? invoke<boolean>('desktop_call_window_pinned')

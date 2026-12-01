@@ -52,6 +52,7 @@ export default defineConfig({
         'file-operation-feedback.spec.ts',
         'pinned-messages-list.spec.ts',
         'desktop-shell.spec.ts',
+        'desktop-call-activity.spec.ts',
         'file-download-cancel.spec.ts',
         'browser-file-download.spec.ts',
         'telemetry-location.spec.ts',
