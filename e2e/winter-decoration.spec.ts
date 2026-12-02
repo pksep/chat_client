@@ -244,6 +244,11 @@ test('новогодний декор выровнен в настольном �
   await expect(page.locator('.chats-toolbar__headline:visible')).toBeVisible({
     timeout: 60_000
   });
+  if (browserName === 'webkit') {
+    await page
+      .getByRole('button', { name: 'Настроить позже' })
+      .click({ timeout: 30_000 });
+  }
   await page.clock.setFixedTime(new Date(2026, 11, 1, 12));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const chats = await checkHeader('.chats-toolbar__headline:visible');

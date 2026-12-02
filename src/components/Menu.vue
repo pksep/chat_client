@@ -4,10 +4,7 @@
     :data-menu-section="activeSection"
     :data-testid="`${props.dataTestid}-Menu-Container`"
   >
-    <WinterDecoration
-      v-if="showFolderRail"
-      variant="desktop-menu"
-    />
+    <WinterDecoration v-if="showFolderRail" variant="desktop-menu" />
     <Icon
       :name="isCollapse ? IconNameEnum.chevronRight : IconNameEnum.chevronLeft"
       class="chats-toolbar__collapse"
