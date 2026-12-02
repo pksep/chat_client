@@ -1,3 +1,15 @@
+# [1.61.0](https://github.com/pksep/chat_client/compare/v1.60.4...v1.61.0) (2026-12-02)
+
+
+### Bug Fixes
+
+* **chat:** align mobile AI menu actions with winter layout (CHAT-567) ([ecb32f0](https://github.com/pksep/chat_client/commit/ecb32f08479d0c5c3a7e4d427d9ea979102834f5))
+
+
+### Features
+
+* **chat:** apply seasonal Figma artwork to sign-in and menu (CHAT-567) ([e83157f](https://github.com/pksep/chat_client/commit/e83157f040c178873d1ee572894db26c91b45bec))
+
 ## [1.60.4](https://github.com/pksep/chat_client/compare/v1.60.3...v1.60.4) (2026-12-02)
 
 
