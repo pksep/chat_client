@@ -4,6 +4,7 @@ import {
   type PluginListenerHandle
 } from '@capacitor/core';
 import { invoke, isTauri } from '@tauri-apps/api/core';
+import { getVersion } from '@tauri-apps/api/app';
 
 type TelemetryDeviceInfo = Record<string, unknown>;
 
@@ -170,11 +171,18 @@ export const hydrateTelemetryDeviceContext = async (): Promise<void> => {
         ? await TelemetryDevice.getDeviceInfo()
         : {};
     if (baseContext.runtime === 'tauri') {
-      const nativeOs = await invoke<string>('get_telemetry_os');
-      if ((operatingSystems as readonly string[]).includes(nativeOs)) {
+      const [nativeOs, appVersion] = await Promise.all([
+        invoke<string>('get_telemetry_os').catch(() => undefined),
+        getVersion().catch(() => undefined)
+      ]);
+      if (
+        nativeOs &&
+        (operatingSystems as readonly string[]).includes(nativeOs)
+      ) {
         nativeContext.os = nativeOs;
         nativeContext.osSource = 'tauri_native';
       }
+      if (appVersion) nativeContext.appVersion = appVersion;
     }
 
     cachedDeviceContext = {

@@ -31,22 +31,102 @@ const state = reactive<INotificationState>({
 const timeouts = createNotificationTimeouts(key => closeNotification(key));
 let nextNotificationKey = 1;
 
-const formatNotificationDescription = (value: unknown): string => {
-  if (!value) return '';
+const formatNotificationDescription = (value: unknown, depth = 0): string => {
+  if (!value || depth > 4) return '';
   if (typeof value === 'string') return value;
   if (Array.isArray(value)) {
-    return value.map(formatNotificationDescription).filter(Boolean).join(', ');
+    return value
+      .map(item => formatNotificationDescription(item, depth + 1))
+      .filter(Boolean)
+      .join(', ');
   }
   if (value instanceof Error) return value.message;
   if (typeof value === 'object') {
     const record = value as Record<string, unknown>;
     return (
-      formatNotificationDescription(record.message) ||
-      formatNotificationDescription(record.description) ||
-      JSON.stringify(value)
+      formatNotificationDescription(record.message, depth + 1) ||
+      formatNotificationDescription(record.description, depth + 1)
     );
   }
   return String(value);
+};
+
+const errorDescriptions = [
+  {
+    pattern: /QuotaExceededError|no space left on device|disk full/i,
+    reasonCode: 'storage_quota',
+    description:
+      'Не хватает места для сохранения данных. Освободите место и повторите действие.'
+  },
+  {
+    pattern: /indexedDB|backing store/i,
+    reasonCode: 'local_database',
+    description:
+      'Не удалось открыть локальное хранилище чата. Перезапустите СЭП Чат и повторите действие.'
+  },
+  {
+    pattern: /TimeoutError|timed?\s*out|deadline exceeded/i,
+    reasonCode: 'timeout',
+    description: 'Сервис не ответил вовремя. Повторите попытку.'
+  },
+  {
+    pattern:
+      /Failed to fetch|NetworkError|network is unreachable|internet disconnected/i,
+    reasonCode: 'network',
+    description:
+      'Не удалось связаться с сервером. Проверьте подключение и повторите попытку.'
+  },
+  {
+    pattern: /PermissionDeniedError|access (?:is )?denied|permission denied/i,
+    reasonCode: 'access_denied',
+    description:
+      'Система не разрешила выполнить действие. Проверьте разрешения и повторите попытку.'
+  }
+];
+
+const describeErrorNotification = (value: unknown) => {
+  const text = formatNotificationDescription(value).trim();
+  const unprefixed = text.replace(/^(?:Ошибка[\s.:]*|Error:\s*)/i, '');
+  const errorName =
+    value && typeof value === 'object' && 'name' in value
+      ? String(value.name)
+      : '';
+  const match = errorDescriptions.find(({ pattern }) =>
+    pattern.test(`${errorName} ${text}`)
+  );
+  if (match) {
+    return { description: match.description, reasonCode: match.reasonCode };
+  }
+  if (
+    /[а-яё]/i.test(unprefixed) &&
+    !/^(?:\{|\[|\w+Error\b|[a-z]{3,}\s+[a-z]{2,}\b)/i.test(unprefixed)
+  ) {
+    return { description: text, reasonCode: 'provided' };
+  }
+  return {
+    description: 'Не удалось выполнить действие. Повторите попытку.',
+    reasonCode: 'unknown'
+  };
+};
+
+const prepareNotification = (
+  { title, description, diagnostics }: INotificationPayload,
+  type: MessageTypeEnum
+) => {
+  if (type !== MessageTypeEnum.error) {
+    return { title, description: formatNotificationDescription(description) };
+  }
+  const localized = describeErrorNotification(description);
+  const displayTitle = !title || /[а-яё]/i.test(title) ? title : 'Ошибка';
+  recordErrorNotification({
+    title: displayTitle,
+    description: localized.description,
+    reasonCode: localized.reasonCode,
+    error: diagnostics?.error ?? description,
+    source: diagnostics?.source,
+    stack: new Error().stack
+  });
+  return { title: displayTitle, description: localized.description };
 };
 
 const pauseNotificationTimeout = timeouts.pause;
@@ -69,17 +149,11 @@ export const closeNotification = (key?: number) => {
   state.items = state.items.filter(item => item.key !== key);
 };
 
-export const showNotification = ({
-  title,
-  description,
-  type = MessageTypeEnum.error,
-  diagnostics,
-  busy = false
-}: INotificationPayload) => {
+export const showNotification = (payload: INotificationPayload) => {
+  const { type = MessageTypeEnum.error, busy = false } = payload;
   const notification: INotificationItem = {
     key: nextNotificationKey,
-    title,
-    description: formatNotificationDescription(description),
+    ...prepareNotification(payload, type),
     type,
     busy
   };
@@ -89,15 +163,6 @@ export const showNotification = ({
 
   resumeNotificationTimeout(notification.key);
 
-  if (type === MessageTypeEnum.error) {
-    recordErrorNotification({
-      title,
-      description,
-      error: diagnostics?.error ?? description,
-      source: diagnostics?.source,
-      stack: new Error().stack
-    });
-  }
   return notification.key;
 };
 
@@ -108,20 +173,12 @@ export const updateNotification = (
   const item = state.items.find(item => item.key === key);
   if (!item) return;
   pauseNotificationTimeout(key);
-  Object.assign(item, payload, {
-    description: formatNotificationDescription(payload.description),
-    type: payload.type ?? item.type,
+  const type = payload.type ?? item.type;
+  Object.assign(item, prepareNotification(payload, type), {
+    type,
     busy: payload.busy ?? false
   });
   resumeNotificationTimeout(key);
-  if (payload.type === MessageTypeEnum.error)
-    recordErrorNotification({
-      title: payload.title,
-      description: payload.description,
-      error: payload.diagnostics?.error ?? payload.description,
-      source: payload.diagnostics?.source,
-      stack: new Error().stack
-    });
 };
 
 export const startOperationNotification = (message: string) => {

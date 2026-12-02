@@ -44,7 +44,9 @@ test('перехваченная ошибка сохраняется до пер
       )
     };
   });
-  expect(saved.description).toBe('signal timed out');
+  expect(saved.description).toBe(
+    'Сервис не ответил вовремя. Повторите попытку.'
+  );
   expect(saved.events).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -53,6 +55,7 @@ test('перехваченная ошибка сохраняется до пер
         payload: expect.objectContaining({
           errorName: 'TimeoutError',
           errorMessage: 'signal timed out',
+          reasonCode: 'timeout',
           notificationStack: expect.any(Array)
         })
       })
@@ -83,4 +86,57 @@ test('перехваченная ошибка сохраняется до пер
     errorMessage: 'signal timed out'
   });
   expect(errors).toEqual([]);
+});
+
+test('ошибка IndexedDB отображается по-русски, а исходный текст сохраняется в диагностике', async ({
+  page
+}) => {
+  test.slow();
+  await page.route('**/__error-notification-telemetry', route =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html>' })
+  );
+  await page.goto('/__error-notification-telemetry');
+  const result = await page.evaluate(async () => {
+    const {
+      startOperationNotification,
+      showErrorNotification,
+      useNotifications
+    } = await import('/src/composables/useNotifications.ts');
+    const operation = startOperationNotification('Подготовка');
+    operation.error(
+      new DOMException(
+        'Internal error opening backing store for indexedDB.open.',
+        'UnknownError'
+      )
+    );
+    showErrorNotification('Unexpected technical output');
+    showErrorNotification('Не удалось отправить сообщение.');
+    return {
+      descriptions: useNotifications().state.items.map(
+        item => item.description
+      ),
+      diagnostics: JSON.parse(
+        localStorage.getItem('chat.telemetry.network.pending.v1') || '[]'
+      )
+    };
+  });
+  expect(result.descriptions).toEqual([
+    'Не удалось открыть локальное хранилище чата. Перезапустите СЭП Чат и повторите действие.',
+    'Не удалось выполнить действие. Повторите попытку.',
+    'Не удалось отправить сообщение.'
+  ]);
+  expect(result.diagnostics).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        name: 'notification.error.shown',
+        payload: expect.objectContaining({
+          reasonCode: 'local_database',
+          errorName: 'UnknownError',
+          errorMessage:
+            'Internal error opening backing store for indexedDB.open.',
+          notificationStack: expect.any(Array)
+        })
+      })
+    ])
+  );
 });

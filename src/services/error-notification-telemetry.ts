@@ -1,4 +1,8 @@
-import { createTelemetryTraceId, recordTelemetryEvent } from './useTelemetry';
+import {
+  createTelemetryTraceId,
+  flushTelemetryEvents,
+  recordTelemetryEvent
+} from './useTelemetry';
 
 interface ErrorRequestDetails {
   source: string;
@@ -31,6 +35,10 @@ const sanitizeText = (text: string): string =>
       }
     })
     .replace(/(\/[^\s<>"'?]*)[?#][^\s<>"')]*/g, '$1')
+    .replace(
+      /(?:[a-z]:[\\/]|\\\\|\/(?:home|Users|tmp|var|private|opt|mnt|Volumes|run)\/)[^\r\n]*/gi,
+      '[path]'
+    )
     .replace(/\bBearer\s+[^\s,"';]+/gi, 'Bearer [redacted]')
     .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+\b/g, '[redacted]')
     .replace(
@@ -106,6 +114,7 @@ export const recordErrorRequest = (
 export const recordErrorNotification = (options: {
   title: string;
   description: unknown;
+  reasonCode?: string;
   error: unknown;
   source?: string;
   stack?: string;
@@ -130,9 +139,11 @@ export const recordErrorNotification = (options: {
             ? sanitizeText(options.description)
             : undefined,
         source: options.source || request?.payload.source,
+        reasonCode: options.reasonCode,
         notificationStack: stackFrames(options.stack)
       }
     });
+    void flushTelemetryEvents();
   } catch {
     // Плашка должна показываться и при недоступной телеметрии.
   }
