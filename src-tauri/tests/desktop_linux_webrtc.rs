@@ -33,12 +33,19 @@ mod linux {
     }
 
     #[tauri::command]
-    fn show_call(app: tauri::AppHandle) -> Result<bool, String> {
+    async fn show_call(app: tauri::AppHandle) -> Result<(), String> {
         let window = app
             .get_webview_window(desktop_call_window::CALL_WINDOW_LABEL)
             .ok_or_else(|| "Не создано отдельное окно звонка".to_string())?;
         window.show().map_err(|error| error.to_string())?;
-        window.set_focus().map_err(|error| error.to_string())?;
+        window.set_focus().map_err(|error| error.to_string())
+    }
+
+    #[tauri::command]
+    async fn call_visible(app: tauri::AppHandle) -> Result<bool, String> {
+        let window = app
+            .get_webview_window(desktop_call_window::CALL_WINDOW_LABEL)
+            .ok_or_else(|| "Не создано отдельное окно звонка".to_string())?;
         window.is_visible().map_err(|error| error.to_string())
     }
 
@@ -101,7 +108,12 @@ mod linux {
         let app = tauri::Builder::default()
             .manage(outcome.clone())
             .manage(desktop_call_window::DesktopCallWindow::default())
-            .invoke_handler(tauri::generate_handler![finish, progress, show_call])
+            .invoke_handler(tauri::generate_handler![
+                finish,
+                progress,
+                show_call,
+                call_visible
+            ])
             .setup(|app| {
                 desktop_call_window::create_main_window(app)?;
                 app.get_webview_window("main")

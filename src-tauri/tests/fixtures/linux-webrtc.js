@@ -5,7 +5,7 @@
     window.__TAURI_INTERNALS__.invoke('progress', { step });
   const wait = async (check, label) => {
     const until = Date.now() + 15000;
-    while (!check()) {
+    while (!(await check())) {
       if (Date.now() >= until) throw new Error(label);
       await new Promise(resolve => setTimeout(resolve, 25));
     }
@@ -154,8 +154,11 @@
     await wait(() => !!popup.document.body, 'Не готов документ окна звонка');
     popup.document.body.textContent =
       'Проверка соединения основного WebView при открытом окне звонка';
-    if (!(await window.__TAURI_INTERNALS__.invoke('show_call')))
-      throw new Error('Нативное окно звонка не показано');
+    await window.__TAURI_INTERNALS__.invoke('show_call');
+    await wait(
+      () => window.__TAURI_INTERNALS__.invoke('call_visible'),
+      'Нативное окно звонка не показано'
+    );
     await progress('Отдельное окно создано');
 
     sender = new RTCPeerConnection({ iceServers: [] });
