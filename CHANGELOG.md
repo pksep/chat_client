@@ -1,3 +1,10 @@
+## [1.61.1](https://github.com/pksep/chat_client/compare/v1.61.0...v1.61.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **linux:** package WebKitGTK licenses from their source directories [skip ci] ([e132831](https://github.com/pksep/chat_client/commit/e1328312e841799e997cbdce1e104a6897cf462d))
+
 # [1.61.0](https://github.com/pksep/chat_client/compare/v1.60.4...v1.61.0) (2026-12-02)
 
 
