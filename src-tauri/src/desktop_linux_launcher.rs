@@ -40,7 +40,11 @@ pub fn ensure_appimage_launcher<R: Runtime>(app: &AppHandle<R>) -> io::Result<()
     let system_dirs = env::var_os("XDG_DATA_DIRS")
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    if env::split_paths(&system_dirs).any(|dir| dir.join("applications").join(LAUNCHER).is_file()) {
+    // AppRun добавляет собственный каталог данных, доступный только пока образ смонтирован.
+    if env::split_paths(&system_dirs)
+        .filter(|dir| !dir.starts_with(&app_dir))
+        .any(|dir| dir.join("applications").join(LAUNCHER).is_file())
+    {
         return Ok(());
     }
 
