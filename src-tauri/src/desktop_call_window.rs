@@ -166,7 +166,7 @@ pub fn create_main_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> 
     window.with_webview(|view| {
         use webkit2gtk::{SettingsExt, WebViewExt};
         if let Some(settings) = view.inner().settings() {
-            // WebKitGTK по умолчанию не предоставляет RTCPeerConnection.
+            // Доступность API также требует WebKitGTK, собранного с WebRTC.
             // RTC живёт в главном окне; включение API не выдаёт доступ к устройствам.
             settings.set_enable_webrtc(true);
             // Входящий вызов и открытие после IPC не имеют browser user activation.

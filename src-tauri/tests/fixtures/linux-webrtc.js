@@ -52,6 +52,14 @@
 
     sender = new RTCPeerConnection({ iceServers: [] });
     receiver = new RTCPeerConnection({ iceServers: [] });
+    receiver.ontrack = event => {
+      const element = document.createElement('audio');
+      element.muted = true;
+      element.autoplay = true;
+      element.srcObject = event.streams[0] || new MediaStream([event.track]);
+      document.body.append(element);
+      void element.play();
+    };
     const candidateErrors = [];
     const pendingSender = [];
     const pendingReceiver = [];

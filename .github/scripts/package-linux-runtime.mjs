@@ -1,12 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 if (process.platform !== 'linux') throw new Error('Нужна Linux-среда сборки');
 const image = path.resolve(process.argv[2] || '');
 if (!image.endsWith('.AppImage')) throw new Error('Укажите собранную AppImage');
-const root = path.resolve('.codex/linux-native-runtime');
-await mkdir(root, { recursive: true });
+await mkdir('.codex', { recursive: true });
+const root = await mkdtemp(path.resolve('.codex/linux-native-runtime-'));
 await chmod(image, 0o755);
 execFileSync(image, ['--appimage-extract'], {
   cwd: root,

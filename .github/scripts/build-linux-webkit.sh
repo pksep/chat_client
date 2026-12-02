@@ -17,7 +17,7 @@ else
 fi
 run_root apt-get update -qq
 run_root env DEBIAN_FRONTEND=noninteractive apt-get build-dep -y "webkit2gtk=$source_version"
-run_root env DEBIAN_FRONTEND=noninteractive apt-get install -y ninja-build libgstreamer-plugins-bad1.0-dev
+run_root env DEBIAN_FRONTEND=noninteractive apt-get install -y ninja-build lld libssl-dev libgstreamer-plugins-bad1.0-dev
 
 work=$(mktemp -d "${RUNNER_TEMP:-/tmp}/sep-chat-webkit.XXXXXX")
 cd "$work"
@@ -31,16 +31,25 @@ cmake -S "$source_dir" -B "$work/build" -G Ninja \
   -DPORT=GTK -DUSE_GTK4=OFF -DUSE_SOUP2=OFF \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-12 -DCMAKE_CXX_COMPILER=g++-12 \
   -DCMAKE_C_FLAGS_RELEASE='-O2 -DNDEBUG -g0' -DCMAKE_CXX_FLAGS_RELEASE='-O2 -DNDEBUG -g0' \
+  -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld \
   -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib/x86_64-linux-gnu \
   -DCMAKE_INSTALL_LIBEXECDIR=lib/x86_64-linux-gnu \
   -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
   -DENABLE_WEB_RTC=ON -DUSE_GSTREAMER_WEBRTC=ON -DENABLE_MEDIA_STREAM=ON \
   -DENABLE_DOCUMENTATION=OFF -DENABLE_INTROSPECTION=OFF \
   -DENABLE_MINIBROWSER=OFF -DENABLE_WEBDRIVER=OFF \
+  -DENABLE_SPEECH_SYNTHESIS=OFF \
   -DUSE_AVIF=OFF -DUSE_JPEGXL=OFF -DUSE_GSTREAMER_TRANSCODER=OFF \
   -DUSE_LIBBACKTRACE=OFF -DUSE_SYSPROF_CAPTURE=OFF \
   2>&1 | tee "$output/configure.log"
-cmake --build "$work/build" --parallel "${WEBKIT_BUILD_JOBS:-2}"
+build_jobs=${WEBKIT_BUILD_JOBS:-}
+if [[ -z "$build_jobs" ]]; then
+  build_jobs=$(awk '/^MemTotal:/ { value=int($2/3145728); print value > 0 ? value : 1 }' /proc/meminfo)
+  cpus=$(nproc)
+  if (( build_jobs > cpus )); then build_jobs=$cpus; fi
+  if (( build_jobs > 8 )); then build_jobs=8; fi
+fi
+cmake --build "$work/build" --parallel "$build_jobs"
 DESTDIR="$output" cmake --install "$work/build"
 printf '%s\n' "$source_version" > "$output/source-version.txt"
 license_dir="$output/usr/share/doc/sep-chat-webkit"
