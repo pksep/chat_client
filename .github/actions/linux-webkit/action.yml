@@ -30,3 +30,4 @@ runs:
         test -f .codex/linux-webkit-webrtc/usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so
         sudo cp -a .codex/linux-webkit-webrtc/usr/. /usr/
         sudo ldconfig
+        bash .github/scripts/install-linux-webrtc-libnice.sh
