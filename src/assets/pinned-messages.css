@@ -1,7 +1,8 @@
 .pinned-messages {
   height: 58px;
   cursor: pointer;
-  width: calc(100% + 4px);
+  box-sizing: border-box;
+  width: 100%;
   min-width: 0;
   background-color: var(--surface-input-primary);
   padding: 10px 15px;
@@ -26,10 +27,4 @@
 
 .pinned-messages .chat__input__action > .button-yui-kit {
   flex-shrink: 0;
-}
-
-@media screen and (width <=768px) {
-  .pinned-messages {
-    width: 100%;
-  }
 }

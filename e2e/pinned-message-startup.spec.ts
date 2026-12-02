@@ -6,6 +6,40 @@ import {
   openTopic
 } from './fixtures/topic-performance-page';
 
+test('баннер длинного закрепа умещается по ширине переписки без горизонтальной прокрутки', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await openFixture(page, { shell: true, pinOutsideHistory: true });
+  const [pinned] = makeMessages('performance-0', 1);
+  const preview = `https://example.test/${'long-message'.repeat(120)}`;
+  await page.route('**/messages/topic/performance-0/pinned', route =>
+    route.fulfill({ json: [{ ...pinned, text: preview, isPin: true }] })
+  );
+  await openTopic(page, 0);
+
+  const banner = page.getByTestId('Pinned-Messages');
+  await expect(banner).toContainText(preview);
+  await expect(banner.getByTestId('Pinned-Messages-ListButton')).toBeVisible();
+  await expect(banner.getByTestId('Pinned-Messages-CloseButton')).toBeVisible();
+  for (const width of [1000, 800]) {
+    await page.setViewportSize({ width, height: 800 });
+    const layout = await banner.evaluate(element => {
+      const chat = element.closest('.chat') as HTMLElement;
+      const messages = chat.querySelector('.chat__message-wrapper')!;
+      return {
+        chatOverflow: chat.scrollWidth - chat.clientWidth,
+        messagesOverflow: messages.scrollWidth - messages.clientWidth,
+        bannerRight: element.getBoundingClientRect().right,
+        messagesRight: messages.getBoundingClientRect().right
+      };
+    });
+    expect(layout.chatOverflow).toBe(0);
+    expect(layout.messagesOverflow).toBe(0);
+    expect(layout.bannerRight).toBeLessThanOrEqual(layout.messagesRight + 1);
+  }
+});
+
 for (const { delayMs, targetInCache } of [
   { delayMs: 0, targetInCache: true },
   { delayMs: 2200, targetInCache: true },

@@ -22,6 +22,8 @@ mod desktop_call_toasts;
 #[cfg(desktop)]
 mod desktop_call_window;
 mod desktop_files;
+#[cfg(target_os = "linux")]
+mod desktop_linux_launcher;
 #[cfg(desktop)]
 mod desktop_media_permissions;
 mod desktop_notifications;
@@ -742,6 +744,10 @@ pub fn run() {
         .setup(|app| {
             #[cfg(desktop)]
             {
+                #[cfg(target_os = "linux")]
+                if let Err(error) = desktop_linux_launcher::ensure_appimage_launcher(app.handle()) {
+                    eprintln!("Не удалось создать ярлык AppImage: {:?}", error.kind());
+                }
                 desktop_call_window::create_main_window(app)?;
                 setup_desktop(app)?;
                 let app_handle = app.handle().clone();

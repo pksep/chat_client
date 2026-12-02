@@ -57,6 +57,9 @@ test('версии, prerelease и выбор правильного пакета
   expect(desktopReleaseAssetName('darwin-aarch64', 'СЭП Чат.app.tar.gz')).toBe(
     'darwin-aarch64-SEP-Chat.app.tar.gz'
   );
+  expect(
+    desktopReleaseAssetName('linux-x86_64', 'sep-chat_1.60.3_amd64.AppImage')
+  ).toBe('linux-x86_64-SEP-Chat_1.60.3_amd64.AppImage');
   for (const invalid of ['main', '../1.2.3', 'v1.2.3;rm', '1.2'])
     expect(() => releaseVersion(invalid)).toThrow();
   expect(

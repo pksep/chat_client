@@ -8,6 +8,13 @@ trap 'rm -rf -- "$root"' EXIT
 chmod +x "$image"
 (cd "$root" && "$image" --appimage-extract > extract.log)
 export APPDIR="$root/squashfs-root"
+desktop="$APPDIR/sep-chat.desktop"
+if [[ ! -s "$APPDIR/.DirIcon" || ! -s "$APPDIR/sep-chat.png" ]] ||
+    ! grep -Fxq 'StartupWMClass=sep-chat' "$desktop" ||
+    ! grep -Fxq 'Icon=sep-chat' "$desktop"; then
+  echo 'AppImage не содержит ярлык и иконку для окна sep-chat' >&2
+  exit 1
+fi
 hook="$APPDIR/apprun-hooks/linuxdeploy-plugin-gstreamer.sh"
 if [[ ! -f "$hook" ]]; then
   echo 'AppImage содержит GStreamer без собственного набора плагинов' >&2

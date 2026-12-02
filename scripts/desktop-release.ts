@@ -22,11 +22,16 @@ export const releaseChannel = (version: string) =>
 export const desktopUpdateEndpoint = (channel: 'stable' | 'beta'): string =>
   `https://github.com/pksep/chat_client/releases/download/desktop-${channel}/latest.json`;
 
-export const desktopReleaseAssetName = (target: string, file: string): string =>
-  `${target}-${path.basename(file).replaceAll('СЭП Чат', 'SEP Chat')}`.replace(
-    /\s+/g,
-    '-'
-  );
+export const desktopReleaseAssetName = (
+  target: string,
+  file: string
+): string => {
+  const name = path.basename(file).replaceAll('СЭП Чат', 'SEP Chat');
+  // Имя ярлыка Linux совпадает с app ID окна. Публичные URL установщиков стабильны.
+  const publicName =
+    target === 'linux-x86_64' ? name.replace(/^sep-chat_/, 'SEP Chat_') : name;
+  return `${target}-${publicName}`.replace(/\s+/g, '-');
+};
 
 export const normalizeUpdaterPublicKey = (input: string) => {
   const trimmed = input.trim();
