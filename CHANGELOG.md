@@ -1,3 +1,11 @@
+## [1.60.3](https://github.com/pksep/chat_client/compare/v1.60.2...v1.60.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **desktop:** match Linux launcher icons and constrain pinned banners [skip ci] ([546085f](https://github.com/pksep/chat_client/commit/546085f9c44a228090d7deff9462b54f9b442df8))
+* **linux:** register the portable launcher outside its mount [skip ci] ([62d2306](https://github.com/pksep/chat_client/commit/62d23067111582398c994abc682867c0410520be))
+
 ## [1.60.2](https://github.com/pksep/chat_client/compare/v1.60.1...v1.60.2) (2026-12-02)
 
 
