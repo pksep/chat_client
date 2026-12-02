@@ -19,10 +19,11 @@ p.chat__nothing-paragraph {
 .chat {
   font-family: 'Inter Variable', sans-serif;
   --basic-height: calc(var(--default-height) - 65px);
+  --chat-right-gutter: 4px;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   overflow-y: hidden;
-  padding-right: 4px;
+  padding-right: var(--chat-right-gutter);
   height: var(--basic-height);
   min-height: 0;
 }
@@ -592,6 +593,7 @@ p.chat__nothing-paragraph {
   .chat {
     --basic-height: auto;
     --size-left-menu: 0;
+    --chat-right-gutter: 0px;
     padding-right: 0;
     overflow-y: auto;
   }

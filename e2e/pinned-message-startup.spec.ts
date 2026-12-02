@@ -6,9 +6,9 @@ import {
   openTopic
 } from './fixtures/topic-performance-page';
 
-test('баннер длинного закрепа умещается по ширине переписки без горизонтальной прокрутки', async ({
+test('баннер длинного закрепа доходит до краёв чата без горизонтальной прокрутки', async ({
   page
-}) => {
+}, testInfo) => {
   await page.setViewportSize({ width: 1000, height: 800 });
   await openFixture(page, { shell: true, pinOutsideHistory: true });
   const [pinned] = makeMessages('performance-0', 1);
@@ -22,21 +22,36 @@ test('баннер длинного закрепа умещается по ши�
   await expect(banner).toContainText(preview);
   await expect(banner.getByTestId('Pinned-Messages-ListButton')).toBeVisible();
   await expect(banner.getByTestId('Pinned-Messages-CloseButton')).toBeVisible();
-  for (const width of [1000, 800]) {
+  for (const width of [1000, 800, 768, 390]) {
     await page.setViewportSize({ width, height: 800 });
-    const layout = await banner.evaluate(element => {
-      const chat = element.closest('.chat') as HTMLElement;
-      const messages = chat.querySelector('.chat__message-wrapper')!;
-      return {
-        chatOverflow: chat.scrollWidth - chat.clientWidth,
-        messagesOverflow: messages.scrollWidth - messages.clientWidth,
-        bannerRight: element.getBoundingClientRect().right,
-        messagesRight: messages.getBoundingClientRect().right
-      };
-    });
-    expect(layout.chatOverflow).toBe(0);
-    expect(layout.messagesOverflow).toBe(0);
-    expect(layout.bannerRight).toBeLessThanOrEqual(layout.messagesRight + 1);
+    await expect(async () => {
+      const layout = await banner.evaluate(element => {
+        const chat = element.closest('.chat') as HTMLElement | null;
+        const messages = chat?.querySelector('.chat__message-wrapper');
+        if (!chat || !messages) return null;
+        return {
+          chatOverflow: chat.scrollWidth - chat.clientWidth,
+          messagesOverflow: messages.scrollWidth - messages.clientWidth,
+          bannerLeft: element.getBoundingClientRect().left,
+          bannerRight: element.getBoundingClientRect().right,
+          chatLeft: chat.getBoundingClientRect().left,
+          chatRight: chat.getBoundingClientRect().right
+        };
+      });
+      expect(layout).not.toBeNull();
+      expect(layout!.chatOverflow).toBe(0);
+      expect(layout!.messagesOverflow).toBe(0);
+      expect(
+        Math.abs(layout!.bannerLeft - layout!.chatLeft)
+      ).toBeLessThanOrEqual(1);
+      expect(
+        Math.abs(layout!.bannerRight - layout!.chatRight)
+      ).toBeLessThanOrEqual(1);
+    }).toPass({ timeout: 5000 });
+    if (width === 1000 || width === 390)
+      await page.screenshot({
+        path: testInfo.outputPath(`pinned-${width}.png`)
+      });
   }
 });
 

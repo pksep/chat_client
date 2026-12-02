@@ -11,6 +11,10 @@
   overflow: hidden;
 }
 
+.chat > .pinned-messages {
+  width: calc(100% + var(--chat-right-gutter, 0px));
+}
+
 .pinned-messages .chat__input__action {
   min-width: 0;
 }
