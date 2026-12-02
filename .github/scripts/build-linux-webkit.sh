@@ -44,7 +44,7 @@ cmake -S "$source_dir" -B "$work/build" -G Ninja \
   2>&1 | tee "$output/configure.log"
 build_jobs=${WEBKIT_BUILD_JOBS:-}
 if [[ -z "$build_jobs" ]]; then
-  build_jobs=$(awk '/^MemTotal:/ { value=int($2/3145728); print value > 0 ? value : 1 }' /proc/meminfo)
+  build_jobs=$(awk '/^MemTotal:/ { value=int($2/3145728); print (value > 0 ? value : 1) }' /proc/meminfo)
   cpus=$(nproc)
   if (( build_jobs > cpus )); then build_jobs=$cpus; fi
   if (( build_jobs > 8 )); then build_jobs=8; fi
@@ -64,3 +64,4 @@ Sources and patches: https://archive.ubuntu.com/ubuntu/pool/main/w/webkit2gtk/
 Reproduce: apt-get source webkit2gtk=$source_version
 Build instructions: https://github.com/pksep/chat_client/blob/main/.github/scripts/build-linux-webkit.sh
 EOF
+rm -rf -- "$work"

@@ -10,6 +10,111 @@
       await new Promise(resolve => setTimeout(resolve, 25));
     }
   };
+  const receiveAudio = track => {
+    const element = document.createElement('audio');
+    element.muted = true;
+    element.autoplay = true;
+    element.srcObject = new MediaStream([track]);
+    document.body.append(element);
+    void element.play();
+  };
+  const checkLivekit = async stream => {
+    const url = window.LINUX_CALL_QA_SFU;
+    if (!url) return {};
+    await new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = '/livekit.js';
+      script.onload = resolve;
+      script.onerror = () =>
+        reject(new Error('Не загружен SDK тестового звонка'));
+      document.head.append(script);
+    });
+    const sdk = window.LivekitClient;
+    const room = `native-linux-qa-${crypto.randomUUID()}`;
+    const encode = bytes =>
+      btoa(String.fromCharCode(...bytes))
+        .replaceAll('+', '-')
+        .replaceAll('/', '_')
+        .replaceAll('=', '');
+    // Только LiveKit --dev на loopback, с фиктивными участниками и публичным devkey.
+    const token = async identity => {
+      const now = Math.floor(Date.now() / 1000);
+      const utf8 = new TextEncoder();
+      const header = encode(
+        utf8.encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))
+      );
+      const payload = encode(
+        utf8.encode(
+          JSON.stringify({
+            iss: 'devkey',
+            sub: identity,
+            nbf: now - 30,
+            exp: now + 300,
+            video: {
+              room,
+              roomJoin: true,
+              canPublish: true,
+              canSubscribe: true,
+              canPublishData: true
+            }
+          })
+        )
+      );
+      const key = await crypto.subtle.importKey(
+        'raw',
+        utf8.encode('secret'),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign']
+      );
+      const body = `${header}.${payload}`;
+      const signature = new Uint8Array(
+        await crypto.subtle.sign('HMAC', key, utf8.encode(body))
+      );
+      return `${body}.${encode(signature)}`;
+    };
+    const publisher = new sdk.Room({ adaptiveStream: false, dynacast: false });
+    const subscriber = new sdk.Room({ adaptiveStream: false, dynacast: false });
+    subscriber.on(sdk.RoomEvent.TrackSubscribed, track => {
+      if (track.kind === 'audio') receiveAudio(track.mediaStreamTrack);
+    });
+    try {
+      await progress('Подключение LiveKit SDK к локальному SFU');
+      const options = { websocketTimeout: 10000, peerConnectionTimeout: 15000 };
+      await subscriber.connect(url, await token('native-qa-receiver'), options);
+      await publisher.connect(url, await token('native-qa-sender'), options);
+      await publisher.localParticipant.publishTrack(
+        stream.getAudioTracks()[0].clone(),
+        { source: 'microphone' }
+      );
+      let packets = 0;
+      const until = Date.now() + 15000;
+      while (!packets && Date.now() < until) {
+        for (const participant of subscriber.remoteParticipants.values()) {
+          for (const publication of participant.audioTrackPublications.values()) {
+            const stats = await publication.track?.getRTCStatsReport();
+            stats?.forEach(stat => {
+              if (
+                stat.type === 'inbound-rtp' &&
+                (stat.kind === 'audio' || stat.mediaType === 'audio')
+              )
+                packets += stat.packetsReceived || 0;
+            });
+          }
+        }
+        if (!packets) await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      if (
+        !packets ||
+        publisher.state !== 'connected' ||
+        subscriber.state !== 'connected'
+      )
+        throw new Error('SDK не передал аудио через локальный SFU');
+      return { sdkConnected: true, sdkAudioPackets: packets };
+    } finally {
+      await Promise.all([publisher.disconnect(), subscriber.disconnect()]);
+    }
+  };
   let sender;
   let receiver;
   let audio;
@@ -46,20 +151,16 @@
       'popup,width=800,height=600'
     );
     if (!popup) throw new Error('Не создано отдельное окно звонка');
+    await wait(() => !!popup.document.body, 'Не готов документ окна звонка');
     popup.document.body.textContent =
       'Проверка соединения основного WebView при открытом окне звонка';
+    if (!(await window.__TAURI_INTERNALS__.invoke('show_call')))
+      throw new Error('Нативное окно звонка не показано');
     await progress('Отдельное окно создано');
 
     sender = new RTCPeerConnection({ iceServers: [] });
     receiver = new RTCPeerConnection({ iceServers: [] });
-    receiver.ontrack = event => {
-      const element = document.createElement('audio');
-      element.muted = true;
-      element.autoplay = true;
-      element.srcObject = event.streams[0] || new MediaStream([event.track]);
-      document.body.append(element);
-      void element.play();
-    };
+    receiver.ontrack = event => receiveAudio(event.track);
     const candidateErrors = [];
     const pendingSender = [];
     const pendingReceiver = [];
@@ -125,13 +226,17 @@
     }
     if (!audioPackets) throw new Error('Не получен синтетический аудиопоток');
     if (candidateErrors.length) throw new Error(candidateErrors.join('; '));
+    const sdkResult = await checkLivekit(destination.stream);
+    if (popup.closed)
+      throw new Error('Окно звонка закрылось во время соединения');
     await report({
       passed: true,
       popup: !popup.closed,
       sender: sender.connectionState,
       receiver: receiver.connectionState,
       dataReceived: receivedMessage,
-      audioPackets
+      audioPackets,
+      ...sdkResult
     });
   } catch (error) {
     await report({ passed: false, error: String(error) });
