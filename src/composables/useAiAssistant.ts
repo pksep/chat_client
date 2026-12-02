@@ -1,3 +1,4 @@
+import { chatAssistantId } from '../services/ai-agent-route';
 import { requireAiAccess, useChatAccess } from './useChatAccess';
 import { getChatAuthSession } from '../utils/stored-chat-session';
 import { getAuthUser } from './useAuth';
@@ -758,7 +759,7 @@ const ensureRuntime = async (sessionId: string): Promise<MastraRuntime> => {
       if (loadedRuntime) return loadedRuntime;
 
       const runtime = useMastra({
-        agentId: 'generalAgent',
+        agentId: chatAssistantId,
         chatId: sessionId,
         initializeServerHistory:
           getSession(sessionId)?.initializeServerHistory === true,
