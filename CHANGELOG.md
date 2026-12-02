@@ -1,3 +1,10 @@
+## [1.60.1](https://github.com/pksep/chat_client/compare/v1.60.0...v1.60.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **desktop:** report updater failures and recovery steps [skip ci] ([913c78a](https://github.com/pksep/chat_client/commit/913c78a883afe697d198f42564e6317ac4285f44))
+
 # [1.60.0](https://github.com/pksep/chat_client/compare/v1.59.4...v1.60.0) (2026-12-01)
 
 
