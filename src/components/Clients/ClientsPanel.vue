@@ -25,6 +25,7 @@
     />
     <ChatsToolbar
       v-else-if="!isCollapse"
+      seasonal
       v-model="search"
       title="Клиенты"
       :show-create="false"
@@ -388,6 +389,23 @@ const openTopic = (topic: ITopic) => {
   z-index: 1;
   flex-shrink: 0;
   margin-inline-end: auto;
+}
+@media (width <= 768px) {
+  .clients-panel
+    :deep(
+      .chats-toolbar__headline:has(> .winter-decoration--mobile-menu)
+        > .clients-panel__settings-tooltip
+    ) {
+    margin-inline: auto 0;
+  }
+  .clients-panel
+    :deep(
+      .chats-toolbar__headline:has(> .winter-decoration--mobile-menu)
+        > .clients-panel__settings-tooltip
+        ~ .chats-toolbar__folders-button.button-yui-kit
+    ) {
+    margin-inline-start: 0;
+  }
 }
 .clients-panel :deep(.clients-panel__settings.button-yui-kit) {
   flex: none;

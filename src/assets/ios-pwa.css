@@ -71,6 +71,10 @@ html.chat-ios-keyboard-open {
   --menu-section-safe-top: 10px;
 }
 
+.chat-ios-pwa .mobile-list-container__section:has(.winter-decoration--mobile-menu) {
+  --menu-section-safe-top: 20px;
+}
+
 .chat-ios-pwa .chat-container {
   min-height: 0;
   grid-template-rows: var(--header-height, 0px) minmax(0, 1fr);

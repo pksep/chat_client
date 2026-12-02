@@ -37,6 +37,10 @@
       <h2 v-if="!props.isCollapse">
         {{ activeAiFolder?.name || 'ИИ-Ассистент' }}
       </h2>
+      <WinterDecoration
+        v-if="isMobile && !props.isCollapse && !activeAiFolder"
+        variant="mobile-menu"
+      />
       <Button
         v-if="isMobile && !props.isCollapse"
         class="chats-toolbar__folders-button"
@@ -556,6 +560,7 @@
 import MenuSearch from '../UI/MenuSearch.vue';
 import { vMenuListPress } from '../../directives/menu-list-press';
 import MenuSectionHeading from '../UI/MenuSectionHeading.vue';
+import WinterDecoration from '../UI/WinterDecoration.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useChatFolders } from '../../composables/useChatFolders';
 import { useResizeState } from '../../composables/useResizeState';

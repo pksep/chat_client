@@ -47,6 +47,7 @@
 
           <template v-else>
             <ChatsToolbar
+              :seasonal="!isShareSelectionActive"
               :model-value="toolbarState.search"
               :filter="toolbarState.selectedFilter"
               :filter-counts="filterCounts"

@@ -39,6 +39,7 @@
 
     <MenuSectionHeading
       network-status
+      seasonal
       v-if="!props.isCollapse"
       as="h4"
       class="menu-profile__title"

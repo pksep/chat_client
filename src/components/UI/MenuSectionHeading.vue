@@ -8,6 +8,7 @@
     }"
   >
     <slot />
+    <WinterDecoration v-if="props.seasonal && isMobile" variant="mobile-menu" />
     <ConnectionStatus
       v-if="showNetworkStatus"
       class="menu-section-heading__network"
@@ -19,6 +20,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import ConnectionStatus from './ConnectionStatus.vue';
+import WinterDecoration from './WinterDecoration.vue';
 import { useResizeState } from '../../composables/useResizeState';
 import { useDelayedConnectionStatus } from '../../composables/useDelayedConnectionStatus';
 import {
@@ -34,6 +36,7 @@ const props = withDefaults(
     centered?: boolean;
     networkStatus?: boolean;
     refreshFailed?: boolean;
+    seasonal?: boolean;
   }>(),
   { as: 'header', shared: true, centered: false }
 );

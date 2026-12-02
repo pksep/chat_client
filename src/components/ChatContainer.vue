@@ -42,6 +42,11 @@
       :dataTestid="`${props.dataTestid}-ChatContainer-Chat`"
       @rendered-topic-change="emit('rendered-topic-change', $event)"
     />
+    <WinterDecoration
+      v-if="!isMobile"
+      variant="right"
+      class="chat-container__winter-corner"
+    />
     <template v-if="!isMobile">
       <Modal
         v-if="isAiInfoOpen"
@@ -187,6 +192,8 @@ import Header from './Header/Header.vue';
 import HeaderMenu from './Header/HeaderMenu.vue';
 import Chat from './Chat.vue';
 import ChatWallpaperLayer from './ChatWallpaperLayer.vue';
+import Menu from './Menu.vue';
+import WinterDecoration from './UI/WinterDecoration.vue';
 import {
   type IChatContainerProps,
   type IHeaderDisplayRoute,
@@ -239,7 +246,6 @@ import {
   useManagerInquiries
 } from '../composables/useManagerInquiries';
 
-const Menu = defineAsyncComponent(() => import('./Menu.vue'));
 const MenuInfo = defineAsyncComponent(() => import('./MenuInfo.vue'));
 const UserInfoPanel = defineAsyncComponent(() => import('./UserInfoPanel.vue'));
 const BotInfoPanel = defineAsyncComponent(() => import('./BotInfoPanel.vue'));
