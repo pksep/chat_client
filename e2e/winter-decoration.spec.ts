@@ -4,6 +4,25 @@ const startChat = async (page: Page) => {
   await page.route('http://127.0.0.1:65530/**', route =>
     route.fulfill({ json: [] })
   );
+  await page.route('http://127.0.0.1:65530/**/topics?*', route =>
+    route.fulfill({
+      json: {
+        data: [],
+        unreadTopics: [],
+        meta: { totalItems: 0, totalPages: 1, currentPage: 1 }
+      }
+    })
+  );
+  await page.routeWebSocket('ws://127.0.0.1:65530/socket.io/**', socket => {
+    socket.onMessage(message => {
+      if (typeof message === 'string' && message.startsWith('40')) {
+        socket.send('40{"sid":"winter-chat"}');
+      }
+    });
+    socket.send(
+      '0{"sid":"winter-fixture","upgrades":[],"pingInterval":120000,"pingTimeout":10000,"maxPayload":1000000}'
+    );
+  });
   await page.route('http://127.0.0.1:65530/users/me/access', route =>
     route.fulfill({
       json: {
