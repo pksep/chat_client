@@ -1,0 +1,113 @@
+#[cfg(target_os = "linux")]
+#[path = "../src/desktop_call_window.rs"]
+#[allow(dead_code)]
+mod desktop_call_window;
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::desktop_call_window;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+    use tauri::Manager;
+
+    #[derive(Default)]
+    struct Outcome(Mutex<Option<serde_json::Value>>);
+
+    #[tauri::command]
+    fn finish(app: tauri::AppHandle, result: serde_json::Value) {
+        println!("Linux WebRTC: {result}");
+        let success = result["passed"] == true;
+        *app.state::<Arc<Outcome>>().0.lock().unwrap() = Some(result);
+        app.exit(if success { 0 } else { 1 });
+    }
+
+    #[tauri::command]
+    fn progress(step: String) {
+        println!("Linux WebRTC: {step}");
+    }
+
+    pub fn run() {
+        let server = TcpListener::bind("127.0.0.1:0").expect("Локальный HTTP-сервер");
+        let origin = format!("http://{}", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for connection in server.incoming() {
+                let Ok(mut connection) = connection else {
+                    break;
+                };
+                connection
+                    .set_read_timeout(Some(Duration::from_secs(5)))
+                    .unwrap();
+                let mut request = [0; 4096];
+                if connection.read(&mut request).is_err() {
+                    continue;
+                }
+                let body = concat!(
+                    "<!doctype html><meta charset=utf-8><title>Linux WebRTC QA</title><script>",
+                    include_str!("fixtures/linux-webrtc.js"),
+                    "</script>"
+                );
+                let _ = write!(connection, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+            }
+        });
+        let mut context = tauri::generate_context!();
+        context.config_mut().identifier = "ru.pksep.chat.linuxwebrtcqa".into();
+        context.config_mut().build.dev_url = Some(origin.parse().unwrap());
+        context.config_mut().app.windows = vec![tauri::utils::config::WindowConfig {
+            label: "main".into(),
+            create: false,
+            ..Default::default()
+        }];
+        let outcome = Arc::new(Outcome::default());
+        let app = tauri::Builder::default()
+            .manage(outcome.clone())
+            .manage(desktop_call_window::DesktopCallWindow::default())
+            .invoke_handler(tauri::generate_handler![finish, progress])
+            .setup(|app| {
+                desktop_call_window::create_main_window(app)?;
+                app.get_webview_window("main")
+                    .unwrap()
+                    .with_webview(|view| {
+                        use webkit2gtk::{SettingsExt, WebViewExt};
+                        let settings = view.inner().settings().unwrap();
+                        println!(
+                            "Linux WebRTC: settings webrtc={}, media_stream={}",
+                            settings.enables_webrtc(),
+                            settings.enables_media_stream()
+                        );
+                    })?;
+                Ok(())
+            })
+            .build(context)
+            .expect("Нативное окно Linux");
+        let handle = app.handle().clone();
+        let timeout_outcome = outcome.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(40));
+            if timeout_outcome.0.lock().unwrap().is_none() {
+                eprintln!("Linux WebRTC: проверка не завершилась за 40 секунд");
+                handle.exit(1);
+            }
+        });
+        app.run(|_, _| {});
+        assert_eq!(
+            outcome
+                .0
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|value| &value["passed"]),
+            Some(&serde_json::Value::Bool(true)),
+            "WebRTC не установил соединение"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn main() {
+    linux::run();
+}
+
+#[cfg(not(target_os = "linux"))]
+fn main() {}

@@ -1,0 +1,27 @@
+name: Linux WebKit with WebRTC
+description: Build the distribution WebKitGTK source with the call backend enabled
+runs:
+  using: composite
+  steps:
+    - name: Identify the distribution WebKitGTK source
+      id: source
+      shell: bash
+      run: |
+        version=$(dpkg-query -W -f='${source:Version}' libwebkit2gtk-4.1-0)
+        [[ "$version" =~ ^[0-9][a-zA-Z0-9.+:~_-]*$ ]]
+        printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@v4
+      id: runtime
+      with:
+        path: .codex/linux-webkit-webrtc
+        key: linux-webkit-webrtc-ubuntu22-x64-v1-${{ steps.source.outputs.version }}
+    - name: Build WebKitGTK with the GStreamer WebRTC backend
+      if: steps.runtime.outputs.cache-hit != 'true'
+      shell: bash
+      run: bash .github/scripts/build-linux-webkit.sh .codex/linux-webkit-webrtc
+    - name: Use the WebRTC-enabled runtime for linking and packaging
+      shell: bash
+      run: |
+        test -f .codex/linux-webkit-webrtc/usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so
+        sudo cp -a .codex/linux-webkit-webrtc/usr/. /usr/
+        sudo ldconfig
