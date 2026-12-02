@@ -1,3 +1,10 @@
+## [1.60.2](https://github.com/pksep/chat_client/compare/v1.60.1...v1.60.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **desktop:** localize errors and preserve technical diagnostics [skip ci] ([717525e](https://github.com/pksep/chat_client/commit/717525e1090e93de4fd4757bf1e0dc48899f043a))
+
 ## [1.60.1](https://github.com/pksep/chat_client/compare/v1.60.0...v1.60.1) (2026-12-02)
 
 
