@@ -54,8 +54,10 @@ DESTDIR="$output" cmake --install "$work/build"
 printf '%s\n' "$source_version" > "$output/source-version.txt"
 license_dir="$output/usr/share/doc/sep-chat-webkit"
 mkdir -p "$license_dir"
-cp "$source_dir/COPYING.LIB" "$license_dir/"
-cp "$source_dir/debian/copyright" "$license_dir/"
+cp "$source_dir/Source/JavaScriptCore/COPYING.LIB" \
+   "$source_dir/Source/WebCore/LICENSE-LGPL-2" \
+   "$source_dir/Source/WebCore/LICENSE-LGPL-2.1" \
+   "$source_dir/debian/copyright" "$license_dir/"
 cat > "$license_dir/SOURCE.txt" <<EOF
 WebKitGTK $source_version, Ubuntu source package webkit2gtk.
 The upstream code and Ubuntu patches are unchanged.
