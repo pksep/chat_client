@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { expect, test, type Page } from '@playwright/test';
+import { installTauriCallWindowMock } from './fixtures/tauri-call-window-mock';
 
 test.setTimeout(60000);
 test.use({
@@ -18,14 +19,16 @@ async function localChat(
     reply: true,
     capability: true,
     attempts: 0,
+    attemptIds: [] as unknown[],
     healthChecks: 0,
     httpChecks: 0,
     folderChecks: 0,
     sentMessages: [] as Array<{ topicId: string; text: string; ex: string }>
   };
   const namespace = server.of('/chat');
-  namespace.use((_socket, next) => {
+  namespace.use((socket, next) => {
     state.attempts++;
+    state.attemptIds.push(socket.handshake.query.reconnectAttemptId);
     if (!state.deny) return next();
     const error = Object.assign(
       new Error('Сервис авторизации временно недоступен'),
@@ -197,10 +200,19 @@ test('Manager восстанавливает транспорт, но готов
     });
     expect(beforeAuth.connected).toBe(false);
     expect(beforeAuth.ready).toBe(false);
+    const [initialAttemptId, reconnectAttemptId] = fixture.state.attemptIds;
+    expect(initialAttemptId).toMatch(/^ws-/);
+    expect(reconnectAttemptId).toMatch(/^ws-/);
+    expect(reconnectAttemptId).not.toBe(initialAttemptId);
     expect(beforeAuth.events).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
-          name: 'network.websocket.reconnect_attempt'
+          name: 'network.websocket.reconnect_attempt',
+          payload: expect.objectContaining({ reconnectAttemptId })
+        }),
+        expect.objectContaining({
+          name: 'network.websocket.transport_open',
+          payload: expect.objectContaining({ reconnectAttemptId })
         }),
         expect.objectContaining({
           name: 'network.websocket.transport_reconnected',
@@ -219,6 +231,61 @@ test('Manager восстанавливает транспорт, но готов
     expect(fixture.namespace.sockets.size).toBe(1);
   } finally {
     releaseAuth?.();
+    await fixture.close();
+  }
+});
+
+test('Tauri сохраняет исправный сокет при возврате к окну и проверяет его один раз', async ({
+  page
+}) => {
+  await installTauriCallWindowMock(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(document, 'hasFocus', { value: () => true });
+    Object.defineProperty(document, 'visibilityState', { value: 'visible' });
+  });
+  const fixture = await localChat(page);
+  try {
+    await fixture.initialize();
+    await expect.poll(connected.bind(null, page)).toBe(true);
+    const isActive = () =>
+      page.evaluate(async () => {
+        const visibility = await import('/src/services/useAppVisibility.ts');
+        return {
+          active: visibility.getIsAppActivelyVisible(),
+          idle: visibility.getIsAppUserIdle(),
+          visible: document.visibilityState,
+          focused: document.hasFocus()
+        };
+      });
+    await page.evaluate(async () => {
+      const visibility = await import('/src/services/useAppVisibility.ts');
+      await visibility.syncTauriWindowState();
+    });
+    await expect.poll(isActive).toMatchObject({ active: true });
+    await page.evaluate(async () => {
+      const { invoke } = (window as any).__TAURI_INTERNALS__;
+      await invoke('plugin:window|minimize', { label: 'main' });
+      window.dispatchEvent(new Event('blur'));
+    });
+    await expect.poll(isActive).toMatchObject({ active: false });
+    const before = fixture.state.healthChecks;
+    await page.clock.setSystemTime(Date.now() + 30_000);
+    await page.evaluate(async () => {
+      const { invoke } = (window as any).__TAURI_INTERNALS__;
+      await invoke('plugin:window|unminimize', { label: 'main' });
+      await invoke('plugin:window|set_focus', { label: 'main' });
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('focus'));
+    });
+    await expect.poll(isActive).toMatchObject({ active: true });
+    await expect.poll(() => fixture.state.healthChecks).toBe(before + 1);
+    expect(fixture.state.attempts).toBe(1);
+    expect(
+      await page.evaluate(() =>
+        (window as any).networkRecovery.chat.getHasWebsocketConnection()
+      )
+    ).toBe(true);
+  } finally {
     await fixture.close();
   }
 });
@@ -504,6 +571,75 @@ test('таймаут отправки диагностики сохраняет 
     ).toBe(false);
   } finally {
     release();
+    await fixture.close();
+  }
+});
+
+test('телеметрия считает UTF-8, делит пакет после 413 и убирает слишком большую запись', async ({
+  page
+}) => {
+  const fixture = await localChat(page);
+  const limit = 55 * 1024;
+  const requests: Array<{ bytes: number; names: string[] }> = [];
+  await page.route('**/telemetry/events', async route => {
+    const bytes = Buffer.byteLength(route.request().postData()!, 'utf8');
+    const names = route
+      .request()
+      .postDataJSON()
+      .events.map((event: { name: string }) => event.name);
+    requests.push({ bytes, names });
+    await route.fulfill({ status: bytes > limit ? 413 : 204 });
+  });
+  try {
+    const pending = await page.evaluate(async () => {
+      document.cookie = 'authToken=local-telemetry-token;path=/';
+      const storageKey = 'chat.telemetry.network.pending.v1';
+      const events = [
+        ['over-client-limit', 25_000],
+        ['over-server-limit', 18_000],
+        ['a', 5000],
+        ['b', 5000],
+        ['c', 5000],
+        ['d', 5000],
+        ['e', 5000]
+      ] as const;
+      localStorage.setItem(
+        storageKey,
+        JSON.stringify(
+          events.map(([name, count]) => ({
+            id: name,
+            name,
+            category: 'network',
+            level: 'info',
+            sessionId: 'local',
+            occurredAt: new Date().toISOString(),
+            payload: { text: '📡'.repeat(count) },
+            context: {}
+          }))
+        )
+      );
+      const config = await import('/src/services/useConfig.ts');
+      config.setConfig({
+        CHAT_API_DOMAIN: `${location.origin}/performance-api`
+      });
+      const telemetry = await import('/src/services/useTelemetry.ts');
+      for (let attempts = 0; attempts < 8; attempts++) {
+        await telemetry.flushTelemetryEvents();
+      }
+      return JSON.parse(localStorage.getItem(storageKey) || '[]');
+    });
+    expect(pending).toEqual([]);
+    expect(requests[0].names).toEqual(['over-server-limit']);
+    expect(requests[1].names).toEqual(['a', 'b', 'c', 'd']);
+    expect(requests[2].names).toEqual(['a', 'b']);
+    expect(requests.every(request => request.bytes <= 90 * 1024)).toBe(true);
+    expect(
+      requests
+        .filter(request => request.bytes <= limit)
+        .flatMap(request => request.names)
+        .filter(name => !name.startsWith('telemetry.'))
+    ).toEqual(['a', 'b', 'c', 'd', 'e']);
+  } finally {
     await fixture.close();
   }
 });

@@ -66,6 +66,7 @@ export const controlConnection = () => {
     connected = true;
   };
   sdk.socket = {
+    io: { opts: {} },
     get connected() {
       return connected;
     },

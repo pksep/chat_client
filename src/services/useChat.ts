@@ -1550,6 +1550,7 @@ const clearBrowserOfflineFallback = (): void => {
 
 const getChatConnectionDiagnosticState = (): Record<string, unknown> => ({
   sendAvailable: getHasWebsocketConnection(),
+  reconnectAttemptId: chatSDK?.getReconnectAttemptId(),
   socketConnected: chatSDK?.isConnected() ?? false,
   browserOnline: browserOnline.value,
   effectiveBrowserOnline: getEffectiveBrowserNetworkState(),
@@ -2108,7 +2109,7 @@ const hardReconnectChatAfterNetworkChange = (
   isWebsocketConnecting.value = true;
   setChatWebsocketReadiness(false, `hard-reconnect:${reason}`);
 
-  chatSDK.reconnectImmediatelyAfterNetworkRestore();
+  chatSDK.reconnectImmediatelyAfterNetworkRestore(reason);
 };
 
 const syncFreshDataForResume = (
@@ -2164,8 +2165,15 @@ const handleNetworkOrResumeChange = (
   const hasNetworkChanged = nextFingerprint !== lastKnownNetworkFingerprint;
   if (hasNetworkChanged) reconnectRefresh.invalidate();
   const wasConnected = chatSDK?.isConnected();
+  const isForegroundResume =
+    reason === 'window-focus' ||
+    reason === 'app-visible' ||
+    reason === 'native-app-active' ||
+    reason === 'native-resume';
+  const shouldProbeSocket =
+    isForegroundResume && wasConnected && !hasNetworkChanged && effectiveOnline;
   lastKnownNetworkFingerprint = nextFingerprint;
-  syncBrowserNetworkState(effectiveOnline);
+  syncBrowserNetworkState(effectiveOnline, !shouldProbeSocket);
 
   if (!effectiveOnline) {
     if (
@@ -2181,18 +2189,14 @@ const handleNetworkOrResumeChange = (
     return;
   }
 
-  if (
-    (reason === 'window-focus' ||
-      reason === 'app-visible' ||
-      reason === 'native-app-active' ||
-      reason === 'native-resume') &&
-    wasConnected &&
-    !hasNetworkChanged &&
-    !opts?.forceRefresh &&
-    !opts?.forceHardReconnect
-  ) {
-    syncPresenceForVisibility();
-    return;
+  if (shouldProbeSocket) {
+    void chatSDK?.checkConnectionHealth({
+      canReconnect: () => !hasActiveCallRuntime()
+    });
+    if (!opts?.forceRefresh && !opts?.forceHardReconnect) {
+      syncPresenceForVisibility();
+      return;
+    }
   }
 
   scheduleForegroundSnapshotImport(currentUserId.value || undefined, reason);
@@ -2202,7 +2206,10 @@ const handleNetworkOrResumeChange = (
   });
 };
 
-const syncBrowserNetworkState = (isOnline: boolean): void => {
+const syncBrowserNetworkState = (
+  isOnline: boolean,
+  updateSocketReadiness = true
+): void => {
   if (isOnline) {
     // Старый сокет может считаться подключённым до таймаута даже после offline.
     if (
@@ -2224,7 +2231,7 @@ const syncBrowserNetworkState = (isOnline: boolean): void => {
     return;
   }
 
-  if (chatSDK) {
+  if (chatSDK && updateSocketReadiness) {
     const isConnected = chatSDK.isConnected();
     setChatWebsocketReadiness(isConnected, 'browser-network-sync');
     isWebsocketConnecting.value = !isConnected;
@@ -2487,7 +2494,7 @@ const networkReachabilityCheck = createNetworkReachabilityCheck({
 });
 
 const syncPresenceForVisibility = (): void => {
-  if (!chatSDK) {
+  if (!chatSDK?.isConnected()) {
     return;
   }
 
@@ -2521,6 +2528,32 @@ const restoreInvitedGroupCallIfNeeded = (): void => {
 const startChatConnectionInBackground = (sdk: ChatSDK): void => {
   const attemptId = ++connectionAttemptId;
 
+  ensureTauriWindowStateTracking();
+  if (!removeAppVisibilityListener) {
+    let inactiveSince: number | null = null;
+    removeAppVisibilityListener = subscribeToAppVisibilityChanges(() => {
+      if (!chatSDK) return;
+      if (!isTauriRuntime()) {
+        syncPresenceForVisibility();
+        return;
+      }
+
+      if (!getIsAppActivelyVisible()) {
+        inactiveSince ??= Date.now();
+        syncPresenceForVisibility();
+        return;
+      }
+
+      const wasHiddenLong =
+        inactiveSince !== null &&
+        Date.now() - inactiveSince >= BROWSER_RESUME_REFRESH_AFTER_MS;
+      inactiveSince = null;
+      handleNetworkOrResumeChange('app-visible', {
+        forceRefresh: wasHiddenLong
+      });
+    });
+  }
+
   void (async () => {
     try {
       await sdk.connect();
@@ -2550,25 +2583,6 @@ const startChatConnectionInBackground = (sdk: ChatSDK): void => {
             .catch(error => {
               console.warn('[CallKit] Failed to open pending invite:', error);
             });
-        }
-
-        ensureTauriWindowStateTracking();
-
-        if (!removeAppVisibilityListener) {
-          removeAppVisibilityListener = subscribeToAppVisibilityChanges(() => {
-            syncPresenceForVisibility();
-
-            if (getIsAppActivelyVisible()) {
-              const wasHiddenLong =
-                hiddenSince !== null &&
-                Date.now() - hiddenSince >= BROWSER_RESUME_REFRESH_AFTER_MS;
-              handleNetworkOrResumeChange('app-visible', {
-                assumeOnlineOnNative: true,
-                forceHardReconnect: isTauriRuntime() || wasHiddenLong,
-                forceRefresh: isTauriRuntime() || wasHiddenLong
-              });
-            }
-          });
         }
       }
     }
@@ -2710,7 +2724,6 @@ export const initializeChat = async (options: {
         requestBackgroundSyncOnForeground('app-visible');
         handleNetworkOrResumeChange('app-visible', {
           assumeOnlineOnNative: true,
-          forceHardReconnect: Capacitor.isNativePlatform() && wasHiddenLong,
           forceRefresh: wasHiddenLong
         });
         return;
@@ -2771,7 +2784,6 @@ export const initializeChat = async (options: {
         hiddenSince = null;
         handleNetworkOrResumeChange('native-app-active', {
           assumeOnlineOnNative: true,
-          forceHardReconnect: wasHiddenLong,
           forceRefresh: wasHiddenLong
         });
       });
@@ -2783,7 +2795,6 @@ export const initializeChat = async (options: {
         hiddenSince = null;
         handleNetworkOrResumeChange('native-resume', {
           assumeOnlineOnNative: true,
-          forceHardReconnect: wasHiddenLong,
           forceRefresh: wasHiddenLong
         });
       });
