@@ -14,6 +14,8 @@ mod desktop_autostart;
 #[cfg(windows)]
 mod desktop_update_launch;
 #[cfg(desktop)]
+mod desktop_update_journal;
+#[cfg(desktop)]
 mod desktop_call_controls;
 #[cfg(desktop)]
 mod desktop_call_toasts;
@@ -727,6 +729,8 @@ pub fn run() {
             desktop_files::desktop_file_save,
             desktop_files::desktop_file_open,
             desktop_update_prepare,
+            #[cfg(desktop)]
+            desktop_update_journal::desktop_update_journal,
             desktop_auth::desktop_auth_request,
             #[cfg(windows)]
             desktop_recovery::desktop_restore_recovery,

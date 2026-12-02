@@ -15,9 +15,23 @@ async function openProfile(page: Page, mode = 'available', theme = 'light') {
         currentWebview: { label: 'main' }
       },
       transformCallback: () => 1,
-      invoke: async (command: string) => {
+      invoke: async (command: string, args?: any) => {
         win.updateCalls.push(command);
-        if (command === 'plugin:app|version') return '1.6.8';
+        if (command === 'plugin:app|version')
+          return sessionStorage.getItem('mock-installed-version') || '1.6.8';
+        if (command === 'desktop_update_journal') {
+          const key = 'mock-applevel-update-journal';
+          const pending = JSON.parse(sessionStorage.getItem(key) || 'null');
+          const request = args.request;
+          if (request.operation === 'read') return pending;
+          if (request.operation === 'save')
+            sessionStorage.setItem(key, JSON.stringify(request.attempt));
+          if (
+            request.operation === 'clear' &&
+            pending?.traceId === request.traceId
+          )
+            sessionStorage.removeItem(key);
+        }
         if (command === 'plugin:updater|check') {
           if (win.pauseUpdateCheck)
             await new Promise(resolve => {
@@ -47,6 +61,11 @@ async function openProfile(page: Page, mode = 'available', theme = 'light') {
           win.updateMode === 'install-error'
         )
           throw new Error('test installer failure');
+        if (
+          command === 'plugin:updater|install' &&
+          win.updateMode === 'install-denied'
+        )
+          throw 'Access is denied. (os error 5) C:\\Users\\Synthetic\\update.exe';
         return null;
       }
     };
@@ -71,6 +90,83 @@ async function openProfile(page: Page, mode = 'available', theme = 'light') {
       'Сейчас у вас актуальная версия приложения 1.6.8'
     );
 }
+
+test('Tauri объясняет отказ в доступе и сохраняет безопасную причину в очереди', async ({
+  page
+}) => {
+  await openProfile(page, 'install-denied');
+  await page.route('**/api/telemetry/events', route => route.abort());
+  await page.getByTestId('Fixture-MenuProfilePanel-UpdateAction').click();
+  await expect(page.locator('.menu-profile__update-description')).toContainText(
+    'Система не разрешила установить обновление'
+  );
+  const failure = await page.evaluate(() => {
+    const records = JSON.parse(
+      localStorage.getItem('chat.telemetry.network.pending.v1') || '[]'
+    );
+    return records.find(
+      (event: { name: string }) =>
+        event.name === 'app.update.desktop.install_failed'
+    );
+  });
+  expect(failure).toMatchObject({
+    traceId: expect.stringMatching(/^desktop-update-/),
+    payload: {
+      stage: 'install',
+      reasonCode: 'accessDenied',
+      osErrorCode: 5,
+      currentVersion: '1.6.8',
+      targetVersion: '1.6.9'
+    }
+  });
+  expect(failure.payload.errorMessage).not.toContain('Synthetic');
+});
+
+test('Tauri сопоставляет версию при следующем запуске с попыткой установки', async ({
+  page
+}) => {
+  await openProfile(page);
+  const action = page.getByTestId('Fixture-MenuProfilePanel-UpdateAction');
+  await expect(action).toHaveText('Обновить');
+  await action.click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as any).updateCalls.includes('desktop_restart')
+      )
+    )
+    .toBe(true);
+  const traceId = await page.evaluate(() => {
+    sessionStorage.setItem('mock-installed-version', '1.6.9');
+    return JSON.parse(
+      sessionStorage.getItem('mock-applevel-update-journal') || 'null'
+    )?.traceId;
+  });
+  expect(traceId).toBeTruthy();
+  const confirmation = page.waitForRequest(
+    request =>
+      request.url().endsWith('/api/telemetry/events') &&
+      request
+        .postDataJSON()
+        ?.events?.some(
+          (event: { name: string }) =>
+            event.name === 'app.update.desktop.version_confirmed'
+        )
+  );
+  await page.reload();
+  const { events } = (await confirmation).postDataJSON();
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      name: 'app.update.desktop.version_confirmed',
+      traceId,
+      payload: expect.objectContaining({
+        previousVersion: '1.6.8',
+        currentVersion: '1.6.9',
+        targetVersion: '1.6.9'
+      })
+    })
+  );
+});
 
 test('Профиль Tauri: фоновое скачивание и установка одним кликом', async ({
   page
@@ -534,7 +630,7 @@ test('Tauri: ошибка фоновой загрузки скрывает кн�
   await expect(action).toHaveText('Проверить');
   await expect(button).toHaveCount(0);
   await expect(page.locator('.menu-profile__update-description')).toContainText(
-    'Не удалось скачать или проверить подпись'
+    'Не удалось проверить пакет обновления'
   );
   await page.evaluate(() => {
     (window as any).updateMode = 'available';
@@ -554,7 +650,7 @@ test('Профиль Tauri: повреждённый пакет не стано�
   await openProfile(page, 'bad-signature');
   await expect(
     page.getByText(
-      'Не удалось скачать или проверить подпись обновления. Попробуйте ещё раз.',
+      'Не удалось проверить пакет обновления. Попробуйте обновиться позже.',
       { exact: true }
     )
   ).toBeVisible();

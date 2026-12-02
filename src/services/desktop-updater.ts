@@ -1,5 +1,8 @@
 import { shallowRef } from 'vue';
-import { DESKTOP_UPDATE_MESSAGES } from './desktop-update-messages';
+import {
+  describeDesktopUpdateFailure,
+  DESKTOP_UPDATE_MESSAGES
+} from './desktop-update-messages';
 
 export type DesktopUpdatePhase =
   | 'idle'
@@ -24,15 +27,49 @@ export interface DesktopUpdateResource {
   close: () => Promise<void>;
 }
 
+type DesktopPreparationStep = 'drafts' | 'permissions' | 'recovery' | 'prepare';
+type DesktopHandoffStep = 'install' | 'restart';
+export type DesktopUpdateStage =
+  | 'check'
+  | 'download'
+  | 'verify'
+  | DesktopPreparationStep
+  | DesktopHandoffStep;
+
+export interface DesktopUpdateAttempt {
+  traceId?: string;
+  targetVersion: string;
+  elapsedMs: number;
+}
+
 export interface DesktopUpdateDependencies {
   check: () => Promise<DesktopUpdateResource | null>;
   blockingReason: () => string;
-  prepareToInstall: () => Promise<void>;
+  prepareToInstall: (
+    runStep: (
+      stage: DesktopPreparationStep,
+      operation: () => Promise<unknown>
+    ) => Promise<void>
+  ) => Promise<void>;
   relaunch: () => Promise<void>;
+  createTraceId?: () => string;
+  onBlocked?: (
+    reason: string,
+    attempt: DesktopUpdateAttempt
+  ) => void | Promise<void>;
+  beforeHandoff?: (
+    stage: DesktopHandoffStep,
+    attempt: DesktopUpdateAttempt
+  ) => Promise<void>;
   onFailure?: (
-    stage: 'check' | 'download' | 'install' | 'restart',
-    error: unknown
-  ) => void;
+    stage: DesktopUpdateStage,
+    error: unknown,
+    attempt: DesktopUpdateAttempt & {
+      reason: string;
+      receivedBytes?: number;
+      expectedBytes?: number;
+    }
+  ) => void | Promise<void>;
 }
 
 export interface DesktopUpdateState {
@@ -56,8 +93,28 @@ export function createDesktopUpdater(deps: DesktopUpdateDependencies) {
   let downloaded = false;
   let installed = false;
   let pending: Promise<void> | null = null;
+  let traceId: string | undefined;
+  let startedAt = 0;
+  const attempt = (): DesktopUpdateAttempt => ({
+    traceId,
+    targetVersion: state.value.version,
+    elapsedMs: Math.max(0, Date.now() - startedAt)
+  });
   const patch = (value: Partial<DesktopUpdateState>) => {
     state.value = { ...state.value, ...value };
+  };
+  const failureMessage = async (
+    stage: DesktopUpdateStage,
+    error: unknown,
+    transfer?: { receivedBytes: number; expectedBytes?: number }
+  ) => {
+    const failure = describeDesktopUpdateFailure(stage, error);
+    await deps.onFailure?.(stage, error, {
+      ...attempt(),
+      ...transfer,
+      reason: failure.reason
+    });
+    return failure.message;
   };
   const release = async () => {
     const previous = update;
@@ -87,16 +144,18 @@ export function createDesktopUpdater(deps: DesktopUpdateDependencies) {
         notes: next?.body ?? ''
       });
     } catch (error) {
-      deps.onFailure?.('check', error);
+      const message = await failureMessage('check', error);
       patch({
         phase: 'error',
-        error: DESKTOP_UPDATE_MESSAGES.checkFailed
+        error: message
       });
     }
   };
 
   const run = (operation: () => Promise<void>) => {
     if (pending) return pending;
+    traceId = deps.createTraceId?.();
+    startedAt = Date.now();
     pending = operation().finally(() => {
       pending = null;
     });
@@ -107,11 +166,13 @@ export function createDesktopUpdater(deps: DesktopUpdateDependencies) {
     if (!update) return;
     let total = 0;
     let received = 0;
+    let finished = false;
     patch({ phase: 'downloading', progress: null, error: '' });
     try {
       await update.download(event => {
         if (event.event === 'Started') total = event.data.contentLength ?? 0;
         if (event.event === 'Progress') received += event.data.chunkLength;
+        if (event.event === 'Finished') finished = true;
         // Finished означает конец передачи; доверять пакету можно лишь после
         // успешного возврата download(), когда нативный плагин проверил подпись.
         patch({
@@ -124,12 +185,19 @@ export function createDesktopUpdater(deps: DesktopUpdateDependencies) {
       downloaded = true;
       patch({ phase: 'downloaded', progress: null });
     } catch (error) {
-      deps.onFailure?.('download', error);
+      const message = await failureMessage(
+        finished ? 'verify' : 'download',
+        error,
+        {
+          receivedBytes: received,
+          expectedBytes: total || undefined
+        }
+      );
       await release();
       patch({
         phase: 'error',
         progress: null,
-        error: DESKTOP_UPDATE_MESSAGES.downloadFailed
+        error: message
       });
     }
   };
@@ -147,15 +215,25 @@ export function createDesktopUpdater(deps: DesktopUpdateDependencies) {
   const install = async () => {
     const blocked = deps.blockingReason();
     if (blocked) {
+      await deps.onBlocked?.(blocked, attempt());
       patch({ error: blocked });
       return;
     }
     patch({ phase: 'installing', error: '' });
+    let stage: DesktopUpdateStage = 'prepare';
     try {
-      await deps.prepareToInstall();
+      await deps.prepareToInstall(async (step, operation) => {
+        stage = step;
+        await operation();
+      });
+      if (!installed) {
+        stage = 'install';
+        await deps.beforeHandoff?.(stage, attempt());
+      }
       // Пока сохранялись черновики, мог начаться звонок или загрузка.
       const blockedAfterSave = deps.blockingReason();
       if (blockedAfterSave) {
+        await deps.onBlocked?.(blockedAfterSave, attempt());
         patch({ phase: 'downloaded', error: blockedAfterSave });
         return;
       }
@@ -164,14 +242,14 @@ export function createDesktopUpdater(deps: DesktopUpdateDependencies) {
         installed = true;
       }
       // Windows сам завершает приложение и запускает установщик.
+      stage = 'restart';
+      await deps.beforeHandoff?.(stage, attempt());
       await deps.relaunch();
     } catch (error) {
-      deps.onFailure?.(installed ? 'restart' : 'install', error);
+      const message = await failureMessage(stage, error);
       patch({
         phase: 'downloaded',
-        error: installed
-          ? DESKTOP_UPDATE_MESSAGES.restartFailed
-          : DESKTOP_UPDATE_MESSAGES.installFailed
+        error: message
       });
     }
   };

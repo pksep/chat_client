@@ -20,6 +20,10 @@ const ERROR: &str = "Не удалось сохранить или восста�
 static LOCK: Mutex<()> = Mutex::new(());
 type Storage = BTreeMap<String, String>;
 
+fn io_error(operation: &str, error: std::io::Error) -> String {
+    format!("{ERROR}: {operation}: {error}")
+}
+
 #[derive(Default, Deserialize, Serialize)]
 struct Snapshot {
     storage: Storage,
@@ -54,7 +58,10 @@ fn protect(bytes: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
                 &mut output,
             )
         }
-        .map_err(|_| ERROR.to_string())?;
+        .map_err(|error| {
+            let operation = if encrypt { "encrypt" } else { "decrypt" };
+            format!("{ERROR}: {operation} (HRESULT {})", error.code().0)
+        })?;
         let result = std::slice::from_raw_parts(output.pbData, output.cbData as usize).to_vec();
         let _ = LocalFree(Some(HLOCAL(output.pbData.cast())));
         Ok(result)
@@ -63,14 +70,16 @@ fn protect(bytes: &[u8], encrypt: bool) -> Result<Vec<u8>, String> {
 
 fn read(path: &Path) -> Result<Snapshot, String> {
     match fs::read(path) {
-        Ok(bytes) => serde_json::from_slice(&protect(&bytes, false)?).map_err(|_| ERROR.into()),
+        Ok(bytes) => {
+            serde_json::from_slice(&protect(&bytes, false)?).map_err(|_| format!("{ERROR}: decode"))
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Snapshot::default()),
-        Err(_) => Err(ERROR.into()),
+        Err(error) => Err(io_error("read", error)),
     }
 }
 
 fn write(path: &Path, snapshot: &Snapshot) -> Result<(), String> {
-    let bytes = serde_json::to_vec(snapshot).map_err(|_| ERROR)?;
+    let bytes = serde_json::to_vec(snapshot).map_err(|_| format!("{ERROR}: encode"))?;
     let encrypted = protect(&bytes, true)?;
     let operation = || -> std::io::Result<()> {
         fs::create_dir_all(path.parent().unwrap())?;
@@ -81,7 +90,7 @@ fn write(path: &Path, snapshot: &Snapshot) -> Result<(), String> {
         drop(file);
         fs::rename(temporary, path)
     };
-    operation().map_err(|_| ERROR.into())
+    operation().map_err(|error| io_error("write", error))
 }
 
 fn path<R: Runtime>(window: &WebviewWindow<R>) -> Result<std::path::PathBuf, String> {

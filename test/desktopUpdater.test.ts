@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   createDesktopUpdater,
+  type DesktopUpdateStage,
   type DesktopUpdateResource
 } from '../src/services/desktop-updater';
 
@@ -12,6 +13,11 @@ const deferred = () => {
   return { promise, resolve };
 };
 function fixture() {
+  const failures: {
+    stage: DesktopUpdateStage;
+    reason: string;
+    traceId?: string;
+  }[] = [];
   const calls = {
     check: 0,
     download: 0,
@@ -48,9 +54,17 @@ function fixture() {
       return resource;
     },
     blockingReason: () => blocked,
-    prepareToInstall: async () => {
+    createTraceId: () => 'desktop-update-test',
+    onFailure: (stage, _error, attempt) => {
+      failures.push({
+        stage,
+        reason: attempt.reason,
+        traceId: attempt.traceId
+      });
+    },
+    prepareToInstall: async runStep => {
       calls.save++;
-      afterSave();
+      await runStep('drafts', async () => afterSave());
     },
     relaunch: async () => {
       calls.relaunch++;
@@ -59,6 +73,7 @@ function fixture() {
   return {
     updater,
     calls,
+    failures,
     get resource() {
       return resource!;
     },
@@ -202,6 +217,28 @@ describe('Обновления desktop', () => {
     });
     await f.updater.act();
     expect(f.updater.state.value.phase).toBe('downloaded');
+    expect(f.calls.relaunch).toBe(0);
+    expect(f.failures).toEqual([
+      { stage: 'drafts', reason: 'unknown', traceId: 'desktop-update-test' }
+    ]);
+    expect(f.updater.state.value.error).toContain('сохранить черновики');
+  });
+  test('отказ системы в доступе виден пользователю и в диагностике установщика', async () => {
+    const f = fixture();
+    f.resource.install = async () => {
+      throw 'Access is denied. (os error 5)';
+    };
+    await f.updater.check();
+    await f.updater.act();
+    expect(f.failures).toEqual([
+      {
+        stage: 'install',
+        reason: 'accessDenied',
+        traceId: 'desktop-update-test'
+      }
+    ]);
+    expect(f.updater.state.value.error).toContain('Система не разрешила');
+    expect(f.calls.download).toBe(1);
     expect(f.calls.relaunch).toBe(0);
   });
   test('повторные клики не дублируют скачивание; проверка не удаляет готовый пакет', async () => {
