@@ -10,7 +10,7 @@ runs:
         version=$(dpkg-query -W -f='${source:Version}' libwebkit2gtk-4.1-0)
         [[ "$version" =~ ^[0-9][a-zA-Z0-9.+:~_-]*$ ]]
         printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@v4
+    - uses: actions/cache/restore@v4
       id: runtime
       with:
         path: .codex/linux-webkit-webrtc
@@ -19,6 +19,11 @@ runs:
       if: steps.runtime.outputs.cache-hit != 'true'
       shell: bash
       run: bash .github/scripts/build-linux-webkit.sh .codex/linux-webkit-webrtc
+    - uses: actions/cache/save@v4
+      if: steps.runtime.outputs.cache-hit != 'true'
+      with:
+        path: .codex/linux-webkit-webrtc
+        key: linux-webkit-webrtc-ubuntu22-x64-v1-${{ steps.source.outputs.version }}
     - name: Use the WebRTC-enabled runtime for linking and packaging
       shell: bash
       run: |

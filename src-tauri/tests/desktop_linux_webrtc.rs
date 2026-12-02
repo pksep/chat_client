@@ -4,6 +4,10 @@
 mod desktop_call_window;
 
 #[cfg(target_os = "linux")]
+#[path = "../src/desktop_linux_runtime.rs"]
+mod desktop_linux_runtime;
+
+#[cfg(target_os = "linux")]
 mod linux {
     use super::desktop_call_window;
     use std::io::{Read, Write};
@@ -71,6 +75,8 @@ mod linux {
                     .with_webview(|view| {
                         use webkit2gtk::{SettingsExt, WebViewExt};
                         let settings = view.inner().settings().unwrap();
+                        // Синтетический поток запускается без физического клика.
+                        settings.set_media_playback_requires_user_gesture(false);
                         println!(
                             "Linux WebRTC: settings webrtc={}, media_stream={}",
                             settings.enables_webrtc(),
@@ -106,6 +112,13 @@ mod linux {
 
 #[cfg(target_os = "linux")]
 fn main() {
+    desktop_linux_runtime::enter_packaged_runtime().expect("Запуск упакованного Linux runtime");
+    if std::env::var_os("LINUX_CALL_QA_EXPECT_RUNTIME").is_some() {
+        assert!(
+            std::env::var_os("SEP_CHAT_PACKAGED_RUNTIME").is_some(),
+            "Не использован runtime установленного пакета"
+        );
+    }
     linux::run();
 }
 
