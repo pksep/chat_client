@@ -1,10 +1,5 @@
 import { ref, nextTick } from 'vue';
 import { Capacitor } from '@capacitor/core';
-import {
-  CapacitorBarcodeScanner,
-  CapacitorBarcodeScannerAndroidScanningLibrary,
-  CapacitorBarcodeScannerTypeHint
-} from '@capacitor/barcode-scanner';
 import { showErrorNotification } from './useNotifications';
 import { parseQrAuthPayload, resolveQrAuthPayload } from '../utils/qr-auth';
 import type { IQrAuth, IQrAuthResult } from '../types/qr-auth';
@@ -29,6 +24,11 @@ export const useQrAuth = (): IQrAuth => {
     try {
       isScanning.value = true;
 
+      const {
+        CapacitorBarcodeScanner,
+        CapacitorBarcodeScannerAndroidScanningLibrary,
+        CapacitorBarcodeScannerTypeHint
+      } = await import('@capacitor/barcode-scanner');
       const result = await CapacitorBarcodeScanner.scanBarcode({
         hint: CapacitorBarcodeScannerTypeHint.ALL,
         android: {

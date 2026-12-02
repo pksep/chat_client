@@ -20,6 +20,48 @@ section.authorization-screen__block {
   overflow: hidden;
 }
 
+.authorization-screen__block:has(.authorization-screen__winter) {
+  isolation: isolate;
+}
+
+.authorization-screen__winter {
+  position: absolute;
+  z-index: -1;
+  inset: 10px 0 auto;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+
+  & > .winter-decoration--left {
+    width: min(380.23px, 26%);
+    aspect-ratio: 763 / 729;
+    background-position: top left;
+  }
+
+  & > .winter-decoration--right {
+    width: min(448.18px, 30%);
+    aspect-ratio: 896 / 708;
+    background-position: top right;
+  }
+}
+
+.authorization-screen__winter--mobile,
+.authorization-screen__winter-credentials.winter-decoration {
+  display: none;
+}
+
+.authorization-screen__winter--desktop-credentials {
+  inset-block-start: 128px;
+}
+
+.authorization-screen__winter-greeting {
+  margin: 8px 0 0;
+  color: inherit;
+  font-size: 20px;
+  font-weight: 600;
+  text-align: center;
+}
+
 main.authorization-screen:has(.authorization-screen__toolbar) {
   padding-bottom: calc(var(--authorization-padding) + var(--authorization-toolbar-height));
 }
@@ -474,6 +516,67 @@ main.authorization-screen input:-webkit-autofill:focus {
     padding: 22px 16px 20px;
     border-radius: 20px;
     box-shadow: none;
+
+    &:has(.authorization-screen__winter--mobile) {
+      position: relative;
+      isolation: isolate;
+      overflow: hidden;
+    }
+  }
+
+  .authorization-screen__winter--desktop {
+    display: none;
+  }
+
+  .authorization-screen--winter {
+    & .authorization-screen__block {
+      grid-template-rows: auto minmax(min-content, 1fr);
+    }
+
+    & .authorization-screen__card__gradient {
+      margin-top: 0;
+    }
+
+    & .authorization-screen__winter-greeting {
+      display: none;
+    }
+
+    & .authorization-screen__toolbar {
+      align-self: end;
+      margin-bottom: 40px;
+    }
+  }
+
+  main.authorization-screen--winter:not(:is([data-theme="dark"], .theme-dark) *) {
+    background-color: var(--primary-pressed-light);
+
+    & .authorization-screen__card:not(.authorization-screen__card__gradient) {
+      background-color: var(--surface-main-modal);
+    }
+  }
+
+  .authorization-screen__winter--mobile {
+    inset-block-start: 4px;
+    border-radius: inherit;
+    display: flex;
+
+    & > .winter-decoration--left {
+      width: min(115px, 32%);
+    }
+
+    & > .winter-decoration--right {
+      width: min(132.2px, 35%);
+    }
+  }
+
+  .authorization-screen__winter-credentials.winter-decoration {
+    position: absolute;
+    z-index: -1;
+    top: 0;
+    right: 0;
+    display: block;
+    width: min(132.2px, 40%);
+    aspect-ratio: 896 / 708;
   }
 
   .authorization-screen__remember {

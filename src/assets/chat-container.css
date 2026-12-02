@@ -104,6 +104,40 @@
   background-color: var(--surface-input-secondary);
 }
 
+.chat-container__winter-corner.winter-decoration {
+  display: none;
+}
+
+.chat-container:has(.chat__unselected-topic):has(> .chat-container__winter-corner) {
+  --chat-wallpaper-none-background: var(--surface-input-secondary);
+  isolation: isolate;
+
+  .chat__unselected-topic {
+    top: calc(-1 * var(--header-height));
+  }
+
+  > .chat-container__winter-corner {
+    display: block;
+    position: absolute;
+    inset: 0 0 auto auto;
+    z-index: -1;
+    width: min(448.18px, calc((100% - var(--size-left-menu)) * 0.48));
+    max-height: 48%;
+    aspect-ratio: 896 / 708;
+    background-position: top right;
+  }
+}
+
+@media screen and (width <= 768px) {
+  :is([data-theme="light"], .theme-light)
+    .chat-container:has(
+      .chat__mobile-list-layer:not(.chat__mobile-list-layer--hidden)
+        .mobile-list-container__toolbar .winter-decoration
+    ) {
+    --chat-wallpaper-none-background: var(--surface-main-modal);
+  }
+}
+
 .chat-container--wallpaper:has(.chat__message-wrapper, .chat--ai-route),
 .chat-container--wallpaper:has(.chat__message-wrapper, .chat--ai-route) .chat-container__wallpaper-image {
   background-color: var(--chat-wallpaper-background, var(--surface-main));

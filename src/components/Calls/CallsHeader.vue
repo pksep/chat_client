@@ -5,6 +5,7 @@
   >
     <MenuSectionHeading
       network-status
+      seasonal
       as="div"
       class="chats-toolbar__headline calls-page__headline"
     >

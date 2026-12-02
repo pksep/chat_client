@@ -104,6 +104,11 @@
     --menu-section-safe-top: calc(10px + env(safe-area-inset-top, 0px));
   }
 
+  .mobile-list-container__section:has(.winter-decoration--mobile-menu) {
+    --menu-section-safe-top: calc(20px + env(safe-area-inset-top, 0px));
+    --menu-section-heading-height: 44px;
+  }
+
   .mobile-list-container .menu-section-heading,
   .menu-section-heading.menu-section-heading--centered {
     position: relative;
