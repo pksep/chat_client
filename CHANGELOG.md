@@ -1,3 +1,12 @@
+## [1.60.4](https://github.com/pksep/chat_client/compare/v1.60.3...v1.60.4) (2026-12-02)
+
+
+### Bug Fixes
+
+* **desktop:** extend pinned banners to both chat edges [skip ci] ([95656e2](https://github.com/pksep/chat_client/commit/95656e26405dc4f6f9f1cfc3c189fccd9ee49971))
+* **linux:** share the call runtime across installers and autostart [skip ci] ([2cf6850](https://github.com/pksep/chat_client/commit/2cf6850696db1d501e7e723cfef6c136580159ae))
+* **network:** preserve healthy sockets on resume and bound telemetry batches [skip ci] ([ae0db2e](https://github.com/pksep/chat_client/commit/ae0db2e06fb8f46c737eeff2249ceba5e3d24354))
+
 ## [1.60.3](https://github.com/pksep/chat_client/compare/v1.60.2...v1.60.3) (2026-12-02)
 
 
