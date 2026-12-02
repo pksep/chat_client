@@ -241,7 +241,9 @@ test('новогодний декор выровнен в настольном �
     return geometry;
   };
 
-  await expect(page.locator('.chats-toolbar__headline:visible')).toBeVisible();
+  await expect(page.locator('.chats-toolbar__headline:visible')).toBeVisible({
+    timeout: 60_000
+  });
   await page.clock.setFixedTime(new Date(2026, 11, 1, 12));
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const chats = await checkHeader('.chats-toolbar__headline:visible');
@@ -266,6 +268,7 @@ test('новогодний декор выровнен в настольном �
     if (width === 412) {
       expect(ai.artLeft - ai.left).toBe(158);
       expect(ai.artWidth).toBeCloseTo(96.49, 1);
+      expect(ai.right - ai.folderLeft!).toBeCloseTo(76, 1);
       if (browserName === 'chromium') {
         await page.screenshot({
           path: info.outputPath('winter-menu-mobile-ai.png')

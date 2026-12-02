@@ -105,9 +105,20 @@ const menuImage = computed(
     padding-bottom: 9px;
   }
 
+  .mobile-list-container
+    .ai-menu-panel__header:has(> .winter-decoration--mobile-menu) {
+    column-gap: 16px;
+  }
+
+  .mobile-list-container
+    .ai-menu-panel__header:has(> .winter-decoration--mobile-menu)
+    > .chats-toolbar__folders-button {
+    margin-inline-start: auto;
+  }
+
   .ai-menu-panel__header > .winter-decoration--mobile-menu {
     inset-inline: max(158px, calc((100% - 96.49px) / 2)) auto;
-    width: clamp(0px, calc(100% - 230px), 96.49px);
+    width: clamp(0px, calc(100% - 238px), 96.49px);
     margin-inline: 0;
     object-position: bottom left;
   }
