@@ -5,9 +5,9 @@
 `undefined symbol: _gst_value_unique_list_type` при сканировании плагинов.
 Исходная AppImage не проходит проверку комплектации мультимедиа.
 
-Включена `bundleMediaFramework`: ядро, плагины и scanner собираются из одних
-исходников на Ubuntu 22.04. Hook AppRun изолирует пути плагинов от системных.
-В пакет входят base/good/bad/libav, nice и PulseAudio для звука, Opus, VP8 и WebRTC.
+Включена `bundleMediaFramework`: ядро, плагины и scanner собираются из одной
+Ubuntu 22.04. Hook AppRun изолирует пути плагинов от системных. Устанавливаются
+base/good/bad/libav, nice и PulseAudio; нужны звук, Opus, VP8 и WebRTC.
 
 `check-linux-media.sh` извлекает настоящий пакет и использует его hook.
 Проверка загружает требуемые фабрики и проверяет, что плагины взяты из AppImage.
@@ -33,53 +33,3 @@ AppImage на Ubuntu 22.04, 24.04 и 26.04 в Desktop Builds 44306357273.
 RPM имели допустимый прежний идентификатор `sep-chat`. Имя в `.desktop`
 переведено отдельным шаблоном; бинарник и каталог данных остаются прежними.
 Имена файлов GitHub Releases также сохраняют ASCII для стабильных ссылок.
-
-## WebRTC в Linux WebView
-
-В штатных Ubuntu-пакетах WebKitGTK 2.50.4 и 2.52.6 отсутствует собранный
-WebRTC backend. Наличие `webrtcbin` в AppImage и даже значение
-`enable-webrtc=true` сами по себе не предоставляют странице `RTCPeerConnection`.
-Linux-задача собирает WebKitGTK 2.52.6, GStreamer 1.28.9 и librice 0.4.3 на
-Ubuntu 22.04. WebKitGTK включает `ENABLE_WEB_RTC`, `USE_GSTREAMER_WEBRTC`
-и `USE_LIBRICE`. В этой связке ICE использует NetworkProcess, а WebProcess
-сохраняет изоляцию Bubblewrap. Сборка проверяет SHA-256 исходных архивов
-и кешируется по содержимому сценариев сборки. WebKit, JavaScriptCore, плагины
-GStreamer и дочерние процессы устанавливаются в стандартные пути CI до
-компоновки AppImage.
-
-DEB и RPM содержат тот же извлечённый runtime AppImage. При запуске и
-автозапуске Rust-entrypoint передаёт управление его AppRun до инициализации
-GTK. Это сохраняет одинаковые WebKit, плагины и пути дочерних процессов,
-не полагаясь на наличие WebRTC в системной библиотеке. Identifier и
-пользовательский каталог данных не меняются.
-
-Основное окно явно включает эту настройку сразу после создания WebView;
-она также включает MediaStream. Движок звонка остаётся в основном окне,
-а дочернее окно отображает интерфейс и вызывает его действия.
-Разрешения на микрофон и камеру по-прежнему проверяются отдельно.
-
-`desktop_linux_webrtc` создаёт настоящее основное окно через тот же
-`create_main_window`, показывает дочернее окно и устанавливает локальное
-WebRTC-соединение. Проверяются data channel и получение RTP-пакетов
-синтетического аудио. Production-серверы и физические устройства тест
-не использует; профиль имеет отдельный identifier.
-
-CI использует локальную пару WebRTC. Для ручной диагностики можно запустить
-локальный LiveKit `--dev` и передать `LINUX_CALL_QA_SFU=ws://127.0.0.1:17880`.
-Тест подключит двух фиктивных участников через SDK из `node_modules` и
-проверит получение аудио через SFU.
-
-```sh
-pulseaudio --start --exit-idle-time=-1
-xvfb-run -a cargo test --manifest-path src-tauri/Cargo.toml --test desktop_linux_webrtc --locked
-```
-
-Нужны Linux-зависимости Tauri, GStreamer (включая nice/Opus/WebRTC), Xvfb,
-xauth и PulseAudio с null sink на headless-машине. Эта проверка выполняется
-в Linux-задаче Desktop Builds до
-публикации установщиков и update-feed. Проверка плагинов AppImage на
-Ubuntu 22.04/24.04/26.04 также сохраняется.
-В матрице выполняется и нативный тест: вместо production-бинарника в
-извлечённый runtime помещается QA-бинарник с синтетическими участниками.
-Проверяется вход через основной executable установленного DEB/RPM и
-повторный вход через executable внутри runtime.

@@ -24,8 +24,6 @@ mod desktop_call_window;
 mod desktop_files;
 #[cfg(target_os = "linux")]
 mod desktop_linux_launcher;
-#[cfg(target_os = "linux")]
-mod desktop_linux_runtime;
 #[cfg(desktop)]
 mod desktop_media_permissions;
 mod desktop_notifications;
@@ -602,11 +600,6 @@ fn get_telemetry_os() -> &'static str {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    #[cfg(target_os = "linux")]
-    if let Err(error) = desktop_linux_runtime::enter_packaged_runtime() {
-        eprintln!("Не удалось запустить мультимедиа-компоненты СЭП Чат: {error}");
-        std::process::exit(1);
-    }
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
     let builder = builder

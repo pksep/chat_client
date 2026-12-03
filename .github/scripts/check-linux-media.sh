@@ -33,24 +33,3 @@ if [[ "$GST_PLUGIN_SYSTEM_PATH_1_0" != "$APPDIR/usr/lib/gstreamer-1.0" ||
   exit 1
 fi
 LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$root/media-probe" "$APPDIR/usr/lib/gstreamer-1.0/"
-
-if [[ -n "${2:-}" ]]; then
-  qa=$(realpath "$2")
-  native_root="$root/native-package/usr"
-  mkdir -p "$native_root/lib/sep-chat" "$native_root/bin"
-  mv "$APPDIR" "$native_root/lib/sep-chat/runtime"
-  runtime="$native_root/lib/sep-chat/runtime"
-  printf 'sep-chat-webkit-webrtc\n' > "$runtime/.sep-chat-call-runtime"
-  # Проверяется настоящий Rust-entrypoint. Production-бинарник в тесте не запускается.
-  rm -f -- "$runtime/usr/bin/sep-chat"
-  install -m755 "$qa" "$runtime/usr/bin/sep-chat"
-  install -m755 "$qa" "$native_root/bin/sep-chat"
-  unset APPDIR GST_PLUGIN_SYSTEM_PATH_1_0 GST_PLUGIN_PATH_1_0 GST_PLUGIN_SCANNER_1_0
-  unset SEP_CHAT_PACKAGED_RUNTIME LD_LIBRARY_PATH
-  export GST_REGISTRY_1_0="$root/native-registry.bin"
-  export LINUX_CALL_QA_EXPECT_RUNTIME=1
-  export LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
-  if [[ $(id -u) == 0 ]]; then export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1; fi
-  pulseaudio --start --exit-idle-time=-1
-  xvfb-run -a "$native_root/bin/sep-chat"
-fi
