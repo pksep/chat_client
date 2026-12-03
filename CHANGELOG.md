@@ -1,3 +1,11 @@
+## [1.62.1](https://github.com/pksep/chat_client/compare/v1.62.0...v1.62.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **linux:** restore WebRTC and isolate Linux desktop releases (CHAT-568) ([2488154](https://github.com/pksep/chat_client/commit/2488154c6d0a2c9dc2f815d13c40f14244dd937e))
+* **linux:** restore WebRTC and publish Linux separately (CHAT-568) [skip ci] ([33a9c98](https://github.com/pksep/chat_client/commit/33a9c988d3b1e66083505c505c84038d9f893972))
+
 # [1.62.0](https://github.com/pksep/chat_client/compare/v1.61.1...v1.62.0) (2026-12-03)
 
 
