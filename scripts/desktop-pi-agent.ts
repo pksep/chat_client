@@ -13,6 +13,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { createReasoningSummaryReporter } from './desktop-agent-reasoning-summary';
+import { providerNames, streamChatModel } from './desktop-agent-model-stream';
 import type { AgentWorkEntry } from '../src/types/agent-work';
 import { Type } from 'typebox';
 import { z } from 'zod';
@@ -68,11 +69,6 @@ type SessionConfig = {
   options: ConfigChoice[];
 };
 
-const providerNames = {
-  openai: 'codex-lb',
-  'opencode-go': 'sep-opencode-go',
-  openrouter: 'sep-openrouter'
-} as const;
 const accessSchema = z.object({
   baseUrl: z.string().url(),
   token: z.string().min(1)
@@ -312,9 +308,13 @@ async function createModelRuntime(
 
     const alias = providerNames[provider];
     const responses = provider === 'openai';
+    const api = responses ? 'openai-responses' : 'openai-completions';
     runtime.registerProvider(alias, {
-      baseUrl: access.baseUrl + '/desktop-agent/' + provider + '/v1',
-      api: responses ? 'openai-responses' : 'openai-completions',
+      baseUrl: access.baseUrl,
+      api,
+      streamSimple: (model, context, options) =>
+        streamChatModel(access.baseUrl, provider, model, context, options,
+          (source, name) => runtime.getModel(providerNames[source], name)),
       models: models.map(model => {
         const id = model.id.replace(/^[^|]+\|/, '');
         const known = runtime.getModel(provider, id);

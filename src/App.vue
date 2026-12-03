@@ -100,10 +100,8 @@ import {
 } from './utils/load-message-list';
 import { desktopBrowserPlatform } from './utils/desktop-app-downloads';
 import { open as isCallOpen } from './services/useCallState';
+import AuthorizationScreen from './components/AuthorizationScreen.vue';
 
-const AuthorizationScreen = defineAsyncComponent(
-  () => import('./components/AuthorizationScreen.vue')
-);
 const IosInstallPromptModal = defineAsyncComponent(
   () => import('./components/Menu/IosInstallPromptModal.vue')
 );

@@ -34,11 +34,12 @@ async function gateway(
     });
   }
 
-  if (
-    request.url ===
-    'https://chat-ai.invalid/desktop-agent/opencode-go/v1/chat/completions'
-  ) {
-    const body = await request.json();
+  if (request.url !== 'https://chat-ai.invalid/api/agents/generalAgent/stream')
+    throw new Error('Запрос отправлен вне общего адреса СЭПи.');
+
+  if (request.headers.get('X-Sep-Pi-Provider') === 'opencode-go') {
+    const { projectModelRequest: body } = await request.json();
+    const greeting = JSON.stringify(body.messages.at(-1)).includes('Привет');
     if (
       token !== 'Bearer rotated-token' ||
       body.model !== 'deepseek-test' ||
@@ -60,7 +61,7 @@ async function gateway(
           choices: [
             {
               index: 0,
-              delta: { role: 'assistant', content: 'Да, помню.' },
+              delta: { role: 'assistant', content: greeting ? 'Привет!' : 'Да, помню.' },
               finish_reason: null
             }
           ]
@@ -75,14 +76,18 @@ async function gateway(
     );
   }
 
-  if (
-    request.url !== 'https://chat-ai.invalid/desktop-agent/openai/v1/responses'
-  )
+  if (request.headers.get('X-Sep-Pi-Provider') !== 'openai')
     throw new Error('Запрос отправлен вне сервера ИИ-чата.');
   if (token !== (call >= 4 ? 'Bearer rotated-token' : 'Bearer session-token'))
     return new Response(null, { status: 401 });
 
-  const body = await request.json();
+  const { projectModelRequest: body } = await request.json();
+  if (JSON.stringify(body.input.at(-1)).includes('Привет')) {
+    return Response.json({ error: 'Сервис ИИ временно недоступен.' }, {
+      status: 503,
+      headers: { 'X-Sep-Pi-Fallback': JSON.stringify([{ provider: 'opencode-go', modelName: 'deepseek-test' }]) }
+    });
+  }
   if (
     JSON.stringify(body).includes('Ты переводчик коротких публичных пояснений')
   ) {

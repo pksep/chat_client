@@ -90,12 +90,13 @@ test('агент продолжает после обрывов до и посл
   const notes: string[] = [];
   const summaries: string[] = [];
   let translated = false;
+  let greeting = '';
 
   const send = (value: { method?: string; params?: object; id: number; result?: object }): void => {
     const request = value.method
       ? { ...value, params: { ...value.params, access: {
           baseUrl: 'https://chat-ai.invalid',
-          token: value.id >= 4 && value.id <= 7 ? 'rotated-token' : 'session-token'
+          token: value.id >= 4 && value.id <= 9 ? 'rotated-token' : 'session-token'
         } } }
       : value;
 
@@ -247,11 +248,19 @@ test('агент продолжает после обрывов до и посл
         });
       } else if (message.id === 7) {
         expect(message.result.responseText).toBe('Да, помню.');
+        send({ id: 8, method: 'session/set_config_option',
+          params: { sessionId, configId: 'model', value: 'codex-lb/gpt-6.2-sol' } });
+      } else if (message.id === 8) {
+        send({ id: 9, method: 'session/prompt',
+          params: { sessionId, prompt: [{ type: 'text', text: 'Привет' }] } });
+      } else if (message.id === 9) {
+        greeting = message.result.responseText;
         break;
       }
     }
 
     expect(answer).toBe('Готово.');
+    expect(greeting).toBe('Привет!');
     expect(notes).toEqual([
       'Сохраню рисунок в проекте.',
       'Проверка закончена.'

@@ -1,16 +1,40 @@
 <template>
   <main
     class="authorization-screen"
+    :class="{ 'authorization-screen--winter': !!winterMonth }"
     data-testid="AuthorizationScreen"
     @keydown.enter="handleEnter"
   >
     <section class="authorization-screen__block">
+      <div
+        v-if="winterMonth"
+        class="authorization-screen__winter authorization-screen__winter--desktop"
+        :class="{
+          'authorization-screen__winter--desktop-credentials':
+            props.isCredentialsStep
+        }"
+      >
+        <WinterDecoration variant="left" />
+        <WinterDecoration variant="right" />
+      </div>
+      <WinterDecoration
+        v-if="winterMonth && props.isCredentialsStep"
+        class="authorization-screen__winter-credentials"
+        variant="right"
+      />
       <div
         :class="{
           'authorization-screen__card': true,
           'authorization-screen__card__gradient': !props.isCredentialsStep
         }"
       >
+        <div
+          v-if="winterMonth && !props.isCredentialsStep"
+          class="authorization-screen__winter authorization-screen__winter--mobile"
+        >
+          <WinterDecoration variant="left" />
+          <WinterDecoration variant="right" />
+        </div>
         <button
           v-if="props.isCredentialsStep"
           class="authorization-screen__back-button"
@@ -24,6 +48,16 @@
         <ChatIcon class="authorization-screen__logo" />
 
         <h1 class="authorization-screen__title">Вход в ЧАТ</h1>
+        <p
+          v-if="
+            winterMonth &&
+            !props.isCredentialsStep &&
+            props.organizations.length
+          "
+          class="authorization-screen__winter-greeting"
+        >
+          {{ winterMonth === 12 ? 'С наступающим!' : 'С Новым годом!' }} 🎄
+        </p>
         <p
           v-if="!props.isCredentialsStep"
           class="authorization-screen__subtitle"
@@ -246,6 +280,8 @@ import { showErrorNotification } from '../composables/useNotifications';
 import { getUsersList } from '../composables/useUsers';
 import { isBotUser } from '../utils/bot';
 import ChatIcon from '../components/UI/Icons/ChatIcon.vue';
+import WinterDecoration from './UI/WinterDecoration.vue';
+import { useWinterDecorations } from '../composables/useWinterDecorations';
 
 interface IAuthorizationScreenProps {
   url: string;
@@ -281,6 +317,7 @@ interface IAuthorizationScreenEmits {
 
 const props = defineProps<IAuthorizationScreenProps>();
 const emits = defineEmits<IAuthorizationScreenEmits>();
+const winterMonth = useWinterDecorations();
 useBackButtonHandler(
   () => props.isCredentialsStep,
   () => emits('back')
@@ -355,7 +392,3 @@ watch(
   { immediate: true }
 );
 </script>
-
-<style>
-@import '../assets/authorization-screen.css';
-</style>

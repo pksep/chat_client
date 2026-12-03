@@ -232,16 +232,18 @@ export class ChatSDK {
   private socketHealthFailures = 0;
   private lastSocketHealthCheckAt = 0;
   private socketHealthProbe: Promise<void> | null = null;
+  private socketAttempt: { id: string; startedAt: number } | null = null;
   private readonly socketReconnect = createSocketReconnectScheduler({
     getSocket: () => this.socket,
     isEnabled: () => !isChatSessionEnding() && !this.authRecoveryInFlight,
     onAttempt: (reason, attempt) => {
+      if (this.socket) this.beginSocketAttempt(this.socket, reason);
       recordTelemetryEvent({
         category: 'network',
         name: 'network.websocket.retry_inactive',
         level: 'warn',
         entityType: 'websocket',
-        payload: { reason, attempt }
+        payload: { reason, attempt, ...this.getSocketAttemptTiming() }
       });
     }
   });
@@ -883,6 +885,38 @@ export class ChatSDK {
     });
   }
 
+  getReconnectAttemptId(): string | undefined {
+    return this.socketAttempt?.id;
+  }
+
+  private getSocketAttemptTiming() {
+    const attempt = this.socketAttempt;
+    return attempt
+      ? {
+          reconnectAttemptId: attempt.id,
+          attemptElapsedMs: Math.round(performance.now() - attempt.startedAt)
+        }
+      : {};
+  }
+
+  private beginSocketAttempt(socket: Socket, reason: string): void {
+    const id = createTelemetryTraceId('ws');
+    this.socketAttempt = { id, startedAt: performance.now() };
+    const query = socket.io.opts.query;
+    socket.io.opts.query = {
+      ...(typeof query === 'string'
+        ? Object.fromEntries(new URLSearchParams(query))
+        : query),
+      reconnectAttemptId: id
+    };
+    recordTelemetryEvent({
+      category: 'network',
+      name: 'network.websocket.attempt_started',
+      entityType: 'websocket',
+      payload: { reconnectAttemptId: id, reason }
+    });
+  }
+
   private openConnection(): Promise<void> {
     return new Promise((resolve, reject) => {
       let authReconnectAttempted = false;
@@ -921,6 +955,8 @@ export class ChatSDK {
         });
 
         const socket = io(this.wsUrl, {
+          autoConnect: false,
+          forceNew: true,
           transports: ['websocket', 'polling'],
           tryAllTransports: true,
           auth: cb => {
@@ -949,6 +985,15 @@ export class ChatSDK {
           removeEngineListeners();
           const engine = socket.io.engine;
           if (!engine) return;
+          recordTelemetryEvent({
+            category: 'network',
+            name: 'network.websocket.transport_open',
+            entityType: 'websocket',
+            payload: {
+              transport: engine.transport.name,
+              ...this.getSocketAttemptTiming()
+            }
+          });
           const onUpgrade = (transport: { name: string }) =>
             console.log('Socket.IO: Transport upgraded', {
               transport: transport.name
@@ -957,7 +1002,6 @@ export class ChatSDK {
           removeEngineListeners = () => engine.off('upgrade', onUpgrade);
         };
         onManager('open', bindEngineListeners);
-        bindEngineListeners();
         this.removeConnectionListeners = () => {
           removeEngineListeners();
           managerListeners.forEach(remove => remove());
@@ -987,23 +1031,33 @@ export class ChatSDK {
             if (authError?.status === 401) {
               if (this.authRecoveryInFlight || this.socket !== socket) return;
               this.authRecoveryInFlight = true;
+              const { reconnectAttemptId } = this.getSocketAttemptTiming();
+              const refreshStartedAt = performance.now();
+              let outcome = 'no_token';
               try {
                 const refreshed = await tryRefreshErpSession();
                 if (this.socket !== socket || isChatSessionEnding()) return;
 
                 if (refreshed?.token) {
+                  outcome = 'refreshed';
                   await this.updateAccessToken(refreshed.token);
                   return;
                 }
 
                 await handleConfirmedInactiveSession();
               } catch (error) {
+                outcome = 'failed';
                 console.warn(
                   'Socket.IO: Не удалось обновить токен, сессия сохранена',
                   error
                 );
                 this.socketReconnect.schedule('auth_refresh_unavailable');
               } finally {
+                this.recordSocketSessionRefresh(
+                  reconnectAttemptId,
+                  refreshStartedAt,
+                  outcome
+                );
                 this.authRecoveryInFlight = false;
                 if (this.socket === socket && !socket.connected) {
                   this.socketReconnect.schedule('auth_refresh_unavailable');
@@ -1041,7 +1095,8 @@ export class ChatSDK {
             payload: {
               socketId: this.socket?.id,
               transport: this.socket?.io?.engine?.transport?.name,
-              wsUrl: this.wsUrl
+              wsUrl: this.wsUrl,
+              ...this.getSocketAttemptTiming()
             }
           });
           console.log('Socket.IO: Connected to chat server', {
@@ -1055,6 +1110,15 @@ export class ChatSDK {
         this.socket.on('connectionReady', () => {
           if (this.socket !== socket || !socket.connected) return;
           this.socketHealthSupported = true;
+          recordTelemetryEvent({
+            category: 'network',
+            name: 'network.websocket.application_ready',
+            entityType: 'websocket',
+            payload: {
+              transport: socket.io.engine?.transport?.name,
+              ...this.getSocketAttemptTiming()
+            }
+          });
         });
 
         this.socket.on('connect_error', async error => {
@@ -1072,7 +1136,12 @@ export class ChatSDK {
               authStatus,
               active: socket.active,
               transport: socket.io.engine?.transport?.name,
-              ...getTelemetryErrorPayload(error)
+              errorKind: authStatus
+                ? 'auth'
+                : error.message === 'timeout'
+                  ? 'timeout'
+                  : 'connection_error',
+              ...this.getSocketAttemptTiming()
             }
           });
 
@@ -1101,18 +1170,23 @@ export class ChatSDK {
             }
             authReconnectAttempted = true;
             this.authRecoveryInFlight = true;
+            const { reconnectAttemptId } = this.getSocketAttemptTiming();
+            const refreshStartedAt = performance.now();
+            let outcome = 'no_token';
 
             try {
               const refreshed = await tryRefreshErpSession();
               if (this.socket !== socket || isChatSessionEnding()) return;
 
               if (refreshed?.token && this.socket) {
+                outcome = 'refreshed';
                 this.token = refreshed.token;
                 this.socket.auth = { token: refreshed.token };
                 console.warn(
                   'Socket.IO: Retrying initial connection after token refresh'
                 );
-                this.socket.connect();
+                this.beginSocketAttempt(socket, 'auth-refresh');
+                socket.connect();
                 return;
               }
 
@@ -1120,6 +1194,7 @@ export class ChatSDK {
                 authReconnectAttempted = false;
               rejectOnce(error);
             } catch (refreshError) {
+              outcome = 'failed';
               authReconnectAttempted = false;
               console.warn(
                 'Socket.IO: Сервис обновления токена недоступен, сессия сохранена',
@@ -1128,6 +1203,11 @@ export class ChatSDK {
               this.emitConnectionState(false);
               rejectOnce(error);
             } finally {
+              this.recordSocketSessionRefresh(
+                reconnectAttemptId,
+                refreshStartedAt,
+                outcome
+              );
               this.authRecoveryInFlight = false;
               if (this.socket === socket && !socket.connected) {
                 this.socketReconnect.schedule('auth_refresh_unavailable');
@@ -1158,7 +1238,8 @@ export class ChatSDK {
             payload: {
               reason,
               transport: this.socket?.io?.engine?.transport?.name,
-              readyState: this.socket?.io?.engine?.readyState
+              readyState: this.socket?.io?.engine?.readyState,
+              reconnectAttemptId: this.getReconnectAttemptId()
             }
           });
           console.log('Socket.IO: Disconnected from chat server:', {
@@ -1172,6 +1253,7 @@ export class ChatSDK {
         });
 
         onManager('reconnect_attempt', attemptNumber => {
+          this.beginSocketAttempt(socket, 'manager-retry');
           this.emitConnectionState(false);
           recordTelemetryEvent({
             category: 'network',
@@ -1181,14 +1263,15 @@ export class ChatSDK {
             payload: {
               attemptNumber,
               wsUrl: this.wsUrl,
-              transport: this.socket?.io?.engine?.transport?.name
+              ...this.getSocketAttemptTiming()
             }
           });
           console.log(
             `Socket.IO: Attempting to reconnect (${attemptNumber})...`,
             {
               wsUrl: this.wsUrl,
-              transport: this.socket?.io?.engine?.transport?.name
+              transport: this.socket?.io?.engine?.transport?.name,
+              ...this.getSocketAttemptTiming()
             }
           );
         });
@@ -1225,7 +1308,9 @@ export class ChatSDK {
               wsUrl: this.wsUrl,
               transport: this.socket?.io?.engine?.transport?.name,
               readyState: this.socket?.io?.engine?.readyState,
-              ...getTelemetryErrorPayload(error)
+              errorKind:
+                error.message === 'timeout' ? 'timeout' : 'transport_error',
+              ...this.getSocketAttemptTiming()
             }
           });
           console.error('Reconnection error:', error, {
@@ -1263,6 +1348,8 @@ export class ChatSDK {
             this.handleWebSocketEvent(event);
           }
         );
+        this.beginSocketAttempt(socket, 'initial');
+        socket.connect();
       } catch (error) {
         rejectOnce(error);
       }
@@ -1290,6 +1377,23 @@ export class ChatSDK {
     }
   }
 
+  private recordSocketSessionRefresh(
+    reconnectAttemptId: string | undefined,
+    startedAt: number,
+    outcome: string
+  ): void {
+    recordTelemetryEvent({
+      category: 'network',
+      name: 'network.websocket.session_refresh_completed',
+      entityType: 'websocket',
+      payload: {
+        reconnectAttemptId,
+        durationMs: Math.round(performance.now() - startedAt),
+        outcome
+      }
+    });
+  }
+
   async updateAccessToken(token: string): Promise<boolean> {
     if (isChatSessionEnding()) return false;
     this.token = token;
@@ -1302,6 +1406,7 @@ export class ChatSDK {
     socket.auth = { token };
 
     if (!socket.connected) {
+      if (!socket.active) this.beginSocketAttempt(socket, 'token-update');
       socket.connect();
       return true;
     }
@@ -1326,6 +1431,7 @@ export class ChatSDK {
     ) {
       // При потере подтверждения сервер мог сохранить прежний токен сокета.
       socket.disconnect();
+      this.beginSocketAttempt(socket, 'token-update');
       socket.connect();
     }
     return false;
@@ -1403,9 +1509,9 @@ export class ChatSDK {
       this.socketReconnect.schedule('inactive_socket');
       return;
     }
+    if (this.socketHealthProbe) return this.socketHealthProbe;
     if (
       !this.socketHealthSupported ||
-      this.socketHealthProbe ||
       Date.now() - this.lastSocketHealthCheckAt <
         SOCKET_HEALTH_CHECK_INTERVAL_MS
     )
@@ -1456,7 +1562,7 @@ export class ChatSDK {
           this.socketHealthFailures >= 2 &&
           (options.canReconnect?.() ?? true)
         ) {
-          this.reconnectImmediatelyAfterNetworkRestore();
+          this.reconnectImmediatelyAfterNetworkRestore('socket-health');
         }
       }
     })();
@@ -1468,7 +1574,7 @@ export class ChatSDK {
     }
   }
 
-  reconnectImmediatelyAfterNetworkRestore(): void {
+  reconnectImmediatelyAfterNetworkRestore(reason = 'network-restore'): void {
     const socket = this.socket;
 
     if (!socket || isChatSessionEnding() || this.authRecoveryInFlight) {
@@ -1492,6 +1598,7 @@ export class ChatSDK {
       name: 'network.websocket.immediate_reconnect',
       entityType: 'websocket',
       payload: {
+        reason,
         wsUrl: this.wsUrl
       }
     });
@@ -1499,6 +1606,7 @@ export class ChatSDK {
     // При смене сети connected может быть устаревшим. Сбрасываем соединение и
     // задержку Manager, сохраняя подписки на события того же Socket.
     socket.disconnect();
+    this.beginSocketAttempt(socket, reason);
     socket.connect();
   }
 

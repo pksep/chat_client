@@ -1,8 +1,10 @@
 <template>
   <aside
     :class="menuClasses"
+    :data-menu-section="activeSection"
     :data-testid="`${props.dataTestid}-Menu-Container`"
   >
+    <WinterDecoration v-if="showFolderRail" variant="desktop-menu" />
     <Icon
       :name="isCollapse ? IconNameEnum.chevronRight : IconNameEnum.chevronLeft"
       class="chats-toolbar__collapse"
@@ -254,6 +256,7 @@ import { useChatAccess } from '../composables/useChatAccess';
 import ChatFoldersPanel from './Menu/ChatFoldersPanel.vue';
 import { isIosWeb } from '../utils/ios-pwa-viewport';
 import IosPushNotificationPrompt from './Menu/IosPushNotificationPrompt.vue';
+import WinterDecoration from './UI/WinterDecoration.vue';
 
 const CallsPage = defineAsyncComponent(() => import('./Calls/CallsPage.vue'));
 const AIMenuPanel = defineAsyncComponent(() => import('./AI/AIMenuPanel.vue'));

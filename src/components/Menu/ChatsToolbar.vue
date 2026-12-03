@@ -11,6 +11,7 @@
       class="chats-toolbar__headline"
       network-status
       :refresh-failed="getTopicsRefreshFailed()"
+      :seasonal="props.seasonal && !props.isCollapse"
     >
       <h4
         v-if="!props.isCollapse"
@@ -164,6 +165,7 @@ const props = withDefaults(
     filterCounts?: ChatsToolbarCounts;
     filterMutedOnly?: ChatsToolbarMutedOnly;
     isCollapse?: boolean;
+    seasonal?: boolean;
     dataTestid?: string;
     contextMenuPosition?: { x: number; y: number };
   }>(),

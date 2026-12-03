@@ -63,6 +63,9 @@ type TelemetryEvent = {
 };
 
 const TELEMETRY_BATCH_SIZE = 20;
+const TELEMETRY_MAX_BATCH_BYTES = 90 * 1024;
+const TELEMETRY_EMPTY_BATCH_BYTES = '{"events":[]}'.length;
+const telemetryEncoder = new TextEncoder();
 const TELEMETRY_MAX_QUEUE_SIZE = 300;
 const PERSISTED_NETWORK_TELEMETRY_KEY = 'chat.telemetry.network.pending.v1';
 const PERSISTED_NETWORK_TELEMETRY_MAX_SIZE = 180;
@@ -157,6 +160,7 @@ const persistNetworkTelemetry = (events: TelemetryEvent[]): void => {
 };
 
 let telemetryQueue: TelemetryEvent[] = getPersistedNetworkTelemetry();
+let telemetryBatchByteLimit = TELEMETRY_MAX_BATCH_BYTES;
 let telemetryFlushTimer: ReturnType<typeof setTimeout> | null = null;
 let isTelemetryFlushInFlight = false;
 
@@ -325,6 +329,11 @@ const scheduleTelemetryFlush = (delayMs = TELEMETRY_FLUSH_DELAY_MS): void => {
   }, delayMs);
 };
 
+const removeTelemetryEvents = (ids: ReadonlySet<string>): void => {
+  telemetryQueue = telemetryQueue.filter(event => !ids.has(event.id));
+  persistNetworkTelemetry(telemetryQueue);
+};
+
 export const flushTelemetryEvents = async (): Promise<void> => {
   if (isTelemetryFlushInFlight || telemetryQueue.length === 0) {
     return;
@@ -341,7 +350,6 @@ export const flushTelemetryEvents = async (): Promise<void> => {
     return;
   }
 
-  const batch = telemetryQueue.slice(0, TELEMETRY_BATCH_SIZE);
   isTelemetryFlushInFlight = true;
 
   try {
@@ -352,33 +360,65 @@ export const flushTelemetryEvents = async (): Promise<void> => {
       return;
     }
 
-    const response = await withNetworkTimeout(
-      signal =>
-        fetch(`${config.CHAT_API_DOMAIN}/telemetry/events`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({ events: batch }),
-          signal
-        }),
-      TELEMETRY_RETRY_DELAY_MS
-    );
+    const batch: TelemetryEvent[] = [];
+    const oversizedIds = new Set<string>();
+    let bytes = TELEMETRY_EMPTY_BATCH_BYTES;
+    for (const event of telemetryQueue.slice(0, TELEMETRY_BATCH_SIZE)) {
+      const eventBytes = telemetryEncoder.encode(
+        JSON.stringify(event)
+      ).byteLength;
+      if (
+        eventBytes + TELEMETRY_EMPTY_BATCH_BYTES >
+        TELEMETRY_MAX_BATCH_BYTES
+      ) {
+        oversizedIds.add(event.id);
+        continue;
+      }
 
-    if (response.status === 401 || response.status === 403) {
-      // При недействительной сессии не переносим её диагностику в новую.
-      telemetryQueue = telemetryQueue.slice(batch.length);
-      persistNetworkTelemetry(telemetryQueue);
-      return;
+      const nextBytes = bytes + eventBytes + (batch.length > 0 ? 1 : 0);
+      if (batch.length > 0 && nextBytes > telemetryBatchByteLimit) break;
+      batch.push(event);
+      bytes = nextBytes;
     }
+    if (oversizedIds.size > 0) removeTelemetryEvents(oversizedIds);
 
-    if (!response.ok) {
+    while (batch.length > 0 && getTelemetryAuthToken() === token) {
+      const body = JSON.stringify({ events: batch });
+      const response = await withNetworkTimeout(
+        signal =>
+          fetch(`${config.CHAT_API_DOMAIN}/telemetry/events`, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json'
+            },
+            body,
+            signal
+          }),
+        TELEMETRY_RETRY_DELAY_MS
+      );
+
+      if (response.status === 413 && batch.length > 1) {
+        telemetryBatchByteLimit = Math.min(
+          telemetryBatchByteLimit,
+          Math.floor(telemetryEncoder.encode(body).byteLength / 2)
+        );
+        batch.length = Math.ceil(batch.length / 2);
+        continue;
+      }
+      if (
+        response.ok ||
+        response.status === 413 ||
+        response.status === 401 ||
+        response.status === 403
+      ) {
+        // Удаляем по ID: пока шёл запрос, очередь могла вытеснить старые записи.
+        removeTelemetryEvents(new Set(batch.map(event => event.id)));
+        if (response.status === 401 || response.status === 403) return;
+        break;
+      }
       throw new Error(`Telemetry request failed: ${response.status}`);
     }
-
-    telemetryQueue = telemetryQueue.slice(batch.length);
-    persistNetworkTelemetry(telemetryQueue);
   } catch (error) {
     scheduleTelemetryFlush(TELEMETRY_RETRY_DELAY_MS);
   } finally {

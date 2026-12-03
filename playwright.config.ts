@@ -55,6 +55,7 @@ export default defineConfig({
         'desktop-shell.spec.ts',
         'desktop-call-activity.spec.ts',
         'desktop-install-reload.spec.ts',
+        'winter-decoration.spec.ts',
         'file-download-cancel.spec.ts',
         'browser-file-download.spec.ts',
         'telemetry-location.spec.ts',
@@ -68,6 +69,7 @@ export default defineConfig({
     {
       name: 'webkit-iphone-pwa',
       testMatch: [
+        'winter-decoration.spec.ts',
         'ios-pwa.spec.ts',
         'history-entry.spec.ts',
         'ios-compact-modals.spec.ts',

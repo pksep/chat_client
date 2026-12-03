@@ -1,4 +1,5 @@
 import { ref, watch, type Ref, type WatchStopHandle } from 'vue';
+import { chatAssistantId } from '../../../services/ai-agent-route';
 import { generateUUID } from '../../../utils/generateUUID';
 import { removeMessageLoading } from '../../../services/useChatDb';
 import { RouteTypes } from '../../../composables/navigation/useUrlRouting';
@@ -55,7 +56,7 @@ export function useMessageMastra(
       }
 
       const result = useMastra({
-        agentId: 'generalAgent',
+        agentId: chatAssistantId,
         chatId: state.chatId,
         ...(props.baseUrl ? { baseUrl: props.baseUrl } : {})
       });

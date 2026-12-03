@@ -1,3 +1,31 @@
+## [1.61.1](https://github.com/pksep/chat_client/compare/v1.61.0...v1.61.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **linux:** package WebKitGTK licenses from their source directories [skip ci] ([e132831](https://github.com/pksep/chat_client/commit/e1328312e841799e997cbdce1e104a6897cf462d))
+
+# [1.61.0](https://github.com/pksep/chat_client/compare/v1.60.4...v1.61.0) (2026-12-02)
+
+
+### Bug Fixes
+
+* **chat:** align mobile AI menu actions with winter layout (CHAT-567) ([ecb32f0](https://github.com/pksep/chat_client/commit/ecb32f08479d0c5c3a7e4d427d9ea979102834f5))
+
+
+### Features
+
+* **chat:** apply seasonal Figma artwork to sign-in and menu (CHAT-567) ([e83157f](https://github.com/pksep/chat_client/commit/e83157f040c178873d1ee572894db26c91b45bec))
+
+## [1.60.4](https://github.com/pksep/chat_client/compare/v1.60.3...v1.60.4) (2026-12-02)
+
+
+### Bug Fixes
+
+* **desktop:** extend pinned banners to both chat edges [skip ci] ([95656e2](https://github.com/pksep/chat_client/commit/95656e26405dc4f6f9f1cfc3c189fccd9ee49971))
+* **linux:** share the call runtime across installers and autostart [skip ci] ([2cf6850](https://github.com/pksep/chat_client/commit/2cf6850696db1d501e7e723cfef6c136580159ae))
+* **network:** preserve healthy sockets on resume and bound telemetry batches [skip ci] ([ae0db2e](https://github.com/pksep/chat_client/commit/ae0db2e06fb8f46c737eeff2249ceba5e3d24354))
+
 ## [1.60.3](https://github.com/pksep/chat_client/compare/v1.60.2...v1.60.3) (2026-12-02)
 
 

@@ -31,9 +31,11 @@ test('восстановление сети не ждёт Socket.IO backoff и �
       });
       let disconnects = 0;
       let connects = 0;
+      const opts = { query: { reconnectAttemptId: '' } };
 
       (sdk as any).socket = {
         connected,
+        io: { opts },
         disconnect: () => {
           disconnects++;
         },
@@ -45,13 +47,17 @@ test('восстановление сети не ждёт Socket.IO backoff и �
       sdk.reconnectImmediatelyAfterNetworkRestore();
       sdk.reconnectImmediatelyAfterNetworkRestore();
 
-      return { disconnects, connects };
+      return {
+        disconnects,
+        connects,
+        attemptId: opts.query.reconnectAttemptId
+      };
     });
   });
 
   expect(result).toEqual([
-    { disconnects: 1, connects: 1 },
-    { disconnects: 1, connects: 1 }
+    { disconnects: 1, connects: 1, attemptId: expect.stringMatching(/^ws-/) },
+    { disconnects: 1, connects: 1, attemptId: expect.stringMatching(/^ws-/) }
   ]);
 });
 
