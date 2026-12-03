@@ -1,3 +1,19 @@
+# [1.62.0](https://github.com/pksep/chat_client/compare/v1.61.1...v1.62.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ci:** wait for Linux call window visibility in release checks [skip ci] ([d57a6d8](https://github.com/pksep/chat_client/commit/d57a6d8d36b2c733e8345a9a951bafab628c9793))
+* **linux:** avoid a libsoup conflict in the WebRTC ICE runtime [skip ci] ([687e28b](https://github.com/pksep/chat_client/commit/687e28b9211c0aaa701af705ec7994eecaadc4ce))
+* **linux:** build the sandboxed WebRTC transport [skip ci] ([f7185f6](https://github.com/pksep/chat_client/commit/f7185f6de4c7ce13a4924535a412ac82489b66f8))
+* **linux:** isolate bundled GStreamer plugins from system versions [skip ci] ([8d59acd](https://github.com/pksep/chat_client/commit/8d59acd29400e02d36b0ba9b8ac6afb76e3fb497))
+* **release:** use the stable Linux runtime for the daytime desktop release [skip ci] ([4144571](https://github.com/pksep/chat_client/commit/4144571598fc0871919de56e8b263b0bbd375223))
+
+
+### Features
+
+* **chat:** add link previews (CHAT-569) ([f59500d](https://github.com/pksep/chat_client/commit/f59500da562e82c5180c726b1cff49ca30e41618))
+
 ## [1.61.1](https://github.com/pksep/chat_client/compare/v1.61.0...v1.61.1) (2026-12-02)
 
 
