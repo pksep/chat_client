@@ -342,7 +342,8 @@ jobs:
       - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates git build-essential pkg-config libunwind-dev libgstreamer1.0-dev gstreamer1.0-plugins-good libwebkit2gtk-4.1-0 xvfb xauth pulseaudio
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.prepare.outputs.tag }}
+          # Проверяющий сценарий можно исправить без изменения уже подписанных пакетов тега.
+          ref: ${{ github.workflow_sha }}
       - uses: actions/download-artifact@v4
         with:
           name: desktop-linux-x86_64
