@@ -3,10 +3,13 @@
     window.__TAURI_INTERNALS__.invoke('finish', { result });
   const progress = step =>
     window.__TAURI_INTERNALS__.invoke('progress', { step });
-  const wait = async (check, label) => {
+  const wait = async (check, label, details) => {
     const until = Date.now() + 15000;
     while (!(await check())) {
-      if (Date.now() >= until) throw new Error(label);
+      if (Date.now() >= until)
+        throw new Error(
+          details ? label + ': ' + JSON.stringify(details()) : label
+        );
       await new Promise(resolve => setTimeout(resolve, 25));
     }
   };
@@ -167,7 +170,10 @@
     const candidateErrors = [];
     const pendingSender = [];
     const pendingReceiver = [];
+    let senderCandidates = 0;
+    let receiverCandidates = 0;
     sender.onicecandidate = event => {
+      if (event.candidate?.candidate) senderCandidates++;
       if (event.candidate && !receiver.remoteDescription)
         pendingReceiver.push(event.candidate);
       else if (event.candidate)
@@ -176,6 +182,7 @@
           .catch(error => candidateErrors.push(String(error)));
     };
     receiver.onicecandidate = event => {
+      if (event.candidate?.candidate) receiverCandidates++;
       if (event.candidate && !sender.remoteDescription)
         pendingSender.push(event.candidate);
       else if (event.candidate)
@@ -209,7 +216,16 @@
       await sender.addIceCandidate(candidate);
     await wait(
       () => data.readyState === 'open',
-      'Не открылся WebRTC data channel'
+      'Не открылся WebRTC data channel',
+      () => ({
+        sender: sender.iceConnectionState,
+        receiver: receiver.iceConnectionState,
+        senderGathering: sender.iceGatheringState,
+        receiverGathering: receiver.iceGatheringState,
+        senderCandidates,
+        receiverCandidates,
+        candidateErrors
+      })
     );
     data.send('linux-call-qa');
     await wait(() => receivedMessage, 'Не получены данные через WebRTC');
