@@ -52,6 +52,10 @@ name = "desktop_agent_process"
 path = "tests/desktop_agent_process.rs"
 
 [[test]]
+name = "desktop_linux_runtime"
+path = "tests/desktop_linux_runtime.rs"
+
+[[test]]
 name = "desktop_linux_webrtc"
 path = "tests/desktop_linux_webrtc.rs"
 harness = false
