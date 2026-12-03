@@ -234,18 +234,13 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           WEBKIT_DISABLE_DMABUF_RENDERER: '1'
-          LINUX_CALL_QA_SFU: ws://127.0.0.1:17880
         run: |
-          docker run --detach --rm --name linux-call-runtime-sfu --network host livekit/livekit-server@sha256:189f7c81b704a36642bc5c7e2d3e1ae83744627c11978a23a251bf19fbec64e0 --dev --bind 127.0.0.1 --node-ip 127.0.0.1 --port 17880 --udp-port 17882
           pulseaudio --start --exit-idle-time=-1
           xvfb-run -a cargo test --manifest-path src-tauri/Cargo.toml --test desktop_linux_webrtc --locked
           mkdir -p linux-call-qa
           binary=$(cargo test --manifest-path src-tauri/Cargo.toml --test desktop_linux_webrtc --locked --no-run --message-format=json | jq -r 'select(.reason == "compiler-artifact" and .target.name == "desktop_linux_webrtc") | .executable // empty')
           test -x "$binary"
           cp "$binary" linux-call-qa/desktop-linux-webrtc
-      - name: Stop the Linux loopback test SFU
-        if: always() && runner.os == 'Linux'
-        run: docker rm -f linux-call-runtime-sfu > /dev/null 2>&1 || true
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'
         with:

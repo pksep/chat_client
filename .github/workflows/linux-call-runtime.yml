@@ -36,16 +36,11 @@ jobs:
           workspaces: src-tauri
       - name: Connect WebRTC and receive synthetic audio in the native window
         env:
-          LINUX_CALL_QA_SFU: ws://127.0.0.1:17880
           GST_DEBUG: ${{ inputs.diagnostics && '2,webrtc*:4,nice*:4,dtls*:5,sctp*:4' || '' }}
           GST_DEBUG_NO_COLOR: '1'
         run: |
-          docker run --detach --rm --name linux-call-runtime-sfu --network host livekit/livekit-server@sha256:189f7c81b704a36642bc5c7e2d3e1ae83744627c11978a23a251bf19fbec64e0 --dev --bind 127.0.0.1 --node-ip 127.0.0.1 --port 17880 --udp-port 17882
           pulseaudio --start --exit-idle-time=-1
           xvfb-run -a cargo test --manifest-path src-tauri/Cargo.toml --test desktop_linux_webrtc --locked
-      - name: Stop the loopback test SFU
-        if: always()
-        run: docker rm -f linux-call-runtime-sfu > /dev/null 2>&1 || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
