@@ -1,3 +1,15 @@
+# [1.63.0](https://github.com/pksep/chat_client/compare/v1.62.1...v1.63.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **chat:** stabilize link preview height and remove side borders [skip ci] ([1b5f608](https://github.com/pksep/chat_client/commit/1b5f60830da9b89bf9350f202b9ccc81029406a4))
+
+
+### Features
+
+* **chat:** add voice dictation to message composer (CHAT-570) ([ae9c16d](https://github.com/pksep/chat_client/commit/ae9c16d209fb58c321f0e4df56a64e5832eb4d21))
+
 ## [1.62.1](https://github.com/pksep/chat_client/compare/v1.62.0...v1.62.1) (2026-12-03)
 
 
