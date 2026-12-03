@@ -5,7 +5,7 @@ import {
   randomBytes,
   sign
 } from 'node:crypto';
-import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, mkdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -16,6 +16,70 @@ import {
   updaterFileFor,
   verifyDesktopArtifact
 } from '../scripts/desktop-release';
+import {
+  desktopBuildMatrix,
+  desktopReleaseScope,
+  desktopReleaseTargets
+} from '../.github/scripts/desktop-release-targets.mjs';
+
+test('отдельный Linux-выпуск исключает Windows/macOS и использует свой канал', () => {
+  expect(desktopReleaseTargets('linux')).toEqual(['linux-x86_64']);
+  expect(desktopBuildMatrix('linux').include).toEqual([
+    expect.objectContaining({ os: 'ubuntu-22.04', platform: 'linux-x86_64' })
+  ]);
+  expect(desktopReleaseTargets('all')).toHaveLength(4);
+  expect(
+    desktopBuildMatrix('all', 'macos-15').include.find(
+      build => build.platform === 'darwin-aarch64'
+    )?.os
+  ).toBe('macos-15');
+  expect(desktopUpdateEndpoint('stable', 'linux')).toBe(
+    'https://github.com/pksep/chat_client/releases/download/desktop-linux-stable/latest.json'
+  );
+  expect(desktopUpdateEndpoint('beta', 'linux')).toBe(
+    'https://github.com/pksep/chat_client/releases/download/desktop-linux-beta/latest.json'
+  );
+  expect(() => desktopReleaseScope('windows')).toThrow();
+  expect(() => desktopBuildMatrix('all', 'unknown')).toThrow();
+});
+
+test('Linux-манифест содержит только новый Linux-пакет и сохраняет общий feed', async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'sep-updater-linux-'));
+  try {
+    const packages = path.join(directory, 'packages', 'linux-x86_64');
+    const output = path.join(directory, 'linux-publish');
+    const stable = path.join(directory, 'all-publish', 'stable');
+    await mkdir(packages, { recursive: true });
+    await mkdir(stable, { recursive: true });
+    const previous = JSON.stringify({ version: '1.62.0', platforms: {} });
+    await writeFile(path.join(stable, 'latest.json'), previous);
+    await writeFile(path.join(packages, 'Chat.AppImage'), 'fixture');
+    await expect(
+      createDesktopManifest(path.dirname(packages), output, '1.62.1', 'linux')
+    ).rejects.toThrow();
+    await writeFile(
+      path.join(packages, 'Chat.AppImage.sig'),
+      Buffer.from('untrusted comment: test\nfixture').toString('base64')
+    );
+    const manifest = await createDesktopManifest(
+      path.dirname(packages),
+      output,
+      '1.62.1',
+      'linux'
+    );
+    expect(Object.keys(manifest.platforms)).toEqual(['linux-x86_64']);
+    expect(manifest.version).toBe('1.62.1');
+    expect(manifest.platforms['linux-x86_64'].url).toContain('/v1.62.1/');
+    expect(await readFile(path.join(stable, 'latest.json'), 'utf8')).toBe(
+      previous
+    );
+    await expect(
+      createDesktopManifest(path.dirname(packages), output, '1.62.1')
+    ).rejects.toThrow();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 test('иконки Tauri совместимы с ICNS: RGBA8 и корректная retina-плотность', async () => {
   const configUrl = new URL('../src-tauri/tauri.conf.json', import.meta.url);

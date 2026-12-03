@@ -7,6 +7,11 @@ import {
   writeFile
 } from 'node:fs/promises';
 import path from 'node:path';
+import {
+  desktopFeedTag,
+  desktopReleaseScope,
+  desktopReleaseTargets
+} from '../.github/scripts/desktop-release-targets.mjs';
 
 export const releaseVersion = (value: string) => {
   const version = value.replace(/^v/, '');
@@ -19,8 +24,11 @@ export const releaseVersion = (value: string) => {
 export const releaseChannel = (version: string) =>
   releaseVersion(version).includes('-beta.') ? 'beta' : 'stable';
 
-export const desktopUpdateEndpoint = (channel: 'stable' | 'beta'): string =>
-  `https://github.com/pksep/chat_client/releases/download/desktop-${channel}/latest.json`;
+export const desktopUpdateEndpoint = (
+  channel: 'stable' | 'beta',
+  scope = 'all'
+): string =>
+  `https://github.com/pksep/chat_client/releases/download/${desktopFeedTag(channel, scope)}/latest.json`;
 
 export const desktopReleaseAssetName = (
   target: string,
@@ -51,7 +59,14 @@ export const normalizeUpdaterPublicKey = (input: string) => {
   ).toString('base64');
 };
 
-export async function writeDesktopConfig(output: string, version: string) {
+export async function writeDesktopConfig(
+  output: string,
+  version: string,
+  scope = process.env.DESKTOP_RELEASE_SCOPE || 'all'
+) {
+  desktopReleaseScope(scope);
+  if (scope === 'linux' && process.platform !== 'linux')
+    throw new Error('Отдельный Linux-канал разрешён только для Linux-сборки');
   const base = JSON.parse(await readFile('src-tauri/tauri.conf.json', 'utf8'));
   const committedKey = normalizeUpdaterPublicKey(base.plugins.updater.pubkey);
   const pubkey = process.env.TAURI_UPDATER_PUBKEY?.trim()
@@ -72,7 +87,7 @@ export async function writeDesktopConfig(output: string, version: string) {
         plugins: {
           updater: {
             pubkey,
-            endpoints: [desktopUpdateEndpoint(channel)],
+            endpoints: [desktopUpdateEndpoint(channel, scope)],
             windows: { installMode: 'passive' }
           }
         }
@@ -180,6 +195,15 @@ export async function collectDesktopArtifacts(
   if (!pubkey)
     throw new Error('Нужен TAURI_UPDATER_PUBKEY для проверки пакета');
   await verifyDesktopArtifact(update, signature, pubkey);
+  if (target === 'linux-x86_64') {
+    for (const file of files.filter(file => /\.(deb|rpm)$/.test(file))) {
+      await verifyDesktopArtifact(
+        file,
+        await readFile(`${file}.sig`, 'utf8'),
+        pubkey
+      );
+    }
+  }
   const destination = path.join(output, target);
   await mkdir(destination, { recursive: true });
   for (const file of files)
@@ -189,19 +213,15 @@ export async function collectDesktopArtifacts(
 export async function createDesktopManifest(
   root: string,
   output: string,
-  inputVersion: string
+  inputVersion: string,
+  scope = 'all'
 ) {
   const version = releaseVersion(inputVersion);
   const channel = releaseChannel(version);
   const platforms: Record<string, { url: string; signature: string }> = {};
   const checksums: Record<string, string> = {};
   const assetNames: Record<string, string> = {};
-  for (const target of [
-    'windows-x86_64',
-    'linux-x86_64',
-    'darwin-aarch64',
-    'darwin-x86_64'
-  ]) {
+  for (const target of desktopReleaseTargets(scope)) {
     const directory = path.join(root, target);
     const names = await readdir(directory);
     const file = updaterFileFor(target, names);
@@ -250,6 +270,6 @@ if (import.meta.main) {
   else if (command === 'collect')
     await collectDesktopArtifacts(args[0], args[1], args[2]);
   else if (command === 'manifest')
-    await createDesktopManifest(args[0], args[1], args[2]);
+    await createDesktopManifest(args[0], args[1], args[2], args[3] || 'all');
   else throw new Error('Используйте config, collect или manifest');
 }

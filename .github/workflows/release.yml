@@ -1,8 +1,17 @@
 name: Release
+run-name: ${{ inputs.desktop_scope == 'linux' && 'Release (Linux only)' || 'Release' }}
 env:
   LEFTHOOK: 0
 on:
   workflow_dispatch:
+    inputs:
+      desktop_scope:
+        description: 'Desktop platforms to publish; Linux uses a separate update feed'
+        type: choice
+        default: all
+        options:
+          - all
+          - linux
   push:
     branches:
       - main
@@ -19,7 +28,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0 
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
