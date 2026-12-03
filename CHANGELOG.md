@@ -1,3 +1,11 @@
+## [1.63.2](https://github.com/pksep/chat_client/compare/v1.63.1...v1.63.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ci:** configure explicit virtual output for packaged WebRTC QA [skip ci] ([24aeb54](https://github.com/pksep/chat_client/commit/24aeb544f4540e2e7d2a36ce1bcdf8c0de039a11))
+* **linux:** bundle NSS crypto modules required by SRTP (CHAT-568) [skip ci] ([ab214b9](https://github.com/pksep/chat_client/commit/ab214b9787dcb1325606a7fb896355d0401b6b5c))
+
 ## [1.63.1](https://github.com/pksep/chat_client/compare/v1.63.0...v1.63.1) (2026-12-03)
 
 
