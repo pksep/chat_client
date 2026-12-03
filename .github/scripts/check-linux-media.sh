@@ -8,6 +8,12 @@ trap 'rm -rf -- "$root"' EXIT
 chmod +x "$image"
 (cd "$root" && "$image" --appimage-extract > extract.log)
 export APPDIR="$root/squashfs-root"
+for module in libnss3.so libsoftokn3.so libfreeblpriv3.so libsoftokn3.chk libfreeblpriv3.chk; do
+  if [[ ! -s "$APPDIR/usr/lib/$module" ]]; then
+    echo "Не упакован криптомодуль NSS: $module" >&2
+    exit 1
+  fi
+done
 desktop="$APPDIR/sep-chat.desktop"
 if [[ ! -s "$APPDIR/.DirIcon" || ! -s "$APPDIR/sep-chat.png" ]] ||
     ! grep -Fxq 'StartupWMClass=sep-chat' "$desktop" ||
