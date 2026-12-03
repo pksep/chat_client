@@ -27,6 +27,7 @@ export async function openFixture(
     unreadCount?: number;
     pinOutsideHistory?: boolean;
     backgroundSync?: boolean;
+    notifications?: boolean;
   } = {}
 ) {
   const requests: string[] = [];
@@ -85,7 +86,8 @@ export async function openFixture(
       await fixture.initializeTopicPerformanceFixture(
         options.topicCount ?? 4,
         options.shell,
-        options.unreadCount
+        options.unreadCount,
+        options.notifications
       );
   }, options);
   return { requests, failures, errors };

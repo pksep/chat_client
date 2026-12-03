@@ -54,6 +54,25 @@
         @slash-change="handleSlashChange"
         @vue:mounted="handleEditorMounted"
       >
+        <template #desktop-right-action>
+          <AiDictationButton
+            v-if="canDictate"
+            :disabled="dictationDisabled"
+            :label="dictationButtonLabel"
+            :phase="dictationPhase"
+            @toggle="toggleDictation"
+          />
+        </template>
+        <template #mobile-trailing-action>
+          <AiDictationButton
+            v-if="canDictate"
+            mobile
+            :disabled="dictationDisabled"
+            :label="dictationButtonLabel"
+            :phase="dictationPhase"
+            @toggle="toggleDictation"
+          />
+        </template>
         <template v-if="props.showCallTopicActionsToggle" #mobile-right-action>
           <button
             type="button"
@@ -276,6 +295,7 @@ import {
   SizesEnum
 } from '@pksep/yui';
 import EditIcon from '../UI/EditIcon.vue';
+import AiDictationButton from '../AI/AiDictationButton.vue';
 import ForwardIcon from '../UI/ForwardIcon.vue';
 import SkeletonBlock from '../UI/SkeletonBlock.vue';
 import MessageDraftLinkPreview from './MessageDraftLinkPreview.vue';
@@ -329,6 +349,8 @@ import {
 } from '../../utils/searchMatch';
 import { useManagerRouteSubscription } from '../../composables/useManagerRoutes';
 import { useComposerKeyboard } from '../../composables/useComposerKeyboard';
+import { useComposerDictation } from '../../composables/useComposerDictation';
+import { useChatAccess } from '../../composables/useChatAccess';
 import { useIosPwaFilePicker } from '../../composables/useIosPwaFilePicker';
 import { useTauriFilePicker } from '../../composables/useTauriFilePicker';
 import { showErrorNotification } from '../../composables/useNotifications';
@@ -637,6 +659,33 @@ const botCommands = computed(() => {
 
 const contentEditorRef =
   useTemplateRef<typeof ContentEditor>('contentEditorRef');
+const { access: chatAccess } = useChatAccess();
+const canDictate = computed(() => chatAccess.value.ai && !props.suspended);
+const {
+  phase: dictationPhase,
+  disabled: dictationDisabled,
+  label: dictationButtonLabel,
+  toggle: toggleDictation
+} = useComposerDictation({
+  context: () => [
+    'chat',
+    composerDraftKey.value,
+    props.topicId,
+    props.editMessage?.id
+  ],
+  blockedReason: () => (canDictate.value ? undefined : 'Диктовка недоступна'),
+  onText: text => {
+    const editor = contentEditorRef.value?.editor;
+    if (!editor?.isEditable) return;
+
+    const paragraphs = text.split(/\r?\n/).map(line => ({
+      type: 'paragraph',
+      content: line ? [{ type: 'text', text: line }] : []
+    }));
+    const position = editor.isEmpty ? 1 : editor.state.doc.content.size;
+    editor.chain().insertContentAt(position, paragraphs).focus('end').run();
+  }
+});
 const attachmentDrafts = new Set<string>();
 const syncAttachmentDraft = (key = composerDraftKey.value) => {
   if (hasDesktopAttachmentPreviews()) attachmentDrafts.add(key);

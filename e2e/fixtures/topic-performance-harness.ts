@@ -42,13 +42,17 @@ import type {
 export async function initializeTopicPerformanceFixture(
   topicCount = 4,
   shell = false,
-  unreadCount = 0
+  unreadCount = 0,
+  notifications = false
 ) {
   const user = {
     id: 'performance-user',
     name: 'Тест',
     surname: 'Скорости'
   } as IUser;
+  const notificationStack = notifications
+    ? (await import('../../src/components/UI/NotificationStack.vue')).default
+    : null;
   authedUser.value = user;
   setConfig({ CHAT_API_DOMAIN: `${location.origin}/performance-api` });
   // HTTP проходит через настоящий SDK; WebSocket изолирован от рабочих серверов.
@@ -124,7 +128,8 @@ export async function initializeTopicPerformanceFixture(
             ...(shell
               ? { style: 'position:relative;flex:1;min-height:0;width:100%' }
               : {})
-          })
+          }),
+          notificationStack && h(notificationStack)
         ]
       )
   });
