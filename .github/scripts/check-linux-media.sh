@@ -57,5 +57,17 @@ if [[ -n "${2:-}" ]]; then
     qa_env=(env -u HOME)
   fi
   "${qa_env[@]}" pulseaudio --start --exit-idle-time=-1
+  pulse_socket=$("${qa_env[@]}" env LC_ALL=C pactl info | sed -n 's/^Server String: //p')
+  if [[ -z "$pulse_socket" ]]; then
+    echo 'Не найден сокет тестового аудиосервера' >&2
+    exit 1
+  fi
+  export PULSE_SERVER="$pulse_socket"
+  qa_pulse_module=$("${qa_env[@]}" pactl load-module module-null-sink sink_name=sep_chat_qa rate=48000 channels=2)
+  trap '"${qa_env[@]}" pactl unload-module "$qa_pulse_module" > /dev/null 2>&1 || true; rm -rf -- "$root"' EXIT
+  "${qa_env[@]}" pactl set-default-sink sep_chat_qa
+  export PULSE_SINK=sep_chat_qa
+  "${qa_env[@]}" pactl info
+  "${qa_env[@]}" pactl list short sinks
   "${qa_env[@]}" xvfb-run -a "$native_root/bin/sep-chat"
 fi
