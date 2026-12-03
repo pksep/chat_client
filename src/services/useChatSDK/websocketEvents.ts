@@ -166,7 +166,11 @@ export interface WebSocketEventPayloads {
     ptsMeta?: PtsMeta;
   };
   [WebSocketEventType.NEW_MESSAGE]: Message;
-  [WebSocketEventType.EDIT_MESSAGE]: { messageId: string; text: string };
+  [WebSocketEventType.EDIT_MESSAGE]: {
+    messageId: string;
+    text: string;
+    linkPreview?: import('../../utils/message-links').MessageLinkPreview | null;
+  };
   [WebSocketEventType.MESSAGE_UPDATED]: Message;
   [WebSocketEventType.DELETE_MESSAGE]: { messageId: string; topicId: string };
   [WebSocketEventType.MESSAGE_DELETED]: { messageId: string };

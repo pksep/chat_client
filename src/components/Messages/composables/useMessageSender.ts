@@ -24,6 +24,11 @@ import {
 import { generateUUID } from '../../../utils/generateUUID';
 import { takeAiForwardSource } from '../../../composables/useMessageDraftTransfer';
 import { stripHtml } from '../../../utils/stripHtml';
+import {
+  getMessageWebLinks,
+  linkifyMessageText,
+  type MessageLinkPreview
+} from '../../../utils/message-links';
 import { showErrorNotification } from '../../../composables/useNotifications';
 import {
   changeFileLoadingStatus,
@@ -238,7 +243,15 @@ const parsePendingMessageRetryKey = (
 const createMessageEx = (
   payload: Record<string, unknown>,
   existingEx?: unknown
-): string => createMessageExWithQuote(payload, existingEx);
+): string => {
+  const ex = createMessageExWithQuote(payload, existingEx);
+  const preview = payload.linkPreview as MessageLinkPreview | undefined;
+  if (!preview?.wideImage || JSON.stringify(ex).length <= 16_000) return ex;
+  return createMessageExWithQuote(
+    { ...payload, linkPreview: { ...preview, wideImage: undefined } },
+    existingEx
+  );
+};
 
 const createReplyQuoteEx = (
   replyMessage?: IMessage | null
@@ -287,6 +300,7 @@ const normalizeMessageHtml = (html: string): string => {
 
   const template = document.createElement('template');
   template.innerHTML = html;
+  linkifyMessageText(template.content);
 
   const isMediaElement = (node: ChildNode | null): boolean =>
     node instanceof HTMLElement &&
@@ -383,6 +397,8 @@ interface IHandleSendPayload {
   content?: string;
   files?: FileList;
   mediaFiles?: FileList;
+  linkPreview?: MessageLinkPreview;
+  editLinkPreview?: MessageLinkPreview | null;
 }
 
 interface IQueuedFilePayload {
@@ -402,6 +418,7 @@ interface IAttachChunkOptions {
   replyMessage?: IMessage | null;
   replyMessageId?: string;
   forwardMessageIds?: string[];
+  linkPreview?: MessageLinkPreview;
 }
 
 export function useMessageSender(
@@ -1631,6 +1648,12 @@ export function useMessageSender(
       : payload ?? {};
     const rawText = sendPayload.content ?? inputText.value;
     const normalizedText = normalizeMessageHtml(rawText);
+    const getPreviewEx = (html: string) => {
+      const linkPreview = sendPayload.linkPreview;
+      return linkPreview && getMessageWebLinks(html).has(linkPreview.url)
+        ? { linkPreview }
+        : {};
+    };
     const taggedUserIds = sendPayload.taggedUserIds;
     const attachedFiles = sendPayload.files
       ? Array.from(sendPayload.files).map(file => ({ file, isMedia: false }))
@@ -1687,7 +1710,8 @@ export function useMessageSender(
       await sendMessageChat({
         messageId: state.editMessage.id,
         topicId,
-        text: textToSend
+        text: textToSend,
+        editLinkPreview: sendPayload.editLinkPreview
       });
       state.editMessage = null;
       return;
@@ -1858,6 +1882,7 @@ export function useMessageSender(
           topicId,
           managerReplyRouteId,
           text: textToSend || null,
+          linkPreview: getPreviewEx(textToSend).linkPreview,
           taggedUserIds,
           replyMessage: state.replyMessage,
           replyMessageId,
@@ -1933,6 +1958,7 @@ export function useMessageSender(
           const ex = createMessageEx({
             clientId: generateUUID(),
             ...replyQuoteEx,
+            ...getPreviewEx(item.text),
             forwardBatchId: forwardBatchId as string,
             forwardBatchOrder: item.forwardBatchOrder
           });
@@ -1977,7 +2003,8 @@ export function useMessageSender(
           : generateUUID();
         const ex = createMessageEx({
           clientId,
-          ...replyQuoteEx
+          ...replyQuoteEx,
+          ...getPreviewEx(part)
         });
         const localMessage: IMessage = {
           id: clientId,
@@ -2253,6 +2280,7 @@ export function useMessageSender(
       media: localMedia,
       ex: createMessageEx({
         clientId,
+        ...(options?.linkPreview ? { linkPreview: options.linkPreview } : {}),
         ...(options?.keyboardSticker
           ? {
               kind: 'sticker',
@@ -2549,6 +2577,7 @@ export function useMessageSender(
       await handleAttachFileChunk(batch, {
         ...options,
         text: index === 0 ? options?.text || null : null,
+        linkPreview: index === 0 ? options?.linkPreview : undefined,
         taggedUserIds: index === 0 ? options?.taggedUserIds : undefined
       });
     }

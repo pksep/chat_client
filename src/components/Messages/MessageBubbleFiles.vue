@@ -125,6 +125,11 @@
             @click="handleMentionUserClick"
             @copy="copyMessageSelection"
           ></div>
+          <MessageLinkPreview
+            v-if="props.linkPreview"
+            :preview="props.linkPreview"
+            :data-testid="props.dataTestid"
+          />
           <div
             v-if="!hasReactions"
             class="message-time message-time--inline"
@@ -249,6 +254,7 @@ import {
   refreshNativeFileDownloadStatus
 } from '../../services/useNativeFile';
 import { sanitizeMessageHtml } from '../../utils/sanitizeMessageHtml';
+import MessageLinkPreview from './MessageLinkPreview.vue';
 import { copyMessageSelection } from '../../utils/copyMessageSelection';
 
 const props = defineProps<IMessageBubbleProps>();

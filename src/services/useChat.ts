@@ -2934,6 +2934,7 @@ const sendMessageChatOnce = async (params: {
   taggedUserIds?: string[];
   medias?: IMedia[];
   ex?: string;
+  editLinkPreview?: import('../utils/message-links').MessageLinkPreview | null;
 }): Promise<boolean> => {
   const sdk = getChatSDK();
 
@@ -2970,7 +2971,8 @@ const sendMessageChatOnce = async (params: {
     if (params.messageId) {
       return sdk.sendWebSocketEvent(WebSocketEventType.EDIT_MESSAGE, {
         messageId: params.messageId,
-        text: params.text
+        text: params.text,
+        linkPreview: params.editLinkPreview
       });
     }
 

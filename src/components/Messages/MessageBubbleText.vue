@@ -82,6 +82,11 @@
             @copy="copyMessageSelection"
           ></div>
           <slot name="after-message" />
+          <MessageLinkPreview
+            v-if="props.linkPreview"
+            :preview="props.linkPreview"
+            :data-testid="props.dataTestid"
+          />
           <div
             v-if="!hasReactions"
             class="message-time message-time--inline"
@@ -164,6 +169,7 @@ import MessageBubbleEmoji from './MessageBubbleEmoji.vue';
 import MessageBubbleCall from './MessageBubbleCall.vue';
 import { parseCallMessage } from '../../utils/parseCallMessage';
 import MessageAuthorMeta from './MessageAuthorMeta.vue';
+import MessageLinkPreview from './MessageLinkPreview.vue';
 import { useReferenceWidth } from './composables/useReferenceWidth';
 import {
   hasMessageInteractivityCandidates,

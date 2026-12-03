@@ -3,10 +3,14 @@
     ref="inputContainerRef"
     class="chat__input emoji-font-host"
     :style="props.suspended ? { opacity: 0, pointerEvents: 'none' } : undefined"
-    :class="{ 'chat__input--booting': !isEditorReady }"
+    :class="{
+      'chat__input--booting': !isEditorReady,
+      'chat__input--link-preview': showLinkPreview
+    }"
     :data-testid="`${props.dataTestid}-MessageList-InputContainer`"
     @pointerdown.capture="handleContentEditorPointerDown"
     @click.capture="handleContentEditorPopoverClick"
+    @paste.capture="handleWebLinkPaste"
   >
     <button
       v-if="!isEditorReady"
@@ -79,8 +83,19 @@
             </svg>
           </button>
         </template>
-        <template v-if="!!props.editMessage" #action>
+        <template
+          v-if="
+            props.editMessage ||
+            props.replyMessage ||
+            props.forwardMessages.length ||
+            props.customActionTitle ||
+            props.customActionDescription ||
+            showLinkPreview
+          "
+          #action
+        >
           <div
+            v-if="props.editMessage && !showLinkPreview"
             class="chat__input__action"
             @click="$emit('scrollToMessage', props.editMessage)"
           >
@@ -94,15 +109,15 @@
             <Button
               :type="ButtonTypeEnum.ghost"
               :size="SizesEnum.little"
-              @click="$emit('clearEdit')"
+              aria-label="Отменить редактирование"
+              @click.stop="$emit('clearEdit')"
               :data-testid="`${props.dataTestid}-MenuInfo-CloseButton`"
             >
               <Icon :name="IconNameEnum.crossLarge" />
             </Button>
           </div>
-        </template>
-        <template v-else-if="!!props.replyMessage" #action>
           <div
+            v-else-if="props.replyMessage"
             class="chat__input__action"
             @click="$emit('scrollToMessage', props.replyMessage)"
           >
@@ -124,9 +139,8 @@
               />
             </Button>
           </div>
-        </template>
-        <template v-else-if="props.forwardMessages.length > 0" #action>
           <div
+            v-else-if="props.forwardMessages.length"
             class="chat__input__action"
             @click="
               props.forwardMessages[0] &&
@@ -161,12 +175,10 @@
               />
             </Button>
           </div>
-        </template>
-        <template
-          v-else-if="props.customActionTitle || props.customActionDescription"
-          #action
-        >
-          <div class="chat__input__action">
+          <div
+            v-else-if="props.customActionTitle || props.customActionDescription"
+            class="chat__input__action"
+          >
             <div class="chat__input__action__blog">
               <h5 v-if="props.customActionTitle">
                 {{ props.customActionTitle }}
@@ -176,6 +188,13 @@
               </p>
             </div>
           </div>
+          <MessageDraftLinkPreview
+            v-if="showLinkPreview"
+            :preview="draftLinkPreview"
+            :loading-url="loadingLinkUrl"
+            :data-testid="props.dataTestid"
+            @dismiss="dismissLinkPreview"
+          />
         </template>
       </ContentEditor>
     </div>
@@ -259,6 +278,12 @@ import {
 import EditIcon from '../UI/EditIcon.vue';
 import ForwardIcon from '../UI/ForwardIcon.vue';
 import SkeletonBlock from '../UI/SkeletonBlock.vue';
+import MessageDraftLinkPreview from './MessageDraftLinkPreview.vue';
+import { useDraftLinkPreview } from './composables/useDraftLinkPreview';
+import {
+  createMessageLink,
+  getClipboardWebLink
+} from '../../utils/message-links';
 import { stripHtml } from '../../utils/stripHtml';
 import { prepareEditorMentionHtml } from '../../utils/editor-mention-html';
 import {
@@ -325,6 +350,7 @@ interface Props {
   allowEmptySend?: boolean;
   allowAttachFile?: boolean;
   allowSelectUser?: boolean;
+  enableLinkPreview?: boolean;
   customActionTitle?: string;
   customActionDescription?: string;
   showCallTopicActionsToggle?: boolean;
@@ -416,6 +442,20 @@ const route = useUrlWatcher();
 const composerDraftKey = computed(
   () => `${route.value.type}:${route.value.id || 'default'}`
 );
+const {
+  preview: draftLinkPreview,
+  loadingUrl: loadingLinkUrl,
+  editPreview,
+  dismiss: dismissLinkPreview
+} = useDraftLinkPreview(
+  composerDraftKey,
+  internalInputText,
+  computed(() => Boolean(props.enableLinkPreview && !props.suspended)),
+  computed(() => props.editMessage)
+);
+const showLinkPreview = computed(
+  () => !!(draftLinkPreview.value || loadingLinkUrl.value)
+);
 const config = getConfig();
 const activeTopic = computed(() =>
   route.value.id ? getSelectedTopic(route.value.id) : undefined
@@ -504,13 +544,42 @@ const handleSend = (payload?: IContentEditorSendPayload) => {
   });
 
   const uniqueUsers = Array.from(usersSet);
-
   emit('send', {
     taggedUserIds: uniqueUsers,
     content: payload?.content,
     files: payload?.files,
-    mediaFiles: payload?.mediaFiles
+    mediaFiles: payload?.mediaFiles,
+    linkPreview: draftLinkPreview.value,
+    editLinkPreview: editPreview.value
   });
+};
+
+const handleWebLinkPaste = (event: ClipboardEvent) => {
+  const target = event.target;
+  const clipboard = event.clipboardData;
+  const editor = contentEditorRef.value?.editor;
+  if (
+    event.defaultPrevented ||
+    !editor?.isEditable ||
+    !(target instanceof Element) ||
+    !target.closest('.ProseMirror[contenteditable="true"]') ||
+    !clipboard ||
+    clipboard.files.length
+  )
+    return;
+  const link = getClipboardWebLink(
+    clipboard.getData('text/plain') || clipboard.getData('text/uri-list'),
+    clipboard.getData('text/html')
+  );
+  if (!link) return;
+  if (
+    editor.commands.insertContent(
+      createMessageLink(link.url, link.label).outerHTML
+    )
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
 };
 
 const handleMentionChange = (search: string | null) => {
@@ -1037,6 +1106,21 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.chat__input {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  justify-self: stretch;
+}
+
+.chat__input-editor {
+  min-inline-size: 0;
+}
+
+.chat__input--link-preview {
+  inline-size: 100%;
+}
+
 .chat__input--booting {
   min-height: 75px;
 }

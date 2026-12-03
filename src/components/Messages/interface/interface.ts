@@ -1,6 +1,7 @@
 import { MediaTypeType, Reaction } from '@pksep/zod-shared-chat';
 import { IMedia, IMessage, IUser } from 'src/components/interfaces/interfaces';
 import type { ParsedCallMessage } from '../../../utils/parseCallMessage';
+import type { MessageLinkPreview } from '../../../utils/message-links';
 
 export interface MessageMediaItem {
   id: string;
@@ -34,6 +35,7 @@ export interface IMessageBubbleProps {
   messageId?: string;
   messageStatus?: string;
   messageEx?: unknown;
+  linkPreview?: MessageLinkPreview;
   authUserId?: string;
   replyMessage?: IMessage;
   forwardUser?: IUser;

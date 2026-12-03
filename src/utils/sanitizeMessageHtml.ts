@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify';
+import { restoreMessageLinkLabel } from './message-links';
 
 const MESSAGE_ALLOWED_TAGS = [
   'p',
@@ -192,6 +193,7 @@ const normalizeSafeAttributes = (
     } else if (openWebLinksInNewTab && /^https?:/i.test(href.trim())) {
       anchor.setAttribute('target', '_blank');
     }
+    if (!openWebLinksInNewTab) restoreMessageLinkLabel(anchor);
 
     if (anchor.getAttribute('target') === '_blank') {
       anchor.setAttribute('rel', 'noopener noreferrer');
