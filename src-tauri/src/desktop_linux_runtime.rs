@@ -21,6 +21,7 @@ pub fn enter_packaged_runtime() -> io::Result<()> {
         // DEB/RPM и автозапуск получают те же WebKit и плагины, что AppImage.
         return Err(Command::new(runtime.join("AppRun"))
             .args(std::env::args_os().skip(1))
+            .env("APPDIR", &runtime)
             .env("SEP_CHAT_PACKAGED_RUNTIME", &runtime)
             .exec());
     }

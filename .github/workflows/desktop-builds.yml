@@ -250,6 +250,7 @@ jobs:
           WEBKIT_DISABLE_DMABUF_RENDERER: '1'
         run: |
           pulseaudio --start --exit-idle-time=-1
+          cargo test --manifest-path src-tauri/Cargo.toml --test desktop_linux_runtime --locked
           xvfb-run -a cargo test --manifest-path src-tauri/Cargo.toml --test desktop_linux_webrtc --locked
           mkdir -p linux-call-qa
           binary=$(cargo test --manifest-path src-tauri/Cargo.toml --test desktop_linux_webrtc --locked --no-run --message-format=json | jq -r 'select(.reason == "compiler-artifact" and .target.name == "desktop_linux_webrtc") | .executable // empty')

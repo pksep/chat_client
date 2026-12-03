@@ -138,9 +138,12 @@ mod linux {
 fn main() {
     desktop_linux_runtime::enter_packaged_runtime().expect("Запуск упакованного Linux runtime");
     if std::env::var_os("LINUX_CALL_QA_EXPECT_RUNTIME").is_some() {
-        assert!(
-            std::env::var_os("SEP_CHAT_PACKAGED_RUNTIME").is_some(),
-            "Не использован runtime установленного пакета"
+        let runtime = std::env::var_os("SEP_CHAT_PACKAGED_RUNTIME")
+            .expect("Не использован runtime установленного пакета");
+        assert_eq!(
+            std::env::var_os("APPDIR"),
+            Some(runtime),
+            "AppRun не получил APPDIR установленного пакета"
         );
     }
     linux::run();
