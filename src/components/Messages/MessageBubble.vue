@@ -47,6 +47,7 @@
       <MessageBubbleText
         v-if="shouldRenderStandaloneText"
         v-bind="props"
+        :link-preview="linkPreview"
         :is-read="hasExternalChannel ? false : props.isRead"
         :message-status="hasExternalChannel ? undefined : props.messageStatus"
         @navigate-message="handleNavigateMessage"
@@ -79,6 +80,7 @@
       <MessageBubbleFiles
         v-if="!props.loader && docFiles.length > 0"
         v-bind="props"
+        :link-preview="linkPreview"
         :is-read="hasExternalChannel ? false : props.isRead"
         :message-status="hasExternalChannel ? undefined : props.messageStatus"
         @navigate-message="handleNavigateMessage"
@@ -96,6 +98,7 @@
       <MessageBubbleMedia
         v-if="!props.loader && mediaFiles.length > 0"
         v-bind="props"
+        :link-preview="linkPreview"
         :is-read="hasExternalChannel ? false : props.isRead"
         :message-status="hasExternalChannel ? undefined : props.messageStatus"
         @navigate-message="handleNavigateMessage"
@@ -190,6 +193,10 @@ import {
 } from '../../services/useNativeFile';
 import { stripHtml } from '../../utils/stripHtml';
 import {
+  getMessageLinkPreview,
+  getMessageWebLinks
+} from '../../utils/message-links';
+import {
   getMessageReplyQuoteOccurrenceIndex,
   getMessageReplyQuoteText
 } from '../../utils/messageReplyQuote';
@@ -213,6 +220,9 @@ const props = withDefaults(defineProps<IMessageBubbleProps>(), {
   dataTestid: () => 'MessageBubble',
   media: () => []
 });
+const linkPreview = computed(() =>
+  getMessageLinkPreview(props.messageEx, props.message)
+);
 const hasPinNotes = computed(
   () =>
     props.isPin ||
@@ -321,7 +331,10 @@ const mediaFiles = computed(() =>
 );
 
 const hasTextContent = computed(() =>
-  Boolean(stripHtml(props.message || '').trim())
+  Boolean(
+    stripHtml(props.message || '').trim() ||
+      (props.message?.includes('<a ') && getMessageWebLinks(props.message).size)
+  )
 );
 
 const sticker = computed(() => getMessageSticker(props.messageEx, props.media));

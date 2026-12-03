@@ -3,6 +3,10 @@ import { Reqi } from '@pksep/reqi';
 import { readJson } from './read-json';
 import { CHAT_CONTENT_REQUEST_TIMEOUT_MS } from '../../utils/network-timeout';
 import { withNetworkTimeout } from '../../utils/network-timeout';
+import {
+  readMessageLinkPreview,
+  type MessageLinkPreview
+} from '../../utils/message-links';
 import type {
   PinComment,
   PinCommentAck,
@@ -84,6 +88,7 @@ export interface ChatMessageInterface {
     command: PinCommentCommand
   ): Promise<PinCommentAck>;
   getAroundMessage(messageId: string): Promise<Message[]>;
+  getLinkPreview(url: string): Promise<MessageLinkPreview | undefined>;
 }
 
 export class ChatMessage implements ChatMessageInterface {
@@ -352,5 +357,29 @@ export class ChatMessage implements ChatMessageInterface {
         `Failed to fetch pinned messages: ${(error as Error).message}`
       );
     }
+  }
+
+  getLinkPreview(url: string) {
+    return withNetworkTimeout(async signal => {
+      const localPath = import.meta.env.DEV
+        ? import.meta.env.VITE_LINK_PREVIEW_DEV_PATH
+        : undefined;
+      const response = localPath
+        ? await fetch(localPath, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url }),
+            credentials: 'omit',
+            signal
+          })
+        : await this.reqi.post(
+            '/messages/link-preview',
+            { url },
+            { parsed: false, requset: { signal } }
+          );
+      if (!response.ok) return;
+      const data = await response.json();
+      return readMessageLinkPreview(data?.preview);
+    }, 5500);
   }
 }

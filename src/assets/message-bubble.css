@@ -1392,6 +1392,12 @@ div.message-content__file {
   max-width: min(calc(100% - 50px), 500px);
 }
 
+.message__content__articles:has(.message__article__text .message-link-preview--wide) {
+  inline-size: min(calc(100% - 50px), 500px);
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .message--call-topic-default .message__content__articles:has(.message__article__text) {
   max-width: min(calc(100% - 20px), 465px);
 }
@@ -1641,6 +1647,14 @@ div.message-content__file {
 
 .message__article__text .message-content {
   max-width: 100%;
+}
+
+.message__article__text:has(.message-link-preview--wide) {
+  max-inline-size: 100%;
+}
+
+.message-content__html a[href] {
+  overflow-wrap: anywhere;
 }
 
 .message__article__text .message-reference-forward {

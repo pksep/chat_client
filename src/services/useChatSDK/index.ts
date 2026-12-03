@@ -1938,6 +1938,10 @@ export class ChatSDK {
     return this.message.getPinComments(topicId);
   }
 
+  getLinkPreview(url: string) {
+    return this.message.getLinkPreview(url);
+  }
+
   sendPinCommentCommand(
     topicId: string,
     command: PinCommentCommand

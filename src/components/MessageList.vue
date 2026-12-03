@@ -373,6 +373,7 @@
     :suspended="props.suspended"
     :inert="props.suspended || undefined"
     :topic-id="activeTopic?.id"
+    enable-link-preview
     v-model="inputText"
     ref="messageListInputRef"
     :class="{

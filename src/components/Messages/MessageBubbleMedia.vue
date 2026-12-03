@@ -148,6 +148,11 @@
             @click="handleMentionUserClick"
             @copy="copyMessageSelection"
           ></div>
+          <MessageLinkPreview
+            v-if="props.linkPreview"
+            :preview="props.linkPreview"
+            :data-testid="props.dataTestid"
+          />
           <div
             v-if="!hasReactions"
             class="message-time message-time--inline message-media__caption-time"
@@ -236,6 +241,7 @@ import {
   VIDEO_FALLBACK_THUMBNAIL
 } from '../../utils/mediaPreview';
 import { sanitizeMessageHtml } from '../../utils/sanitizeMessageHtml';
+import MessageLinkPreview from './MessageLinkPreview.vue';
 import { copyMessageSelection } from '../../utils/copyMessageSelection';
 import {
   discardFailedMediaObjectUrl,

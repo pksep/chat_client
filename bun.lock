@@ -33,6 +33,7 @@
         "dompurify": "^3.4.14",
         "fflate": "0.8.2",
         "highlight.js": "11",
+        "linkifyjs": "4.3.3",
         "livekit-client": "^2.15.7",
         "lottie-web": "5.13.0",
         "marked": "15.0.12",
