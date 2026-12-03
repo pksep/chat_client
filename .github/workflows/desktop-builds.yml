@@ -340,7 +340,7 @@ jobs:
       matrix:
         image: ['ubuntu:22.04', 'ubuntu:24.04', 'ubuntu:26.04']
     steps:
-      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates git build-essential pkg-config libunwind-dev libgstreamer1.0-dev gstreamer1.0-plugins-good libwebkit2gtk-4.1-0 xvfb xauth pulseaudio
+      - run: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates git build-essential pkg-config libunwind-dev libgstreamer1.0-dev gstreamer1.0-plugins-good libwebkit2gtk-4.1-0 xvfb xauth pulseaudio pulseaudio-utils
       - uses: actions/checkout@v4
         with:
           # Проверяющий сценарий можно исправить без изменения уже подписанных пакетов тега.
@@ -359,6 +359,8 @@ jobs:
           path: linux-call-qa
       - name: Verify bundled multimedia independently of host GStreamer
         shell: bash
+        env:
+          GST_DEBUG: '2,autoaudiosink:5,pulse*:5,webaudio*:5'
         run: |
           mapfile -d '' packages < <(find linux-packages -type f -name '*.AppImage' -print0)
           test "${#packages[@]}" -eq 1
