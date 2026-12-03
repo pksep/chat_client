@@ -619,7 +619,6 @@
               :disabled="dictationDisabled"
               :label="dictationButtonLabel"
               :phase="dictationPhase"
-              :failure="dictationFailure"
               @toggle="toggleDictation"
             />
             <Button
@@ -640,7 +639,6 @@
               :disabled="dictationDisabled"
               :label="dictationButtonLabel"
               :phase="dictationPhase"
-              :failure="dictationFailure"
               @toggle="toggleDictation"
             />
             <Button
@@ -788,7 +786,7 @@ import {
 import AiAvatar from './AiAvatar.vue';
 import AiComposerSettings from './AiComposerSettings.vue';
 import AiDictationButton from './AiDictationButton.vue';
-import { useSessionStorage } from '@vueuse/core';
+import { useComposerDictation } from '../../composables/useComposerDictation';
 import AiAnswerMarkdown from './AiAnswerMarkdown.vue';
 import AgentWorkTimeline from './AgentWorkTimeline.vue';
 import type { AgentWorkEntry } from '../../types/agent-work';
@@ -831,12 +829,6 @@ import { validateAiAttachments } from '../../services/aiAttachmentLimits';
 import { MediaType } from '@pksep/zod-shared-chat';
 import { VoiceConversation } from '../../services/voiceConversation';
 import {
-  Dictation,
-  type DictationFailure,
-  type DictationPhase
-} from '../../services/dictation';
-import {
-  getChatSDK,
   getCurrentUserId,
   getHasWebsocketConnection
 } from '../../services/useChat';
@@ -1256,125 +1248,27 @@ const composerKey = computed(() =>
     : activeSessionId.value ??
       (activeView.value === 'agents' ? 'new-agent' : 'new-chat')
 );
-const dictationPhase = ref<DictationPhase>();
-let dictation: Dictation | undefined;
-
-const dictationFailures = useSessionStorage<Record<string, DictationFailure>>(
-  'sep-chat:dictation-recovery',
-  {},
-  { flush: 'sync', writeDefaults: false }
-);
-const dictationKey = computed(() =>
-  JSON.stringify([
-    getConfig().CHAT_API_DOMAIN,
-    getCurrentUserId(),
-    activeView.value,
-    composerKey.value
-  ])
-);
-const dictationFailure = computed(
-  () => dictationFailures.value[dictationKey.value]
-);
-
-const dictationBusy = computed<boolean>(
-  () =>
-    dictationPhase.value === 'starting' ||
-    dictationPhase.value === 'finishing' ||
-    dictationPhase.value === 'polishing'
-);
-const dictationPressed = computed<boolean>(
-  () => dictationPhase.value === 'recording'
-);
-const dictationUnavailable = computed<boolean>(
-  () => !getHasWebsocketConnection()
-);
-const dictationDisabled = computed<boolean>(
-  () =>
-    dictationUnavailable.value || dictationBusy.value || isVoiceModeOpen.value
-);
-const dictationButtonLabel = computed<string>(() => {
-  if (isVoiceModeOpen.value) return 'Завершите голосовой разговор для диктовки';
-  if (dictationPhase.value === 'starting') return 'Подключаю диктовку';
-  if (dictationPhase.value === 'recording') return 'Завершить диктовку';
-  if (dictationBusy.value) return 'Обрабатываю диктовку';
-  if (dictationUnavailable.value)
-    return 'Диктовка недоступна без связи с Чатом';
-
-  return 'Начать диктовку';
-});
-
 const appendToDraft = (text: string): void => {
   const html = `<p>${getMessageHtml(text)}</p>`;
   draft.value = stripHtml(draft.value).trim() ? draft.value + html : html;
 };
-
-const clearDictation = (): void => {
-  dictation?.cancel();
-  dictation = undefined;
-  dictationPhase.value = undefined;
-};
-
-const toggleDictation = (): void => {
-  if (dictationDisabled.value) return;
-  if (dictation) {
-    void dictation.finish();
-    return;
+const {
+  phase: dictationPhase,
+  disabled: dictationDisabled,
+  label: dictationButtonLabel,
+  toggle: toggleDictation
+} = useComposerDictation({
+  context: () => [activeView.value, composerKey.value],
+  mode: () => responseMode.value,
+  blockedReason: () =>
+    isVoiceModeOpen.value
+      ? 'Завершите голосовой разговор для диктовки'
+      : undefined,
+  onText: text => {
+    appendToDraft(text);
+    focusComposer();
   }
-
-  const socket = getChatSDK()?.getDictationSocket();
-  if (!socket) {
-    dictationFailures.value[dictationKey.value] = {
-      message: 'Диктовка недоступна без связи с Чатом.',
-      text: dictationFailure.value?.text ?? ''
-    };
-    return;
-  }
-
-  const key = dictationKey.value;
-  dictationPhase.value = 'starting';
-  const recording = new Dictation(socket, responseMode.value, {
-    phase: phase => {
-      dictationPhase.value = phase;
-    },
-    complete: (text, error): void => {
-      if (dictation !== recording) return;
-
-      clearDictation();
-      if (dictationKey.value !== key) return;
-
-      if (error) {
-        dictationFailures.value[key] = {
-          message: error,
-          text: text || dictationFailure.value?.text || ''
-        };
-      } else {
-        delete dictationFailures.value[key];
-      }
-      if (text) {
-        appendToDraft(text);
-        focusComposer();
-      }
-    }
-  });
-  dictation = recording;
-  void recording.start();
-};
-
-watch(dictationUnavailable, unavailable => {
-  if (
-    unavailable &&
-    (dictationPhase.value === 'starting' || dictationPressed.value)
-  )
-    dictation?.interrupt();
 });
-watch(dictationKey, clearDictation, { flush: 'sync' });
-watch(
-  isVoiceModeOpen,
-  open => {
-    if (open) clearDictation();
-  },
-  { flush: 'sync' }
-);
 
 const composerDrafts = new Map<string, ComposerDraft>();
 const composerSubmissions = new Map<string, { key: string }>();
@@ -2602,7 +2496,6 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  clearDictation();
   isAssistantMounted = false;
   window.removeEventListener('focus', refreshResponseModelNames);
   catalogRequest?.abort();

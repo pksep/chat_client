@@ -664,7 +664,8 @@
   flex-basis: 18px;
 }
 
-.ai-assistant button.toolbar-button.button-yui-kit:is(.ai-assistant__dictation-button, .ai-assistant__stop-button) {
+.ai-assistant button.toolbar-button.button-yui-kit:is(.ai-assistant__dictation-button, .ai-assistant__stop-button),
+.chat__input-editor button.toolbar-button.button-yui-kit.ai-assistant__dictation-button {
   box-sizing: border-box;
   display: inline-grid;
   place-items: center;
@@ -675,19 +676,19 @@
   padding: 0;
 }
 
-.ai-assistant
+:is(.ai-assistant, .chat__input-editor)
   button.toolbar-button.button-yui-kit.ai-assistant__dictation-button:not(:disabled) {
   background-color: var(--table-surface-search);
   color: var(--text-secondary);
 }
 
-.ai-assistant
+:is(.ai-assistant, .chat__input-editor)
   button.toolbar-button.button-yui-kit.ai-assistant__dictation-button:not(:disabled):hover {
   background-color: var(--action-secondary-pressed-bg);
   color: var(--text-brand);
 }
 
-.ai-assistant
+:is(.ai-assistant, .chat__input-editor)
   button.toolbar-button.button-yui-kit.ai-assistant__dictation-button[data-dictation-phase='recording']:not(:disabled),
 .ai-assistant button.toolbar-button.button-yui-kit.ai-assistant__stop-button:not(:disabled) {
   background-color: var(--action-primary-bg);

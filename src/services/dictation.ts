@@ -8,8 +8,6 @@ export type DictationPhase =
   | 'finishing'
   | 'polishing';
 
-export type DictationFailure = { message: string; text: string };
-
 type DictationUpdate = { id: string } & (
   | { type: 'ready' | 'done' }
   | { type: 'partial' | 'final'; segmentId: number; text: string }
@@ -21,7 +19,7 @@ type DictationSocket = Pick<
   Socket,
   'connected' | 'on' | 'off' | 'emit' | 'timeout'
 >;
-type DictationMode = 'quick' | 'advanced';
+export type DictationMode = 'quick' | 'advanced';
 
 const MAX_RECORDING_MS = 115_000;
 const UNAVAILABLE =
