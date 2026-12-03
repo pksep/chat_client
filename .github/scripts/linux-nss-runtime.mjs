@@ -7,7 +7,7 @@ export function linuxNssAppImageFiles() {
     encoding: 'utf8'
   })
     .split('\n')
-    .filter(file => /^\/usr\/lib\/[^/]+\/[^/]+\.(so|chk)$/.test(file));
+    .filter(file => /^\/usr\/lib\/(?:[^/]+\/)+[^/]+\.(so|chk)$/.test(file));
   const required = ['libnss3.so', 'libsoftokn3.so', 'libfreeblpriv3.so'];
   for (const name of required) {
     if (!files.some(file => path.basename(file) === name))
