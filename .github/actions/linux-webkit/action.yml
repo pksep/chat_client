@@ -1,21 +1,19 @@
 name: Linux WebKit with WebRTC
-description: Build the distribution WebKitGTK source with the call backend enabled
+description: Build the WebKitGTK and GStreamer runtime for sandboxed Linux calls
 runs:
   using: composite
   steps:
-    - name: Identify the distribution WebKitGTK source
-      id: source
+    - name: Install dependencies of the WebKitGTK and GStreamer runtime
       shell: bash
-      run: |
-        version=$(dpkg-query -W -f='${source:Version}' libwebkit2gtk-4.1-0)
-        [[ "$version" =~ ^[0-9][a-zA-Z0-9.+:~_-]*$ ]]
-        printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      run: sudo bash .github/scripts/install-linux-webkit-build-deps.sh
     - uses: actions/cache/restore@v4
       id: runtime
       with:
         path: .codex/linux-webkit-webrtc
-        key: linux-webkit-webrtc-ubuntu22-x64-v1-${{ steps.source.outputs.version }}
-    - name: Build WebKitGTK with the GStreamer WebRTC backend
+        key: linux-webrtc-ubuntu22-x64-${{ hashFiles('.github/scripts/build-linux-webkit.sh', '.github/scripts/build-linux-rtc-dependencies.sh', '.github/scripts/install-linux-webkit-build-deps.sh') }}
+    - uses: dtolnay/rust-toolchain@stable
+      if: steps.runtime.outputs.cache-hit != 'true'
+    - name: Build WebKitGTK with sandboxed WebRTC
       if: steps.runtime.outputs.cache-hit != 'true'
       shell: bash
       run: bash .github/scripts/build-linux-webkit.sh .codex/linux-webkit-webrtc
@@ -23,11 +21,15 @@ runs:
       if: steps.runtime.outputs.cache-hit != 'true'
       with:
         path: .codex/linux-webkit-webrtc
-        key: linux-webkit-webrtc-ubuntu22-x64-v1-${{ steps.source.outputs.version }}
+        key: linux-webrtc-ubuntu22-x64-${{ hashFiles('.github/scripts/build-linux-webkit.sh', '.github/scripts/build-linux-rtc-dependencies.sh', '.github/scripts/install-linux-webkit-build-deps.sh') }}
     - name: Use the WebRTC-enabled runtime for linking and packaging
       shell: bash
       run: |
-        test -f .codex/linux-webkit-webrtc/usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so
-        sudo cp -a .codex/linux-webkit-webrtc/usr/. /usr/
+        runtime="$PWD/.codex/linux-webkit-webrtc/usr"
+        lib="$runtime/lib/x86_64-linux-gnu"
+        test -f "$lib/libwebkit2gtk-4.1.so"
+        test -x "$lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner"
+        sudo cp -a "$runtime/." /usr/
         sudo ldconfig
-        bash .github/scripts/install-linux-webrtc-libnice.sh
+        printf 'GSTREAMER_PLUGINS_DIR=%s\nGSTREAMER_HELPERS_DIR=%s\n' \
+          "$lib/gstreamer-1.0" "$lib/gstreamer1.0/gstreamer-1.0" >> "$GITHUB_ENV"

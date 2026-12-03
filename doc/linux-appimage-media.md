@@ -5,9 +5,9 @@
 `undefined symbol: _gst_value_unique_list_type` при сканировании плагинов.
 Исходная AppImage не проходит проверку комплектации мультимедиа.
 
-Включена `bundleMediaFramework`: ядро, плагины и scanner собираются из одной
-Ubuntu 22.04. Hook AppRun изолирует пути плагинов от системных. Устанавливаются
-base/good/bad/libav, nice и PulseAudio; нужны звук, Opus, VP8 и WebRTC.
+Включена `bundleMediaFramework`: ядро, плагины и scanner собираются из одних
+исходников на Ubuntu 22.04. Hook AppRun изолирует пути плагинов от системных.
+В пакет входят base/good/bad/libav, nice и PulseAudio для звука, Opus, VP8 и WebRTC.
 
 `check-linux-media.sh` извлекает настоящий пакет и использует его hook.
 Проверка загружает требуемые фабрики и проверяет, что плагины взяты из AppImage.
@@ -39,11 +39,13 @@ RPM имели допустимый прежний идентификатор `s
 В штатных Ubuntu-пакетах WebKitGTK 2.50.4 и 2.52.6 отсутствует собранный
 WebRTC backend. Наличие `webrtcbin` в AppImage и даже значение
 `enable-webrtc=true` сами по себе не предоставляют странице `RTCPeerConnection`.
-Linux-задача пересобирает исходники того же Ubuntu-пакета с
-`ENABLE_WEB_RTC=ON` и `USE_GSTREAMER_WEBRTC=ON`, сохраняя исходный код и патчи
-дистрибутива. Результат кешируется по версии исходного пакета; новая
-security-версия получает отдельную сборку. WebKit, JavaScriptCore и дочерние
-процессы устанавливаются в стандартные пути CI до компоновки AppImage.
+Linux-задача собирает WebKitGTK 2.52.6, GStreamer 1.28.9 и librice 0.4.3 на
+Ubuntu 22.04. WebKitGTK включает `ENABLE_WEB_RTC`, `USE_GSTREAMER_WEBRTC`
+и `USE_LIBRICE`. В этой связке ICE использует NetworkProcess, а WebProcess
+сохраняет изоляцию Bubblewrap. Сборка проверяет SHA-256 исходных архивов
+и кешируется по содержимому сценариев сборки. WebKit, JavaScriptCore, плагины
+GStreamer и дочерние процессы устанавливаются в стандартные пути CI до
+компоновки AppImage.
 
 DEB и RPM содержат тот же извлечённый runtime AppImage. При запуске и
 автозапуске Rust-entrypoint передаёт управление его AppRun до инициализации
