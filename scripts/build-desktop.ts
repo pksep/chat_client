@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { writeDesktopConfig } from './desktop-release';
 import { buildPiSidecar, piAgentBundlePath } from './build-pi-sidecar';
+import { linuxNssAppImageFiles } from '../.github/scripts/linux-nss-runtime.mjs';
 
 const version = process.env.DESKTOP_VERSION;
 const args = process.argv.slice(2);
@@ -23,6 +24,14 @@ await writeDesktopConfig(config, version);
 buildPiSidecar(args);
 const value = JSON.parse(await readFile(config, 'utf8'));
 value.bundle.externalBin = [piAgentBundlePath];
+if (process.platform === 'linux') {
+  value.bundle.linux ??= {};
+  value.bundle.linux.appimage ??= {};
+  value.bundle.linux.appimage.files = {
+    ...value.bundle.linux.appimage.files,
+    ...linuxNssAppImageFiles()
+  };
+}
 if (bootstrap) {
   value.bundle.createUpdaterArtifacts = false;
 }
