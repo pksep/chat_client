@@ -1,3 +1,13 @@
+## [1.63.1](https://github.com/pksep/chat_client/compare/v1.63.0...v1.63.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ci:** isolate the root Linux audio test profile (CHAT-568) ([9942b0a](https://github.com/pksep/chat_client/commit/9942b0a394b3a6b584f133b4ffb3da12db469441))
+* **ci:** isolate the root Linux package test profile (CHAT-568) [skip ci] ([53523c3](https://github.com/pksep/chat_client/commit/53523c3071271d2eade4076e8e44de97a3100e49))
+* **linux:** pass the packaged runtime root to AppRun (CHAT-568) ([6406a10](https://github.com/pksep/chat_client/commit/6406a10c049f40e54b4a39d56f21884a08a1e478))
+* **linux:** pass the packaged runtime root to AppRun (CHAT-568) [skip ci] ([765101c](https://github.com/pksep/chat_client/commit/765101c9571ef72e236ab37103fcd4f029c20936))
+
 # [1.63.0](https://github.com/pksep/chat_client/compare/v1.62.1...v1.63.0) (2026-12-03)
 
 
