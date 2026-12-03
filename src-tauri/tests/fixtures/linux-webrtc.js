@@ -164,8 +164,9 @@
     );
     await progress('Отдельное окно создано');
 
-    sender = new RTCPeerConnection({ iceServers: [] });
-    receiver = new RTCPeerConnection({ iceServers: [] });
+    const config = { iceServers: [], bundlePolicy: 'max-bundle' };
+    sender = new RTCPeerConnection(config);
+    receiver = new RTCPeerConnection(config);
     receiver.ontrack = event => receiveAudio(event.track);
     const candidateErrors = [];
     const pendingSender = [];
@@ -204,6 +205,9 @@
     oscillator.start();
     await audio.resume();
     await progress('Синтетическое аудио запущено');
+    const sdkResult = await checkLivekit(destination.stream);
+    if (sdkResult.sdkConnected)
+      await progress(JSON.stringify(sdkResult));
     for (const track of destination.stream.getAudioTracks())
       sender.addTrack(track, destination.stream);
     await sender.setLocalDescription(await sender.createOffer());
@@ -245,7 +249,6 @@
     }
     if (!audioPackets) throw new Error('Не получен синтетический аудиопоток');
     if (candidateErrors.length) throw new Error(candidateErrors.join('; '));
-    const sdkResult = await checkLivekit(destination.stream);
     if (popup.closed)
       throw new Error('Окно звонка закрылось во время соединения');
     await report({
