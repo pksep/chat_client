@@ -78,7 +78,6 @@ watch(image, () => (imageFailed.value = false));
   min-inline-size: 0;
   box-sizing: border-box;
   margin-block: 6px 4px;
-  border-inline-start: 2px solid var(--text-brand);
   border-radius: 6px;
   background-color: color-mix(in srgb, var(--text-brand) 9%, transparent);
   color: var(--text-primary);

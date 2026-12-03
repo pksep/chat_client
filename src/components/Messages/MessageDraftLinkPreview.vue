@@ -80,6 +80,9 @@ watch(
 .draft-link-preview {
   cursor: default;
   min-inline-size: 0;
+  /* Миниатюра не увеличивает строку после завершения загрузки. */
+  block-size: 40px;
+  flex-shrink: 0;
 }
 
 .chat__input__action + .draft-link-preview {
@@ -93,6 +96,11 @@ watch(
 .chat__input__action__blog {
   flex: 1 1 0;
   min-inline-size: 0;
+  padding-inline-start: 0;
+}
+
+.chat__input__action__blog::after {
+  display: none;
 }
 
 .chat__input__action__blog h5,

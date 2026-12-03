@@ -49,6 +49,57 @@ const prepare = async (page: Page, topicCount = 1) => {
 const sentBubble = (page: Page) =>
   page.locator('.message[data-is-me-sender="true"]').last();
 
+test('загрузка и готовая карточка сохраняют высоту редактора', async ({
+  page
+}) => {
+  await prepare(page);
+  let releaseResponse!: () => void;
+  const pending = new Promise<void>(resolve => (releaseResponse = resolve));
+  await page.route('**/performance-api/messages/link-preview', async route => {
+    await pending;
+    await route.fulfill({ json: { preview: metadata } });
+  });
+  const request = page.waitForRequest('**/performance-api/messages/link-preview');
+  const heights = () =>
+    composerPreview(page).evaluate(node => ({
+      card: node.getBoundingClientRect().height,
+      composer: node.closest('.chat__input')!.getBoundingClientRect().height,
+      editor: node
+        .closest('.editor-component')!
+        .querySelector('.ProseMirror')!
+        .getBoundingClientRect().height
+    }));
+  try {
+    await pasteLink(page, '', url);
+    await expect(composerPreview(page).getByRole('status')).toBeVisible();
+    await request;
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))
+      );
+    });
+    const loading = await heights();
+    releaseResponse();
+    await expect(composerPreview(page).locator('img')).toHaveJSProperty(
+      'naturalWidth',
+      16
+    );
+    await expect(composerPreview(page).locator('h5')).toHaveText(metadata.title);
+    await expect.poll(heights).toEqual(loading);
+    expect(
+      await composerPreview(page)
+        .locator('.chat__input__action__blog')
+        .evaluate(node => getComputedStyle(node, '::after').display)
+    ).toBe('none');
+    await composerPreview(page).screenshot({
+      path: test.info().outputPath('draft-link-preview.png')
+    });
+  } finally {
+    releaseResponse();
+  }
+});
+
 test('показывает загрузку сразу и позволяет закрыть карточку до ответа', async ({
   page
 }) => {
@@ -109,6 +160,13 @@ test('карточка отправляется вместе со ссылкой
   await expect(sentBubble(page).locator('.message-link-preview')).toContainText(
     metadata.title
   );
+  await expect(sentBubble(page).locator('.message-link-preview')).toHaveCSS(
+    'border-inline-start-width',
+    '0px'
+  );
+  await sentBubble(page).screenshot({
+    path: test.info().outputPath('sent-link-preview.png')
+  });
   await expect(renderedLink(sentBubble(page))).toHaveText(url);
 
   const outbound = await page.evaluate(() =>
