@@ -34,7 +34,7 @@ meson="$work/meson/bin/meson"
   -Dugly=disabled -Dpython=disabled -Dgst-examples=disabled -Dtls=disabled \
   -Dwebrtc=enabled -Dlibnice=enabled -Dlibav=enabled \
   -Dlibnice:gupnp=disabled -Dlibnice:tests=disabled \
-  -Dgst-plugins-bad:sctp-internal-usrsctp=disabled
+  -Dgst-plugins-bad:sctp-internal-usrsctp=disabled -Dgst-plugins-bad:wpe=disabled
 "$meson" compile -C "$work/gstreamer-build" -j "$jobs"
 DESTDIR="$output" "$meson" install -C "$work/gstreamer-build" --no-rebuild
 

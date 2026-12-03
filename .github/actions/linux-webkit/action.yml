@@ -31,5 +31,5 @@ runs:
         test -x "$lib/gstreamer1.0/gstreamer-1.0/gst-plugin-scanner"
         sudo cp -a "$runtime/." /usr/
         sudo ldconfig
-        printf 'GSTREAMER_PLUGINS_DIR=%s\nGSTREAMER_HELPERS_DIR=%s\n' \
-          "$lib/gstreamer-1.0" "$lib/gstreamer1.0/gstreamer-1.0" >> "$GITHUB_ENV"
+        printf 'GSTREAMER_PLUGINS_DIR=%s\nGSTREAMER_HELPERS_DIR=%s\nGST_PLUGIN_SYSTEM_PATH_1_0=%s\n' \
+          "$lib/gstreamer-1.0" "$lib/gstreamer1.0/gstreamer-1.0" "$lib/gstreamer-1.0" >> "$GITHUB_ENV"
