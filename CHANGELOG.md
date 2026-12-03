@@ -1,3 +1,10 @@
+## [1.63.3](https://github.com/pksep/chat_client/compare/v1.63.2...v1.63.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **linux:** include nested NSS modules on Ubuntu 22.04 (CHAT-568) [skip ci] ([4c44121](https://github.com/pksep/chat_client/commit/4c44121b4e633511c57762860468971b422e9876))
+
 ## [1.63.2](https://github.com/pksep/chat_client/compare/v1.63.1...v1.63.2) (2026-12-03)
 
 
