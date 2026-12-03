@@ -51,6 +51,11 @@ path = "tests/desktop_permission_preferences.rs"
 name = "desktop_agent_process"
 path = "tests/desktop_agent_process.rs"
 
+[[test]]
+name = "desktop_linux_webrtc"
+path = "tests/desktop_linux_webrtc.rs"
+harness = false
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -77,7 +82,7 @@ tauri-plugin-updater = "2.14.1"
 tauri-plugin-process = "2"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-webkit2gtk = "2"
+webkit2gtk = { version = "2", features = ["v2_38"] }
 raw-window-handle = "0.6"
 x11rb = { version = "0.13", default-features = false }
 
