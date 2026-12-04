@@ -1,3 +1,10 @@
+## [1.64.1](https://github.com/pksep/chat_client/compare/v1.64.0...v1.64.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **macos:** keep narrow confirmation dialogs compact [skip ci] ([4c857d6](https://github.com/pksep/chat_client/commit/4c857d6f46cd8762fd7e8ff4339135565e995835))
+
 # [1.64.0](https://github.com/pksep/chat_client/compare/v1.63.3...v1.64.0) (2026-12-04)
 
 
