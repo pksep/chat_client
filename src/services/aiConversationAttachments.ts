@@ -195,7 +195,7 @@ export function createAgentAttachmentSource(
     };
     const archivedPaths = new Set<string>();
     const photoCopies = new Set<string>();
-    for (const [index, { file, projectPath, previewId }] of (
+    for (const [index, { file, projectPath, preview, previewId }] of (
       message.localFiles ?? []
     ).entries()) {
       const id = `${entry.id}:local:${index}`;
@@ -218,6 +218,20 @@ export function createAgentAttachmentSource(
           localPath: fileUrl(file)
         })
       );
+      if (preview) {
+        const previewKey = id + ':preview';
+        if (projectPath) projectPaths.set(previewKey, projectPath);
+        items.push(
+          attachmentItem(info, entry, {
+            id: previewKey,
+            name: preview.name,
+            size: preview.size,
+            contentType: preview.type,
+            path: '',
+            localPath: fileUrl(preview)
+          })
+        );
+      }
     }
     const uploaded = message.outputAttachments ?? [];
     for (const file of uploaded) {

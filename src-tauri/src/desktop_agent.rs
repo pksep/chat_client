@@ -220,6 +220,7 @@ impl AcpTransport {
                             Some("provider_limit") => "Достигнут лимит запросов к ИИ. Попробуйте позже.",
                             Some("provider_catalog") => "Нет доступных моделей ИИ для этого подключения.",
                             Some("image_unsupported") => "Выбранная модель не принимает изображения. Выберите модель с поддержкой изображений и отправьте фото ещё раз.",
+                            Some("image_unavailable") => "Не удалось передать изображение модели.",
                             Some("provider_interrupted") => "Связь с ИИ прервалась до завершения ответа. Если агент мог изменить файлы, проверьте их перед повтором.",
                             Some("provider_request") => "Сервис ИИ временно недоступен. Попробуйте ещё раз.",
                             Some("project_approval") => "Выберите папку проекта ещё раз кнопкой в чате.",
@@ -236,7 +237,10 @@ impl AcpTransport {
 }
 
 impl AcpProcess {
-    fn start(directory: &Path, events: Option<Channel<Value>>) -> Result<Self, String> {
+    fn start(
+        directories: &AgentDirectories,
+        events: Option<Channel<Value>>,
+    ) -> Result<Self, String> {
         let file_name = if cfg!(windows) {
             "sep-pi-agent.exe"
         } else {
@@ -254,9 +258,9 @@ impl AcpProcess {
 
         let mut command = Command::new(executable);
         command
-            .env("SEP_CHAT_PI_DATA_DIR", directory)
+            .env("SEP_CHAT_PI_DATA_DIR", &directories.data)
             .env_remove("SEP_CHAT_CODEX_API_KEY")
-            .current_dir(directory)
+            .current_dir(&directories.resources)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -405,19 +409,32 @@ impl AgentSession {
     }
 }
 
-fn agent_data_directory(window: &tauri::WebviewWindow) -> Result<PathBuf, String> {
+#[derive(Clone)]
+struct AgentDirectories {
+    data: PathBuf,
+    resources: PathBuf,
+}
+
+fn agent_data_directory(window: &tauri::WebviewWindow) -> Result<AgentDirectories, String> {
     let directory = window
         .path()
         .app_local_data_dir()
         .map_err(|_| "Не удалось открыть настройки агента.")?
         .join("pi");
     std::fs::create_dir_all(&directory).map_err(|_| "Не удалось открыть настройки агента.")?;
-    Ok(directory)
+    let resources = window
+        .path()
+        .resource_dir()
+        .map_err(|error| error.to_string())?;
+    Ok(AgentDirectories {
+        data: directory,
+        resources,
+    })
 }
 
-fn agent_launch_directory(window: &tauri::WebviewWindow) -> Result<PathBuf, String> {
+fn agent_launch_directory(window: &tauri::WebviewWindow) -> Result<AgentDirectories, String> {
     let directory = agent_data_directory(window)?;
-    let instructions = directory.join("sep-chat-communication.md");
+    let instructions = directory.data.join("sep-chat-communication.md");
     if std::fs::read_to_string(&instructions).ok().as_deref() != Some(COMMUNICATION_RULES) {
         std::fs::write(instructions, COMMUNICATION_RULES)
             .map_err(|error| format!("Не удалось сохранить правила общения агента: {error}"))?;

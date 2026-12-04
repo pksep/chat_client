@@ -133,7 +133,7 @@
       aria-label="Разделы ИИ"
     >
       <button
-        v-if="hasAgentHistoryTab"
+        v-if="hasDesktopAgentTab"
         type="button"
         :class="{ 'ai-menu-panel__tab--active': activeTab === 'agents' }"
         role="tab"
@@ -306,7 +306,6 @@
                   <template v-else> <PinIcon /> Закрепить </template>
                 </Button>
                 <Button
-                  v-if="!session.remoteAgent"
                   :type="ButtonTypeEnum.popover"
                   :size="SizesEnum.small"
                   @click.stop="handleClearSession(session.id)"
@@ -315,7 +314,6 @@
                   Очистить чат
                 </Button>
                 <Button
-                  v-if="!session.remoteAgent"
                   class="red-context-button"
                   :type="ButtonTypeEnum.popover"
                   :size="SizesEnum.small"
@@ -644,7 +642,7 @@ const {
   refreshConversationDirectory,
   tasks,
   activeTab,
-  hasAgentHistoryTab,
+  hasDesktopAgentTab,
   activeSessionId,
   backgroundActivities,
   startNewSession,

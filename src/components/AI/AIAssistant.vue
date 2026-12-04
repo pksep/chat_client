@@ -164,7 +164,7 @@
               v-if="message.role === 'assistant'"
               class="ai-assistant__message-content ai-assistant__answer"
               :class="{
-                'ai-assistant__message-files': message.outputAttachments?.length
+                'ai-assistant__message-files': message.outputAttachments?.length || message.localFiles?.length
               }"
             >
               <AgentWorkTimeline
@@ -210,16 +210,9 @@
                   file.imageError
                 }}</small>
               </div>
-              <MessageBubble
-                v-if="
-                  message.projectFiles?.length &&
-                  message.outputAttachments?.length
-                "
-                message=""
-                :time="message.time"
-                is-dialog
-                :media="getMessageOutputMedia(message)"
-                :data-testid="`AI-Agent-Photos-${message.id}`"
+              <AiAgentPhotos
+                v-if="message.projectFiles?.length"
+                :message="message"
               />
               <MessageBubbleFiles
                 v-else-if="message.outputAttachments?.length"
@@ -237,7 +230,7 @@
             <AiOutgoingMessage
               v-else
               :message="message"
-              :caption="getMessageHtml(aiMessageCaption(message))"
+              :caption="getMessageHtml(outgoingCaption(message))"
               :reply-author="
                 message.replyTo ? getMessageAuthor(message.replyTo.role) : ''
               "
@@ -251,9 +244,6 @@
               "
               @toggle-selection="toggleMessageSelection(message.id)"
             />
-            <small v-if="message.archiveFileNames?.length" class="ai-assistant__progress-detail">
-              Файлы на исходном ПК: {{ message.archiveFileNames.join(', ') }}
-            </small>
             <div
               v-if="
                 visibleActionTasks.get(message.id)?.status ===
@@ -400,14 +390,8 @@
       </div>
     </div>
 
-    <p v-if="activeAgentChat?.archivePending && !activeSession?.remoteAgent" role="status" class="ai-assistant__progress-detail">
-      История сохранена на этом ПК. Ожидаю синхронизации с сервером.
-    </p>
-    <p v-if="activeSession?.remoteAgent || (activeView === 'agents' && !hasDesktopAgentTab)" class="ai-assistant__progress-detail">
-      История агента. Работа с файлами доступна на исходном ПК.
-    </p>
     <div
-      v-else-if="!isSelectionMode"
+      v-if="!isSelectionMode && (activeView !== 'agents' || hasDesktopAgentTab)"
       :class="[
         'chat__input emoji-font-host ai-assistant__composer',
         {
@@ -494,7 +478,7 @@
           v-model="draft"
           :attachment-draft-key="composerKey"
           :active-attach-file="true"
-          :active-send="activeView === 'agents' && !!activeForwardDraft"
+          :active-send="!!activeForwardDraft"
           :disable-send-on-enter="
             isThinking ||
             isUploadingAttachments ||
@@ -834,6 +818,7 @@ import { useAiMessageSearch } from '../../composables/useAiMessageSearch';
 import { useIosPwaFilePicker } from '../../composables/useIosPwaFilePicker';
 import { stageAiAttachments } from '../../services/aiAttachments';
 import { readAiClipboardImage } from '../../services/aiClipboardImage';
+import type { AIMessageReference, AiMessageSource } from '../../types/messages';
 import { validateAiAttachments } from '../../services/aiAttachmentLimits';
 import { MediaType } from '@pksep/zod-shared-chat';
 import { VoiceConversation } from '../../services/voiceConversation';
@@ -853,7 +838,7 @@ import ForwardIcon from '../UI/ForwardIcon.vue';
 import ReplyIcon from '../UI/ReplyIcon.vue';
 import ForwardModal from '../Messages/ForwardModal.vue';
 import MessageBubbleFiles from '../Messages/MessageBubbleFiles.vue';
-import MessageBubble from '../Messages/MessageBubble.vue';
+import AiAgentPhotos from './AiAgentPhotos.vue';
 import { revealAgentFile } from '../../services/desktop-agent-output';
 import PinnedMessageBanner from '../Messages/PinnedMessageBanner.vue';
 import { useMessageMedia } from '../Messages/composables/useMessageMedia';
@@ -1244,7 +1229,7 @@ const contextMessage = ref<{
   selectedText: string;
 } | null>(null);
 const selectedMessageIds = ref<Set<string>>(new Set());
-const replyMessage = ref<Pick<AiAssistantMessage, 'role' | 'text'> | null>(
+const replyMessage = ref<(Pick<AiAssistantMessage, 'role' | 'text'> & { source?: AiMessageSource; forwardTitle?: string }) | null>(
   null
 );
 const editingMessage = ref<AiAssistantMessage | null>(null);
@@ -1359,11 +1344,7 @@ const currentPinnedMessagePreview = computed(() =>
 const getMessageOutputMedia = (message: AiAssistantMessage): IMedia[] =>
   (message.outputAttachments || []).map(attachment => ({
     id: attachment.id,
-    type:
-      message.projectFiles?.length &&
-      attachment.contentType.startsWith('image/')
-        ? MediaType.Image
-        : MediaType.File,
+    type: MediaType.File,
     path: attachment.path,
     thumbnailPath: attachment.thumbnailPath,
     originName: attachment.name,
@@ -1526,6 +1507,14 @@ const permissionLabel = computed(() =>
     ? 'Запрашивать разрешение'
     : 'Автоматически подтверждать'
 );
+
+function outgoingCaption(message: AiAssistantMessage): string {
+  const caption = aiMessageCaption(message);
+  const title = message.replyTo?.forwardTitle;
+  return title && message.replyTo?.source && caption.startsWith(title + '\n\n')
+    ? caption.slice(title.length + 2)
+    : caption;
+}
 const formatConversationDate = (timestamp?: number): string =>
   new Intl.DateTimeFormat('ru-RU', {
     day: 'numeric',
@@ -1847,7 +1836,7 @@ watch(
     const target = pendingMessageNavigation.value;
     if (!target || target.sessionId !== activeSessionId.value) return;
     const message = activeSession.value?.messages.find(
-      item => item.nativeId === target.messageId
+      item => item.nativeId === target.messageId || item.id === target.messageId
     );
     if (message && (await navigateToAiMessage(message.id)))
       pendingMessageNavigation.value = null;
@@ -1935,7 +1924,6 @@ const handleMessageContextMenu = (
   message: AiAssistantMessage,
   event: MouseEvent
 ): void => {
-  if (activeSession.value?.remoteAgent) return;
   if (isSelectionMode.value && !isMessageSelected(message.id)) {
     event.preventDefault();
     return;
@@ -2003,7 +1991,7 @@ const startMessageEdit = (message: AiAssistantMessage): void => {
   if (message.role !== 'user') return;
   editingMessage.value = message;
   replyMessage.value = message.replyTo
-    ? { role: message.replyTo.role, text: message.replyTo.content }
+    ? { ...message.replyTo, text: message.replyTo.content }
     : null;
   draft.value = message.text;
   focusComposer();
@@ -2229,6 +2217,11 @@ const handleSend = async (
   const value = stripHtml(submittedHtml);
   const submittedForwardDraft = activeForwardDraft.value;
   const submittedReply = replyMessage.value;
+  const replyTo: AIMessageReference | undefined = submittedForwardDraft?.origin
+    ? { role: 'user', content: submittedForwardDraft.preview, source: submittedForwardDraft.origin, forwardTitle: submittedForwardDraft.title }
+    : submittedReply
+      ? { role: submittedReply.role, content: submittedReply.text, source: submittedReply.source, forwardTitle: submittedReply.forwardTitle }
+      : undefined;
   const editedMessage = editingMessage.value;
   const regularFiles = payload?.files ? Array.from(payload.files) : [];
   const mediaFiles = payload?.mediaFiles ? Array.from(payload.mediaFiles) : [];
@@ -2331,9 +2324,7 @@ const handleSend = async (
       await sendAgentMessage(
         text,
         files,
-        submittedReply
-          ? { role: submittedReply.role, content: submittedReply.text }
-          : undefined,
+        replyTo,
         onAccepted,
         editedMessage?.id
       );
@@ -2341,12 +2332,6 @@ const handleSend = async (
     }
     const attachments = files.length > 0 ? await stageAiAttachments(files) : [];
     if (!isAssistantMounted || composerKey.value !== attempt.key) return;
-    const replyTo = submittedReply
-      ? {
-          role: submittedReply.role,
-          content: submittedReply.text
-        }
-      : undefined;
     const visibleValue = submittedForwardDraft
       ? [submittedForwardDraft.context, value].filter(Boolean).join('\n\n')
       : value;

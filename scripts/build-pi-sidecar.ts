@@ -1,10 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 const sidecars = 'src-tauri/binaries';
 export const piAgentBundlePath = 'binaries/sep-pi-agent';
+export const photonWasm = 'photon_rs_bg.wasm';
 
 export function buildPiSidecar(targetArgs: string[]): string {
   const targetOption = targetArgs.findIndex(
@@ -32,6 +34,13 @@ export function buildPiSidecar(targetArgs: string[]): string {
   }
 
   mkdirSync(sidecars, { recursive: true });
+  const piRequire = createRequire(
+    import.meta.resolve('@earendil-works/pi-coding-agent')
+  );
+  copyFileSync(
+    piRequire.resolve('@silvia-odwyer/photon-node/' + photonWasm),
+    resolve(sidecars, photonWasm)
+  );
   const output = resolve(
     sidecars,
     'sep-pi-agent-' + target + (bunTarget.includes('windows') ? '.exe' : '')
