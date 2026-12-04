@@ -315,10 +315,25 @@ jobs:
         run: bun scripts/test-desktop-updater-macos-native.ts
       - name: Verify macOS dialog layout in WebKit
         if: runner.os == 'macOS'
+        shell: bash
+        env:
+          PLAYWRIGHT_QA_VERSION: '1.61.1'
         run: |
-          bunx playwright install webkit
-          # Отдельные окна звонка проверяются в оконном WebKit, как в нативном приложении.
-          bunx playwright test e2e/creation-modal-desktop.spec.ts e2e/forward-modal-desktop.spec.ts e2e/macos-desktop.spec.ts e2e/macos-form-styles.spec.ts e2e/image-editor-desktop.spec.ts e2e/file-download-cancel.spec.ts e2e/pinned-messages-list.spec.ts e2e/compact-call-layout.spec.ts --project=webkit-desktop --headed --workers=1 --reporter=line --output=test-results/dialog-layout
+          # WebKit r2336 из Playwright 1.62.1 регрессирует на macOS ARM:
+          # https://github.com/microsoft/playwright/issues/43010
+          # Изолированный toolchain не меняет зависимости собранного приложения.
+          test "$PWD" = "$GITHUB_WORKSPACE"
+          qa="$RUNNER_TEMP/sep-chat-webkit-$PLAYWRIGHT_QA_VERSION"
+          mkdir -p "$qa"
+          printf '{"private":true,"dependencies":{"@playwright/test":"%s"}}\n' "$PLAYWRIGHT_QA_VERSION" > "$qa/package.json"
+          bun install --cwd "$qa" --ignore-scripts
+          for module in @playwright/test playwright playwright-core; do
+            test -d "$qa/node_modules/$module"
+            rm -rf -- "node_modules/$module"
+            ln -s "$qa/node_modules/$module" "node_modules/$module"
+          done
+          node "$qa/node_modules/@playwright/test/cli.js" install webkit
+          node "$qa/node_modules/@playwright/test/cli.js" test e2e/creation-modal-desktop.spec.ts e2e/forward-modal-desktop.spec.ts e2e/macos-desktop.spec.ts e2e/macos-form-styles.spec.ts e2e/image-editor-desktop.spec.ts e2e/file-download-cancel.spec.ts e2e/pinned-messages-list.spec.ts e2e/compact-call-layout.spec.ts --project=webkit-desktop --workers=1 --reporter=line --output=test-results/dialog-layout
       - uses: actions/upload-artifact@v4
         if: always() && runner.os == 'macOS'
         with:
