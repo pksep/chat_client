@@ -2,7 +2,7 @@
   <div
     class="message-link-preview"
     :class="{
-      'message-link-preview--wide': wide,
+      'message-link-preview--wide': wide || video,
       'message-link-preview--site-only': siteOnly
     }"
     :data-testid="`${props.dataTestid}-LinkPreview`"
@@ -34,40 +34,176 @@
         </span>
       </span>
       <img
-        v-if="image && !imageFailed"
+        v-if="!video && image"
         :key="image"
         class="message-link-preview__image"
         :src="`data:image/webp;base64,${image}`"
         alt=""
         decoding="async"
-        @error="imageFailed = true"
+        @error="markImageFailed"
       />
     </a>
+    <div v-if="video" class="message-link-preview__video" @dblclick.stop>
+      <iframe
+        v-if="frameUrl"
+        :src="frameUrl"
+        :title="
+          props.preview.title ||
+          (video.provider ? `Плеер ${video.provider}` : 'Видеоплеер')
+        "
+        loading="lazy"
+        allow="autoplay; fullscreen; picture-in-picture"
+        allowfullscreen
+        :referrerpolicy="
+          video.provider ? 'strict-origin-when-cross-origin' : 'no-referrer'
+        "
+        :sandbox="
+          video.provider
+            ? 'allow-scripts allow-same-origin allow-presentation'
+            : 'allow-scripts allow-presentation'
+        "
+      />
+      <video
+        v-else-if="playing && !videoFailed && video.kind !== 'embed'"
+        ref="videoElement"
+        :src="video.kind === 'file' ? video.url : undefined"
+        autoplay
+        controls
+        playsinline
+        @error="videoFailed = true"
+      />
+      <a
+        v-else-if="videoFailed"
+        :href="props.preview.url"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Открыть видео
+      </a>
+      <button
+        v-else
+        type="button"
+        class="message-link-preview__play"
+        aria-label="Воспроизвести видео"
+        @click.stop="playing = true"
+      >
+        <img
+          v-if="image"
+          :key="image"
+          :src="`data:image/webp;base64,${image}`"
+          alt=""
+          decoding="async"
+          @error="markImageFailed"
+        />
+        <span aria-hidden="true"><PlayIcon /></span>
+      </button>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import PlayIcon from '../UI/PlayIcon.vue';
+import { getLinkPreviewVideo } from '../../utils/link-preview-video';
 import type { MessageLinkPreview } from '../../utils/message-links';
 
 const props = defineProps<{
   preview: MessageLinkPreview;
   dataTestid?: string;
 }>();
+const video = computed(() =>
+  getLinkPreviewVideo(props.preview.url, props.preview.video)
+);
 const site = computed(
-  () => props.preview.siteName || new URL(props.preview.url).hostname
+  () =>
+    props.preview.siteName ||
+    video.value?.provider ||
+    new URL(props.preview.url).hostname
 );
 const siteOnly = computed(
   () =>
     !props.preview.description &&
     (!props.preview.title || props.preview.title === site.value)
 );
-const image = computed(() => props.preview.wideImage || props.preview.image);
-const imageFailed = ref(false);
-const wide = computed(() =>
-  Boolean(props.preview.wideImage && !imageFailed.value)
+const failedImages = ref(new Set<string>());
+const image = computed(() =>
+  [props.preview.wideImage, props.preview.image].find(
+    candidate => candidate && !failedImages.value.has(candidate)
+  )
 );
-watch(image, () => (imageFailed.value = false));
+const markImageFailed = () => {
+  if (image.value) failedImages.value.add(image.value);
+};
+const playing = ref(false);
+const videoFailed = ref(false);
+const videoElement = ref<HTMLVideoElement>();
+const frameUrl = computed(() => {
+  const source = video.value;
+  if (
+    source?.kind !== 'embed' ||
+    (!playing.value && (!source.showPlayerWithoutCover || image.value))
+  )
+    return;
+  if (!playing.value || !source.provider) return source.url;
+
+  const url = new URL(source.url);
+  url.searchParams.set('autoplay', '1');
+  return url.href;
+});
+
+watch(
+  [video, videoElement],
+  async ([source, element], _previous, onCleanup) => {
+    if (source?.kind !== 'hls' || !element) return;
+    if (element.canPlayType('application/vnd.apple.mpegurl')) {
+      element.src = source.url;
+      return;
+    }
+
+    let active = true;
+    let player: import('hls.js').default | undefined;
+    onCleanup(() => {
+      active = false;
+      player?.destroy();
+    });
+
+    try {
+      const { default: Hls } = await import('hls.js');
+      if (!active) return;
+      if (!Hls.isSupported()) {
+        videoFailed.value = true;
+        return;
+      }
+
+      player = new Hls();
+      player.on(Hls.Events.ERROR, (_event, error) => {
+        if (error.fatal) videoFailed.value = true;
+      });
+      player.on(Hls.Events.MANIFEST_PARSED, () => {
+        void element.play().catch(() => undefined);
+      });
+      player.loadSource(source.url);
+      player.attachMedia(element);
+    } catch {
+      if (active) videoFailed.value = true;
+    }
+  },
+  { flush: 'post' }
+);
+const wide = computed(() =>
+  Boolean(image.value && image.value === props.preview.wideImage)
+);
+watch(
+  () => props.preview,
+  () => failedImages.value.clear()
+);
+watch(
+  () => video.value?.url,
+  () => {
+    playing.value = false;
+    videoFailed.value = false;
+  }
+);
 </script>
 
 <style scoped>
@@ -118,6 +254,47 @@ watch(image, () => (imageFailed.value = false));
   block-size: auto;
   max-block-size: 280px;
   object-fit: contain;
+}
+
+.message-link-preview__video {
+  padding: 0 8px 6px;
+}
+
+.message-link-preview__video > :is(iframe, video, button) {
+  display: block;
+  inline-size: 100%;
+  max-block-size: 280px;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  border-radius: 5px;
+  background-color: #111;
+}
+
+.message-link-preview__play {
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+  cursor: pointer;
+}
+
+.message-link-preview__play img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+}
+
+.message-link-preview__play span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: auto;
+  inline-size: 46px;
+  block-size: 46px;
+  border-radius: 50%;
+  background-color: rgb(0 0 0 / 65%);
+  color: #fff;
 }
 
 .message-link-preview__text {

@@ -5,7 +5,7 @@ import {
   openTopic
 } from './fixtures/topic-performance-page';
 
-const url = 'https://example.com/video.webm?v=2&downloadName=video.mp4';
+const url = 'https://example.com/watch?v=2&downloadName=video.mp4';
 const metadata = {
   url,
   title: 'Заголовок страницы',
@@ -49,6 +49,223 @@ const prepare = async (page: Page, topicCount = 1) => {
 const sentBubble = (page: Page) =>
   page.locator('.message[data-is-me-sender="true"]').last();
 
+const vkUrl =
+  'https://vkvideo.ru/video-214590567_456239550?showAutoLoginModal=1';
+const vkPlayer = 'https://vkvideo.ru/video_ext.php?oid=-214590567&id=456239550';
+
+test('показывает обложку VK Видео и открывает плеер по нажатию', async ({
+  page
+}) => {
+  await prepare(page);
+  await page.route('https://vkvideo.ru/video_ext.php?**', route =>
+    route.fulfill({ contentType: 'text/html', body: '<title>VK Видео</title>' })
+  );
+  await page.route('**/performance-api/messages/link-preview', route =>
+    route.fulfill({
+      json: {
+        preview: {
+          ...metadata,
+          url: vkUrl,
+          siteName: 'VK Видео',
+          wideImage: metadata.image
+        }
+      }
+    })
+  );
+
+  await pasteLink(page, '', vkUrl);
+  await expect(composerPreview(page).locator('h5')).toHaveText(metadata.title);
+  await send(page);
+
+  const card = sentBubble(page).locator('.message-link-preview');
+  await expect(card).toContainText('VK Видео');
+  await expect(card).toContainText(metadata.description);
+  await expect(card.locator('img')).toHaveJSProperty('naturalWidth', 16);
+  await expect(card.locator('iframe')).toHaveCount(0);
+  await card.getByRole('button', { name: 'Воспроизвести видео' }).click();
+  await expect(card.locator('iframe')).toHaveAttribute(
+    'src',
+    `${vkPlayer}&autoplay=1`
+  );
+});
+
+test('показывает плеер VK Видео, если метаданные ещё загружаются', async ({
+  page
+}) => {
+  await prepare(page);
+  let releaseResponse!: () => void;
+  const pending = new Promise<void>(resolve => (releaseResponse = resolve));
+  await page.route('**/performance-api/messages/link-preview', async route => {
+    await pending;
+    await route.fulfill({ json: { preview: null } });
+  });
+  await page.route('https://vkvideo.ru/video_ext.php?**', route =>
+    route.fulfill({ contentType: 'text/html', body: '<title>VK Видео</title>' })
+  );
+
+  try {
+    await pasteLink(page, '', vkUrl);
+    await expect(composerPreview(page).getByRole('status')).toBeVisible();
+    await send(page);
+    const card = sentBubble(page).locator('.message-link-preview');
+    await expect(card).toContainText('VK Видео');
+    await expect(card.locator('iframe')).toHaveAttribute('src', vkPlayer);
+  } finally {
+    releaseResponse();
+  }
+});
+
+test('открывает прямую ссылку на видео во встроенном плеере', async ({
+  page
+}) => {
+  await prepare(page);
+  const videoUrl = 'https://media.example/clip.webm';
+  await page.route('**/performance-api/messages/link-preview', route =>
+    route.fulfill({ json: { preview: { url: videoUrl } } })
+  );
+  let releaseVideo!: () => void;
+  const pending = new Promise<void>(resolve => (releaseVideo = resolve));
+  await page.route(videoUrl, async route => {
+    await pending;
+    await route.abort();
+  });
+
+  try {
+    await pasteLink(page, '', videoUrl);
+    await send(page);
+    const card = sentBubble(page).locator('.message-link-preview');
+    await expect(card.locator('video')).toHaveCount(0);
+    await card.getByRole('button', { name: 'Воспроизвести видео' }).click();
+    await expect(card.locator('video')).toHaveAttribute('src', videoUrl);
+  } finally {
+    releaseVideo();
+  }
+});
+
+test('открывает YouTube, Vimeo и Rutube при недоступных метаданных', async ({
+  page
+}) => {
+  await prepare(page);
+  await page.route('**/performance-api/messages/link-preview', route =>
+    route.fulfill({ json: { preview: null } })
+  );
+  const providers = [
+    [
+      'https://youtu.be/aqz-KE-bpKQ',
+      'https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ'
+    ],
+    ['https://vimeo.com/76979871', 'https://player.vimeo.com/video/76979871'],
+    [
+      'https://rutube.ru/video/0123456789abcdef0123456789abcdef/',
+      'https://rutube.ru/play/embed/0123456789abcdef0123456789abcdef'
+    ]
+  ];
+  for (const [link, player] of providers) {
+    await page.route(`${player}?**`, route =>
+      route.fulfill({ contentType: 'text/html', body: '<title>Плеер</title>' })
+    );
+    await pasteLink(page, '', link);
+    await send(page);
+    const card = sentBubble(page).locator('.message-link-preview');
+    await card.getByRole('button', { name: 'Воспроизвести видео' }).click();
+    await expect(card.locator('iframe')).toHaveAttribute(
+      'src',
+      `${player}?autoplay=1`
+    );
+  }
+});
+
+test('сохраняет плеер произвольного сайта и загружает его по нажатию', async ({
+  page
+}) => {
+  await prepare(page);
+  const source = 'https://publisher.example/film/42';
+  const player = 'https://player.example/film?id=42';
+  const video = { kind: 'embed', url: player };
+  await page.route(player, route =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Плеер</title>' })
+  );
+  await page.route('**/performance-api/messages/link-preview', route =>
+    route.fulfill({ json: { preview: { ...metadata, url: source, video } } })
+  );
+
+  await pasteLink(page, '', source);
+  await expect(composerPreview(page).locator('h5')).toHaveText(metadata.title);
+  await send(page);
+  const outbound = await page.evaluate(() =>
+    (window as any).topicPerformance.messages
+      .getFullMessagesByTopicId('performance-0')
+      .find((message: any) => message.senderUserId === 'performance-user')
+  );
+  const ex =
+    typeof outbound.ex === 'string' ? JSON.parse(outbound.ex) : outbound.ex;
+  expect(ex.linkPreview.video).toEqual(video);
+
+  const incoming = {
+    ...makeMessages('performance-0', 1)[0],
+    id: 'peer-external-video',
+    text: outbound.text,
+    ex: outbound.ex,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString()
+  };
+  await page.evaluate(
+    row =>
+      (window as any).topicPerformance.emitChatEvent({
+        type: 'changeMessage',
+        payload: { type: 'NEW', topicId: row.topicId, data: row }
+      }),
+    incoming
+  );
+  const card = page.locator(
+    '[data-message-id="peer-external-video"] .message-link-preview'
+  );
+  await expect(card.locator('img')).toHaveJSProperty('naturalWidth', 16);
+  await expect(card.locator('iframe')).toHaveCount(0);
+  await card.getByRole('button', { name: 'Воспроизвести видео' }).click();
+  await expect(card.locator('iframe')).toHaveAttribute('src', player);
+  await expect(card.locator('iframe')).toHaveAttribute(
+    'sandbox',
+    'allow-scripts allow-presentation'
+  );
+});
+
+test('запрашивает HLS-поток после нажатия кнопки воспроизведения', async ({
+  page
+}) => {
+  await prepare(page);
+  const source = 'https://broadcast.example/live';
+  const stream = 'https://media.example/manifest';
+  await page.route('**/performance-api/messages/link-preview', route =>
+    route.fulfill({
+      json: {
+        preview: {
+          ...metadata,
+          url: source,
+          video: { kind: 'hls', url: stream }
+        }
+      }
+    })
+  );
+  await page.route(stream, route =>
+    route.fulfill({
+      headers: {
+        'access-control-allow-origin': '*',
+        'content-type': 'application/vnd.apple.mpegurl'
+      },
+      body: '#EXTM3U\n#EXT-X-ENDLIST'
+    })
+  );
+  await pasteLink(page, '', source);
+  await expect(composerPreview(page).locator('h5')).toHaveText(metadata.title);
+  await send(page);
+  const card = sentBubble(page).locator('.message-link-preview');
+  await expect(card.locator('video')).toHaveCount(0);
+  const request = page.waitForRequest(stream);
+  await card.getByRole('button', { name: 'Воспроизвести видео' }).click();
+  await request;
+});
+
 test('загрузка и готовая карточка сохраняют высоту редактора', async ({
   page
 }) => {
@@ -59,7 +276,9 @@ test('загрузка и готовая карточка сохраняют в�
     await pending;
     await route.fulfill({ json: { preview: metadata } });
   });
-  const request = page.waitForRequest('**/performance-api/messages/link-preview');
+  const request = page.waitForRequest(
+    '**/performance-api/messages/link-preview'
+  );
   const heights = () =>
     composerPreview(page).evaluate(node => ({
       card: node.getBoundingClientRect().height,
@@ -85,7 +304,9 @@ test('загрузка и готовая карточка сохраняют в�
       'naturalWidth',
       16
     );
-    await expect(composerPreview(page).locator('h5')).toHaveText(metadata.title);
+    await expect(composerPreview(page).locator('h5')).toHaveText(
+      metadata.title
+    );
     await expect.poll(heights).toEqual(loading);
     expect(
       await composerPreview(page)

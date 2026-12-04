@@ -4,6 +4,7 @@ import { isGroupCallInviteUrl } from '../../../utils/groupCallInviteUrl';
 import {
   getMessageWebLinks,
   getMessageLinkPreview,
+  getVideoLinkPreview,
   type MessageLinkPreview
 } from '../../../utils/message-links';
 
@@ -121,5 +122,11 @@ export const useDraftLinkPreview = (
     dismissed.value = url;
   };
 
-  return { preview, loadingUrl, editPreview, dismiss };
+  const previewForSend = () => {
+    const url = candidate.value;
+    if (url && url !== dismissed.value)
+      return preview.value ?? getVideoLinkPreview(url);
+  };
+
+  return { preview, loadingUrl, editPreview, dismiss, previewForSend };
 };

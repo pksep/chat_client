@@ -1,5 +1,10 @@
 import { find } from 'linkifyjs';
 import { isGroupCallInviteUrl } from './groupCallInviteUrl';
+import {
+  getLinkPreviewVideo,
+  readLinkPreviewVideo,
+  type LinkPreviewVideo
+} from './link-preview-video';
 import { parseMessageEx } from './messageReplyQuote';
 
 export interface MessageLinkPreview {
@@ -9,6 +14,7 @@ export interface MessageLinkPreview {
   siteName?: string;
   image?: string;
   wideImage?: string;
+  video?: LinkPreviewVideo;
 }
 
 const webUrl = (value: string): URL | undefined => {
@@ -18,6 +24,17 @@ const webUrl = (value: string): URL | undefined => {
   } catch {
     return undefined;
   }
+};
+
+export const getVideoLinkPreview = (
+  url: string
+): MessageLinkPreview | undefined => {
+  const video = getLinkPreviewVideo(url);
+  if (video)
+    return {
+      url,
+      siteName: video.provider || new URL(url).hostname
+    };
 };
 
 const findWebLinks = (value: string) => find(value, 'url');
@@ -127,7 +144,7 @@ const readPreviewImage = (value: unknown) =>
 
 export const readMessageLinkPreview = (value: unknown) => {
   if (!value || typeof value !== 'object') return;
-  const { url, title, description, siteName, image, wideImage } =
+  const { url, title, description, siteName, image, wideImage, video } =
     value as Partial<MessageLinkPreview>;
   if (typeof url !== 'string' || url.length > 2048) return;
   const parsedUrl = webUrl(url);
@@ -142,9 +159,17 @@ export const readMessageLinkPreview = (value: unknown) => {
     siteName:
       typeof siteName === 'string' ? siteName.trim().slice(0, 120) : undefined,
     image: readPreviewImage(image),
-    wideImage: readPreviewImage(wideImage)
+    wideImage: readPreviewImage(wideImage),
+    video: readLinkPreviewVideo(video)
   };
-  if (result.title || result.description || result.image || result.wideImage)
+  if (
+    result.title ||
+    result.description ||
+    result.image ||
+    result.wideImage ||
+    result.video ||
+    getLinkPreviewVideo(result.url)
+  )
     return result;
 };
 

@@ -466,6 +466,7 @@ const composerDraftKey = computed(
 );
 const {
   preview: draftLinkPreview,
+  previewForSend,
   loadingUrl: loadingLinkUrl,
   editPreview,
   dismiss: dismissLinkPreview
@@ -571,7 +572,7 @@ const handleSend = (payload?: IContentEditorSendPayload) => {
     content: payload?.content,
     files: payload?.files,
     mediaFiles: payload?.mediaFiles,
-    linkPreview: draftLinkPreview.value,
+    linkPreview: previewForSend(),
     editLinkPreview: editPreview.value
   });
 };
