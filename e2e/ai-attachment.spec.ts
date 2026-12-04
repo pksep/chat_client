@@ -5,6 +5,11 @@ const SESSION_ID = 'ai-attachment-check';
 test.setTimeout(90_000);
 
 test.beforeEach(async ({ page }) => {
+  await page.addLocatorHandler(
+    page.locator('dialog.desktop-install-prompt[open]'),
+    dialog => dialog.evaluate((element: HTMLDialogElement) => element.close())
+  );
+
   await page.addInitScript(sessionId => {
     Object.defineProperty(navigator, 'standalone', {
       configurable: true,
