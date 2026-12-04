@@ -77,8 +77,12 @@ export function verifyGatekeeper(details) {
     );
 }
 
-export function requireVerifiedMacJobs(jobs) {
-  for (const name of ['Build macOS Apple Silicon', 'Build macOS Intel']) {
+export function requireVerifiedMacJobs(
+  jobs,
+  labels = ['macOS Apple Silicon', 'macOS Intel']
+) {
+  for (const label of labels) {
+    const name = `Build ${label}`;
     if (
       !jobs.some(
         job =>

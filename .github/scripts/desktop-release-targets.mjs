@@ -1,7 +1,18 @@
+export const desktopPlatformScopes = {
+  windows: 'windows-x86_64',
+  'macos-arm64': 'darwin-aarch64',
+  'macos-x64': 'darwin-x86_64',
+  linux: 'linux-x86_64'
+};
+
 export const desktopReleaseScope = (value = 'all') => {
-  if (!['all', 'linux', 'windows-macos'].includes(value))
+  if (
+    value !== 'all' &&
+    value !== 'windows-macos' &&
+    !Object.hasOwn(desktopPlatformScopes, value)
+  )
     throw new Error(
-      'Допустимые платформы выпуска: all, linux или windows-macos'
+      'Допустимые платформы выпуска: all, windows, macos-arm64, macos-x64, linux или windows-macos'
     );
   return value;
 };
@@ -64,11 +75,13 @@ export const desktopBuildMatrix = (
   ];
   return {
     include:
-      scope === 'linux'
-        ? builds.filter(build => build.platform === 'linux-x86_64')
+      scope === 'all'
+        ? builds
         : scope === 'windows-macos'
           ? builds.filter(build => build.platform !== 'linux-x86_64')
-          : builds
+          : builds.filter(
+              build => build.platform === desktopPlatformScopes[scope]
+            )
   };
 };
 
@@ -79,5 +92,6 @@ export const desktopFeedTag = (channel, scope = 'all') => {
   desktopReleaseScope(scope);
   if (!['stable', 'beta'].includes(channel))
     throw new Error('Неизвестный канал обновлений');
-  return `desktop-${scope === 'linux' ? 'linux-' : ''}${channel}`;
+  const prefix = Object.hasOwn(desktopPlatformScopes, scope) ? `${scope}-` : '';
+  return `desktop-${prefix}${channel}`;
 };

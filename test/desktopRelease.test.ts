@@ -61,8 +61,21 @@ test('отдельный Linux-выпуск исключает Windows/macOS и 
   expect(desktopUpdateEndpoint('beta', 'linux')).toBe(
     'https://github.com/pksep/chat_client/releases/download/desktop-linux-beta/latest.json'
   );
-  expect(() => desktopReleaseScope('windows')).toThrow();
+  expect(() => desktopReleaseScope('android')).toThrow();
   expect(() => desktopBuildMatrix('all', 'unknown')).toThrow();
+});
+
+test('Windows и обе архитектуры macOS выпускаются через отдельные каналы', () => {
+  for (const [scope, target] of [
+    ['windows', 'windows-x86_64'],
+    ['macos-arm64', 'darwin-aarch64'],
+    ['macos-x64', 'darwin-x86_64']
+  ]) {
+    expect(desktopReleaseTargets(scope)).toEqual([target]);
+    expect(desktopUpdateEndpoint('stable', scope)).toBe(
+      `https://github.com/pksep/chat_client/releases/download/desktop-${scope}-stable/latest.json`
+    );
+  }
 });
 
 test('Windows/macOS дополняют существующий выпуск без повторной сборки Linux', () => {

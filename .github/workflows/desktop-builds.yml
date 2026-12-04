@@ -12,11 +12,14 @@ on:
         default: false
         type: boolean
       platforms:
-        description: 'Windows/macOS reuses the already published Linux package of the same version'
+        description: 'Select an independent platform, or publish a complete release'
         default: all
         type: choice
         options:
           - all
+          - windows
+          - macos-arm64
+          - macos-x64
           - linux
           - windows-macos
       artifact_run_id:
@@ -66,6 +69,8 @@ jobs:
       targets: ${{ steps.release.outputs.targets }}
       manifest_targets: ${{ steps.release.outputs.manifest_targets }}
       macos_matrix: ${{ steps.release.outputs.macos_matrix }}
+      has_macos: ${{ steps.release.outputs.has_macos }}
+      has_linux: ${{ steps.release.outputs.has_linux }}
       feed_tag: ${{ steps.release.outputs.feed_tag }}
       shared_feed_digest: ${{ steps.release.outputs.shared_feed_digest }}
       linux_feed_digest: ${{ steps.release.outputs.linux_feed_digest }}
@@ -79,7 +84,7 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_PUBLISH: ${{ inputs.publish }}
           INPUT_ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id }}
-          INPUT_SCOPE: ${{ github.event.workflow_run.display_title == 'Release (Linux only)' && 'linux' || inputs.platforms || 'all' }}
+          INPUT_SCOPE: ${{ github.event.workflow_run.display_title == 'Release (Linux only)' && 'linux' || github.event.workflow_run.display_title == 'Release (Windows only)' && 'windows' || inputs.platforms || 'all' }}
           MACOS_ARM_RUNNER: ${{ inputs.macos_arm_runner || 'macos-latest' }}
           MACOS_NOTARIZATION_REQUIRED: ${{ vars.MACOS_NOTARIZATION_REQUIRED }}
           APPLE_CERTIFICATE_PRESENT: ${{ secrets.APPLE_CERTIFICATE != '' }}
@@ -113,11 +118,14 @@ jobs:
             const scope = desktopReleaseScope(process.env.INPUT_SCOPE);
             const matrix = desktopBuildMatrix(scope, process.env.MACOS_ARM_RUNNER);
             const targets = matrix.include.map(build => build.platform);
+            const macos = matrix.include.filter(build => build.platform.startsWith('darwin-'));
             const channel = tag.includes('-beta.') ? 'beta' : 'stable';
             core.setOutput('scope', scope);
             core.setOutput('matrix', JSON.stringify(matrix));
             core.setOutput('targets', JSON.stringify(targets));
-            core.setOutput('macos_matrix', JSON.stringify({ include: matrix.include.filter(build => build.platform.startsWith('darwin-')) }));
+            core.setOutput('macos_matrix', JSON.stringify({ include: macos }));
+            core.setOutput('has_macos', macos.length > 0);
+            core.setOutput('has_linux', targets.includes('linux-x86_64'));
             core.setOutput('manifest_targets', JSON.stringify(scope === 'windows-macos' ? desktopBuildMatrix('all').include.map(build => build.platform) : targets));
             core.setOutput('feed_tag', desktopFeedTag(channel, scope));
             if (scope === 'linux') {
@@ -139,9 +147,9 @@ jobs:
             }
             const { appleSecrets, appleSigningMode, requireVerifiedMacJobs } = await import(pathToFileURL(resolve('.github/scripts/macos-distribution.mjs')).href);
             const present = appleSecrets.filter(name => process.env[`${name}_PRESENT`] === 'true');
-            const appleSigned = scope !== 'linux' && appleSigningMode(present, process.env.MACOS_NOTARIZATION_REQUIRED === 'true') === 'notarized';
+            const appleSigned = macos.length > 0 && appleSigningMode(present, process.env.MACOS_NOTARIZATION_REQUIRED === 'true') === 'notarized';
             core.setOutput('apple_signed', appleSigned);
-            if (scope !== 'linux' && !appleSigned) core.notice('Apple Developer ID не настроен: macOS-пакеты требуют ручного разрешения Gatekeeper. Инструкция: doc/macos-distribution.md');
+            if (macos.length && !appleSigned) core.notice('Apple Developer ID не настроен: macOS-пакеты требуют ручного разрешения Gatekeeper. Инструкция: doc/macos-distribution.md');
             const artifactRunId = process.env.INPUT_ARTIFACT_RUN_ID?.trim();
             if (artifactRunId) {
               if (!/^\d+$/.test(artifactRunId)) throw new Error('Invalid artifact run ID');
@@ -163,7 +171,7 @@ jobs:
                   verifyDesktopBuildSource(typeof log === 'string' ? log : Buffer.from(log).toString('utf8'), commit.sha, tag.slice(1));
                 }
               }
-              if (appleSigned) requireVerifiedMacJobs(jobs);
+              if (appleSigned) requireVerifiedMacJobs(jobs, macos.map(build => build.label));
               const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, { ...context.repo, run_id: artifactRunId });
               const names = targets.map(target => `desktop-${target}`);
               const packages = names.map(name => {
@@ -339,7 +347,7 @@ jobs:
 
   macos-ui:
     needs: prepare
-    if: ${{ !cancelled() && needs.prepare.outputs.tag != '' && needs.prepare.outputs.scope != 'linux' }}
+    if: ${{ !cancelled() && needs.prepare.outputs.tag != '' && needs.prepare.outputs.has_macos == 'true' }}
     name: macOS UI (${{ matrix.platform }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -404,7 +412,7 @@ jobs:
 
   linux-media:
     needs: [prepare, build-tauri]
-    if: ${{ !cancelled() && needs.prepare.outputs.scope != 'windows-macos' && needs.prepare.outputs.tag != '' && (needs.build-tauri.result == 'success' || (needs.build-tauri.result == 'skipped' && needs.prepare.outputs.artifact_run_id != '')) }}
+    if: ${{ !cancelled() && needs.prepare.outputs.has_linux == 'true' && needs.prepare.outputs.tag != '' && (needs.build-tauri.result == 'success' || (needs.build-tauri.result == 'skipped' && needs.prepare.outputs.artifact_run_id != '')) }}
     name: Linux media (${{ matrix.image }})
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
@@ -441,7 +449,7 @@ jobs:
 
   publish:
     needs: [prepare, build-tauri, linux-media, macos-ui]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.tag != '' && (needs.macos-ui.result == 'success' || (needs.prepare.outputs.scope == 'linux' && needs.macos-ui.result == 'skipped')) && (needs.linux-media.result == 'success' || (needs.prepare.outputs.scope == 'windows-macos' && needs.linux-media.result == 'skipped')) && (needs.build-tauri.result == 'success' || (needs.build-tauri.result == 'skipped' && needs.prepare.outputs.artifact_run_id != '')) }}
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.tag != '' && (needs.macos-ui.result == 'success' || (needs.prepare.outputs.has_macos == 'false' && needs.macos-ui.result == 'skipped')) && (needs.linux-media.result == 'success' || (needs.prepare.outputs.has_linux == 'false' && needs.linux-media.result == 'skipped')) && (needs.build-tauri.result == 'success' || (needs.build-tauri.result == 'skipped' && needs.prepare.outputs.artifact_run_id != '')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -473,10 +481,11 @@ jobs:
         if: needs.prepare.outputs.apple_signed == 'true'
         env:
           DESKTOP_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_TARGETS: ${{ needs.prepare.outputs.targets }}
         run: |
           bun -e '
             import { verifyDistributionReport } from "./.github/scripts/macos-distribution.mjs";
-            for (const platform of ["darwin-aarch64", "darwin-x86_64"]) {
+            for (const platform of JSON.parse(process.env.RELEASE_TARGETS).filter(target => target.startsWith("darwin-"))) {
               const report = await Bun.file(`desktop-upload/apple-reports/apple-distribution-${platform}.json`).json();
               verifyDistributionReport(report, platform, process.env.DESKTOP_VERSION);
             }
@@ -647,11 +656,11 @@ jobs:
         env:
           SOURCE_RUN_ID: ${{ needs.prepare.outputs.artifact_run_id }}
           RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_TARGETS: ${{ needs.prepare.outputs.targets }}
         with:
           script: |
             const names = new Set([
-              'desktop-windows-x86_64', 'desktop-linux-x86_64',
-              'desktop-darwin-aarch64', 'desktop-darwin-x86_64',
+              ...JSON.parse(process.env.RELEASE_TARGETS).map(target => `desktop-${target}`),
               `desktop-release-${process.env.RELEASE_VERSION}`
             ]);
             const runs = new Set([String(context.runId), process.env.SOURCE_RUN_ID].filter(Boolean));

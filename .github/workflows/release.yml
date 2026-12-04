@@ -1,16 +1,17 @@
 name: Release
-run-name: ${{ inputs.desktop_scope == 'linux' && 'Release (Linux only)' || 'Release' }}
+run-name: ${{ inputs.desktop_scope == 'linux' && 'Release (Linux only)' || inputs.desktop_scope == 'windows' && 'Release (Windows only)' || 'Release' }}
 env:
   LEFTHOOK: 0
 on:
   workflow_dispatch:
     inputs:
       desktop_scope:
-        description: 'Desktop platforms to publish; Linux uses a separate update feed'
+        description: 'Desktop platforms to publish'
         type: choice
         default: all
         options:
           - all
+          - windows
           - linux
   push:
     branches:
