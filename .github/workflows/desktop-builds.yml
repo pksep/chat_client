@@ -392,6 +392,8 @@ jobs:
             test-results/**/pin-layout.*
             test-results/**/pin-navigation.png
             ~/Library/Logs/DiagnosticReports/*WebKit*.ips
+            ~/Library/Logs/DiagnosticReports/*Playwright*.ips
+            ~/Library/Logs/DiagnosticReports/*MiniBrowser*.ips
           if-no-files-found: ignore
           retention-days: 7
       - name: Inspect resources after WebKit
