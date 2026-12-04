@@ -22,29 +22,13 @@ test('Агенты показывают ход работы, запрос раз
       body: `VITE_CHAT_API_DOMAIN=${apiUrl}\nVITE_MASTRA_URL=${aiUrl}`
     })
   );
-  let photo: Buffer | null = null;
-  await page.route('**/media/upload-target', route => {
-    const body = route.request().postDataJSON();
-    expect(body.isMedia).toBe(true);
-    expect(body.contentType).toBe('image/png');
-    const url = new URL('/agent-output-photo.png', page.url()).href;
-    return route.fulfill({ json: { objectName: url, uploadUrl: url } });
-  });
-  await page.route('**/agent-output-photo.png', route => {
-    if (route.request().method() === 'PUT') {
-      photo = route.request().postDataBuffer();
-      return route.fulfill({ status: 200 });
+  const historyRequests: string[] = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (/\/(agent-history|conversations)\//.test(path) || path.includes('/media/upload')) {
+      historyRequests.push(path);
     }
-    return route.fulfill({
-      body: photo ?? Buffer.alloc(0),
-      contentType: 'image/png'
-    });
   });
-  await page.route('**/media/upload', route =>
-    route.fulfill({
-      json: { objectName: new URL('/agent-output-photo.png', page.url()).href }
-    })
-  );
 
   await page.addInitScript(({ apiUrl, aiUrl }): void => {
     localStorage.setItem('erp-theme-color-scheme', 'theme-dark');
@@ -152,7 +136,7 @@ test('Агенты показывают ход работы, запрос раз
               sessionStorage.setItem('agent-test-picks', String(count + 1));
               pushEvent = args.events?.onmessage;
               return {
-                directory,
+                directory: sessionStorage.getItem('agent-test-next-folder') ?? directory,
                 sessionId: 'test-session',
                 configOptions: []
               };
@@ -326,7 +310,8 @@ test('Агенты показывают ход работы, запрос раз
     });
   }, { apiUrl, aiUrl });
 
-  await page.goto('/ai?organization=' + encodeURIComponent(apiUrl));
+  await page.goto('/ai?organization=' + encodeURIComponent(apiUrl), { waitUntil: 'domcontentloaded' });
+  await page.addLocatorHandler(page.getByRole('button', { name: 'Закрыть окно установки' }), button => button.click());
 
   const assistant = page.getByTestId('AI-Assistant');
   const thread = assistant.locator('.ai-assistant__conversation');
@@ -607,4 +592,15 @@ test('Агенты показывают ход работы, запрос раз
   await expect(footerStatus).toHaveClass(/--attention/);
   await footer.locator('.menu-bottom-nav__ai-toggle').click();
   await expect(panel.getByText('Ответ остановлен')).toBeVisible();
+  await panel.getByRole('button', { name: /Example/ }).click();
+  await page.evaluate((): void => {
+    sessionStorage.setItem('agent-test-next-folder', 'C:/Projects/Another');
+  });
+  await assistant.getByRole('button', { name: 'Сменить папку проекта' }).click();
+  await expect(assistant.getByTitle('C:/Projects/Another')).toBeVisible();
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await expect(assistant.getByTitle('C:/Projects/Another')).toBeVisible();
+  await expect(thread.getByText('Проверь проект', { exact: true })).toBeVisible();
+  await expect(picture).toBeVisible();
+  expect(historyRequests).toEqual([]);
 });

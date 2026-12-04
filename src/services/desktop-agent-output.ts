@@ -1,12 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import type { AgentProjectFile } from '../types/messages';
-import type { AiOutputAttachment } from './aiOutputAttachments';
-import {
-  calculatePreviewDimensions,
-  getImageDimensions
-} from '../utils/mediaPreview';
-import { generateUUID } from '../utils/generateUUID';
 import { showErrorNotification } from '../composables/useNotifications';
 
 const imageTypes: Record<string, string> = {
@@ -30,7 +24,7 @@ export async function revealAgentFile(path: string): Promise<void> {
   }
 }
 
-async function svgPhoto(file: File): Promise<File> {
+export async function renderAgentSvgPreview(file: File): Promise<File> {
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();
@@ -100,30 +94,4 @@ export async function readAgentOutput(
     throw new Error('Не удалось прочитать файл проекта.');
 
   return new File([bytes], name, { type });
-}
-
-export async function uploadAgentPhoto(
-  source: File
-): Promise<AiOutputAttachment> {
-  const file =
-    source.type === 'image/svg+xml' ? await svgPhoto(source) : source;
-  const dimensions = await getImageDimensions(file);
-  if (!dimensions.width || !dimensions.height)
-    throw new Error('Не удалось прочитать изображение.');
-
-  const { uploadFile } = await import('./useChat');
-  const result = await uploadFile(
-    file,
-    calculatePreviewDimensions(dimensions, 1, 0),
-    undefined,
-    true
-  );
-  return {
-    id: generateUUID(),
-    name: file.name,
-    size: file.size,
-    contentType: file.type,
-    path: result.path,
-    thumbnailPath: result.thumbnailPath
-  };
 }

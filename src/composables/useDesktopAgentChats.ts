@@ -1,7 +1,6 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { reactive, shallowReactive } from 'vue';
 import { getAiErrorMessage } from '../services/aiErrorMessages';
-import { archiveAgentHistory } from '../services/desktop-agent-history';
 import { getAiServerAccess } from '../services/aiResponseModels';
 import { cachedRussianNote } from '../services/agent-note-language';
 import type { AgentWorkEntry } from '../types/agent-work';
@@ -12,7 +11,7 @@ import {
 import { prepareDesktopAgentAttachments } from '../services/desktop-agent-attachments';
 import {
   readAgentOutput,
-  uploadAgentPhoto
+  renderAgentSvgPreview
 } from '../services/desktop-agent-output';
 import { getChatHistorySnapshot, saveMessages } from '../services/useChatDb';
 import {
@@ -97,9 +96,6 @@ type AgentEvent =
 export interface DesktopAgentChat {
   id: string;
   storageKey: string;
-  ownerId: string;
-  archiveTitle?: string;
-  archivePending?: boolean;
   project: AgentProject | null;
   pendingDirectory: string;
   connected: boolean;
@@ -141,7 +137,6 @@ export async function loadDesktopAgentChat(
     chat = reactive<DesktopAgentChat>({
       id,
       storageKey,
-      ownerId,
       project,
       pendingDirectory: '',
       connected: false,
@@ -182,7 +177,7 @@ export async function loadDesktopAgentChat(
   return chat;
 }
 
-export function desktopAgentStorageKey(id: string, ownerId: string): string {
+function desktopAgentStorageKey(id: string, ownerId: string): string {
   return `desktop-agent:${ownerId}:${id}`;
 }
 
@@ -402,17 +397,6 @@ export async function persistDesktopAgentMessages(
       ...(message.replyTo ? { replyTo: { ...message.replyTo } } : {})
     }))
   );
-  if (chat.archiveTitle) void syncDesktopAgentArchive(chat);
-}
-
-export async function syncDesktopAgentArchive(chat: DesktopAgentChat): Promise<void> {
-  if (!chat.archiveTitle) return;
-  try {
-    await archiveAgentHistory(chat.ownerId, chat.id, chat.archiveTitle, chat.messages);
-    chat.archivePending = false;
-  } catch {
-    chat.archivePending = true;
-  }
 }
 
 export async function resetDesktopAgentContext(
@@ -556,10 +540,8 @@ export async function sendDesktopAgentPrompt(
                 projectPath: file.path
               };
               archive.push(copy);
-              if (original.type.startsWith('image/')) {
-                const photo = await uploadAgentPhoto(original);
-                (answer.outputAttachments ??= []).push(photo);
-                copy.previewId = photo.id;
+              if (original.type === 'image/svg+xml') {
+                copy.preview = await renderAgentSvgPreview(original);
               }
             } catch (error) {
               file.imageError =

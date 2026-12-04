@@ -164,7 +164,7 @@
               v-if="message.role === 'assistant'"
               class="ai-assistant__message-content ai-assistant__answer"
               :class="{
-                'ai-assistant__message-files': message.outputAttachments?.length
+                'ai-assistant__message-files': message.outputAttachments?.length || message.localFiles?.length
               }"
             >
               <AgentWorkTimeline
@@ -210,16 +210,9 @@
                   file.imageError
                 }}</small>
               </div>
-              <MessageBubble
-                v-if="
-                  message.projectFiles?.length &&
-                  message.outputAttachments?.length
-                "
-                message=""
-                :time="message.time"
-                is-dialog
-                :media="getMessageOutputMedia(message)"
-                :data-testid="`AI-Agent-Photos-${message.id}`"
+              <AiAgentPhotos
+                v-if="message.projectFiles?.length"
+                :message="message"
               />
               <MessageBubbleFiles
                 v-else-if="message.outputAttachments?.length"
@@ -251,9 +244,6 @@
               "
               @toggle-selection="toggleMessageSelection(message.id)"
             />
-            <small v-if="message.archiveFileNames?.length" class="ai-assistant__progress-detail">
-              {{ message.archiveFileNames.join(', ') }}
-            </small>
             <div
               v-if="
                 visibleActionTasks.get(message.id)?.status ===
@@ -401,7 +391,7 @@
     </div>
 
     <div
-      v-if="!isSelectionMode && !activeSession?.remoteAgent && (activeView !== 'agents' || hasDesktopAgentTab)"
+      v-if="!isSelectionMode && (activeView !== 'agents' || hasDesktopAgentTab)"
       :class="[
         'chat__input emoji-font-host ai-assistant__composer',
         {
@@ -848,7 +838,7 @@ import ForwardIcon from '../UI/ForwardIcon.vue';
 import ReplyIcon from '../UI/ReplyIcon.vue';
 import ForwardModal from '../Messages/ForwardModal.vue';
 import MessageBubbleFiles from '../Messages/MessageBubbleFiles.vue';
-import MessageBubble from '../Messages/MessageBubble.vue';
+import AiAgentPhotos from './AiAgentPhotos.vue';
 import { revealAgentFile } from '../../services/desktop-agent-output';
 import PinnedMessageBanner from '../Messages/PinnedMessageBanner.vue';
 import { useMessageMedia } from '../Messages/composables/useMessageMedia';
@@ -1354,11 +1344,7 @@ const currentPinnedMessagePreview = computed(() =>
 const getMessageOutputMedia = (message: AiAssistantMessage): IMedia[] =>
   (message.outputAttachments || []).map(attachment => ({
     id: attachment.id,
-    type:
-      message.projectFiles?.length &&
-      attachment.contentType.startsWith('image/')
-        ? MediaType.Image
-        : MediaType.File,
+    type: MediaType.File,
     path: attachment.path,
     thumbnailPath: attachment.thumbnailPath,
     originName: attachment.name,
@@ -1938,7 +1924,6 @@ const handleMessageContextMenu = (
   message: AiAssistantMessage,
   event: MouseEvent
 ): void => {
-  if (activeSession.value?.remoteAgent) return;
   if (isSelectionMode.value && !isMessageSelected(message.id)) {
     event.preventDefault();
     return;

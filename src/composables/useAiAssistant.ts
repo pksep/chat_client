@@ -27,7 +27,6 @@ import { actionTaskSummary } from '../services/aiActionTaskPresentation';
 import {
   getLocalAiMessageId,
   type AIMessage,
-  isAIMessage,
   type AIMessageReference
 } from '../types/messages';
 import type { AiSubmissionResult } from '../services/aiSubmission';
@@ -48,7 +47,6 @@ import {
   type AiConversationInfo
 } from '../services/aiConversationInfo';
 import { getConfig } from '../services/useConfig';
-import { archiveAgentHistory, fetchAgentHistory } from '../services/desktop-agent-history';
 import { playMessageNotificationSound } from '../services/notification-sound';
 import { isTauriRuntime } from '../services/useTauriNotifications';
 import { desktopBrowserPlatform } from '../utils/desktop-app-downloads';
@@ -56,12 +54,10 @@ import {
   agentChoices,
   connectDesktopAgentChat,
   discardDesktopAgentChat,
-  desktopAgentStorageKey,
   fetchDesktopAgentModels,
   getDesktopAgentChat,
   loadDesktopAgentChat,
   persistDesktopAgentMessages,
-  syncDesktopAgentArchive,
   resetDesktopAgentContext,
   sendDesktopAgentPrompt,
   setDesktopAgentOption,
@@ -105,7 +101,6 @@ export interface AiAssistantMessage {
   timestamp?: number;
   durationMs?: number;
   receivedTokens?: number;
-  archiveFileNames?: string[];
   reasoningSummaries?: string[];
   workLog?: AIMessage['workLog'];
   projectFiles?: AIMessage['projectFiles'];
@@ -126,7 +121,6 @@ export interface AiAssistantSession {
   kind?: 'chat' | 'task' | 'agent';
   agentOwnerId?: string;
   historyScope?: string;
-  remoteAgent?: boolean;
   project?: AgentProject;
   title: string;
   description: string;
@@ -233,8 +227,12 @@ const loadState = (): PersistedAiState => {
 
     if (!parsed || !Array.isArray(parsed.sessions)) return fallback;
 
+    const sessions = parsed.sessions.filter(
+      session => !('remoteAgent' in session && session.remoteAgent === true)
+    );
+
     return {
-      sessions: parsed.sessions.map(session => ({
+      sessions: sessions.map(session => ({
         ...session,
         kind:
           session.kind === 'agent'
@@ -264,7 +262,7 @@ const loadState = (): PersistedAiState => {
           ? parsed.activities.filter(
               activity =>
                 activity &&
-                parsed.sessions.some(
+                sessions.some(
                   session => session.id === activity.sessionId
                 ) &&
                 ['running', 'attention', 'success', 'error'].includes(
@@ -500,7 +498,7 @@ function canViewSession(session: AiAssistantSession): boolean {
   if (!session.historyScope && session.kind !== 'agent') return false;
   return (
     session.kind !== 'agent' ||
-    ((session.remoteAgent || hasDesktopAgentTab.value) &&
+    (hasDesktopAgentTab.value &&
       !!session.agentOwnerId &&
       session.agentOwnerId ===
         (getAuthUser()?.id ?? getChatAuthSession()?.user?.id))
@@ -515,7 +513,6 @@ function currentHistoryScope(): string | undefined {
 }
 
 let directoryRequest: AbortController | undefined;
-const checkedArchives = new Set<string>();
 
 async function refreshConversationDirectory(): Promise<void> {
   directoryRequest?.abort();
@@ -529,11 +526,13 @@ async function refreshConversationDirectory(): Promise<void> {
     if (controller.signal.aborted || currentHistoryScope() !== scope) return;
 
     for (const row of rows.sort((a, b) => a.updatedAt - b.updatedAt)) {
+      if (row.kind !== 'chat') continue;
+
       const index = persisted.sessions.findIndex(item => item.id === row.threadId && (
-        canViewSession(item) || (!item.historyScope && item.kind !== 'agent' && row.kind === 'chat')
+        canViewSession(item) || (!item.historyScope && item.kind !== 'agent')
       ));
       const existing = persisted.sessions[index];
-      if (existing?.kind === 'agent' && row.kind !== 'agent') continue;
+      if (existing?.kind === 'agent') continue;
       if (row.deleted) {
         if (existing) persisted.sessions.splice(index, 1);
         if (activeSessionId.value === row.threadId) startNewSession();
@@ -541,14 +540,12 @@ async function refreshConversationDirectory(): Promise<void> {
       }
       if (existing) {
         existing.historyScope = scope;
-        if (row.title && (row.kind !== 'agent' || existing.remoteAgent)) existing.title = row.title;
+        if (row.title) existing.title = row.title;
         existing.muted = row.muted;
       } else {
         persisted.sessions.unshift({
           id: row.threadId,
           kind: row.kind,
-          remoteAgent: row.kind === 'agent',
-          agentOwnerId: row.kind === 'agent' ? ownerId : undefined,
           historyScope: scope,
           title: row.title || 'Чат от ' + new Date(row.updatedAt).toLocaleDateString('ru-RU'),
           description: '',
@@ -559,29 +556,6 @@ async function refreshConversationDirectory(): Promise<void> {
       }
     }
     persist();
-    if (activeSession.value?.remoteAgent) void loadRemoteAgentHistory(activeSession.value);
-    if (hasDesktopAgentTab.value) {
-      for (const session of persisted.sessions.filter(item => canViewSession(item) && item.kind === 'agent' && !item.remoteAgent)) {
-        if (controller.signal.aborted || currentHistoryScope() !== scope) break;
-        const key = JSON.stringify([scope, session.id]);
-        const chat = getDesktopAgentChat(session.id);
-        if (checkedArchives.has(key) && !chat?.archivePending) continue;
-        try {
-          if (chat && !chat.loadingHistory) {
-            chat.archiveTitle = session.title;
-            await syncDesktopAgentArchive(chat);
-            if (chat.archivePending) continue;
-          } else {
-            const snapshot = await getChatHistorySnapshot(desktopAgentStorageKey(session.id, ownerId));
-            const messages = snapshot.messages.filter(isAIMessage);
-            if (messages.length) await archiveAgentHistory(ownerId, session.id, session.title, messages);
-          }
-          checkedArchives.add(key);
-        } catch {
-          // При восстановлении связи повторяем для этого диалога.
-        }
-      }
-    }
   } catch {
     // При недоступном сервере список уже открытых диалогов доступен локально.
   } finally {
@@ -593,40 +567,6 @@ const getSession = (sessionId: string): AiAssistantSession | null =>
   persisted.sessions.find(
     session => session.id === sessionId && canViewSession(session)
   ) || null;
-
-const hasAgentHistoryTab = computed(() => hasDesktopAgentTab.value || persisted.sessions.some(item => item.remoteAgent && canViewSession(item)));
-
-const archiveReads = new WeakMap<AiAssistantSession, symbol>();
-
-async function loadRemoteAgentHistory(session: AiAssistantSession): Promise<void> {
-  const scope = currentHistoryScope();
-  if (!scope || !session.remoteAgent || !canViewSession(session)) return;
-  const cacheKey = 'agent-archive:' + scope + ':' + session.id;
-  const request = Symbol();
-  archiveReads.set(session, request);
-  const apply = (messages: AIMessage[]): void => {
-    if (archiveReads.get(session) !== request || currentHistoryScope() !== scope || getSession(session.id) !== session) return;
-    session.messages = messages.map((message, index) => ({
-      id: message.id ?? getLocalAiMessageId(session.id, message, index), role: message.role,
-      text: message.content, timestamp: message.timestamp, time: formatTime(message.timestamp),
-      receivedTokens: message.receivedTokens, durationMs: message.durationMs, replyTo: message.replyTo,
-      pinned: message.pinned, archiveFileNames: message.archiveFileNames
-    }));
-  };
-  try {
-    const snapshot = await fetchAgentHistory(session.id);
-    if (archiveReads.get(session) !== request) return;
-    const messages: AIMessage[] = snapshot.messages.map(({ fileNames, ...message }) => ({
-      ...message, role: message.role, content: message.content, archiveFileNames: fileNames,
-      replyTo: message.replyTo && { ...message.replyTo, role: message.replyTo.role, content: message.replyTo.content }
-    }));
-    apply(messages);
-    await saveMessages(cacheKey, messages).catch(() => undefined);
-  } catch {
-    const cache = await getChatHistorySnapshot(cacheKey);
-    apply(cache.messages.filter(isAIMessage));
-  }
-}
 
 const getPendingVisibleMessage = (
   session: AiAssistantSession | null
@@ -938,7 +878,7 @@ const activeSession = computed(() =>
 );
 
 const activeAgentChat = computed(() =>
-  activeView.value === 'agents' && !activeSession.value?.remoteAgent
+  activeView.value === 'agents'
     ? getDesktopAgentChat(activeSessionId.value) ??
       agentSelection.value ??
       undefined
@@ -1096,7 +1036,6 @@ async function loadAgentSession(
   session: AiAssistantSession
 ): Promise<DesktopAgentChat> {
   const ownerId = getChatAuthSession()?.user?.id;
-  if (session.remoteAgent) throw new Error('Файлы агента доступны на исходном компьютере.');
   if (!ownerId || session.agentOwnerId !== ownerId) {
     throw new Error('Локальный чат доступен только владельцу.');
   }
@@ -1106,7 +1045,6 @@ async function loadAgentSession(
     ownerId,
     session.project ?? null
   );
-  chat.archiveTitle = session.title;
   observeAgentChat(chat);
   return chat;
 }
@@ -1176,7 +1114,6 @@ async function chooseAgentDirectory(
         if (activateWithDraft) activateWithDraft(activateSession);
         else activateSession();
       }
-      chat.archiveTitle = session.title;
       observeAgentChat(chat);
     }
     await applyAgentPreference(chat);
@@ -1519,7 +1456,7 @@ const selectSession = (sessionId: string): void => {
   markSessionActivityViewed(sessionId);
   const history =
     session.kind === 'agent'
-      ? session.remoteAgent ? loadRemoteAgentHistory(session) : loadAgentSession(session).then(async (chat): Promise<void> => {
+      ? loadAgentSession(session).then(async (chat): Promise<void> => {
           if (activeSessionId.value === sessionId && chat.connected) {
             await applyAgentPreference(chat);
           }
@@ -1542,7 +1479,7 @@ const selectTaskSession = (sessionId: string): void => {
 };
 
 const setTab = (tab: AiAssistantTab): void => {
-  if (tab === 'agents' && !hasAgentHistoryTab.value) return;
+  if (tab === 'agents' && !hasDesktopAgentTab.value) return;
 
   markSessionInactive(activeSessionId.value);
   activeSessionId.value = null;
@@ -1855,11 +1792,8 @@ function updateAgentConversation(
   patch: { title?: string; muted?: boolean }
 ): void {
   const session = getSession(sessionId);
-  if (session?.kind !== 'agent' || session.remoteAgent) return;
-  if (patch.title) {
-    session.title = patch.title;
-    void loadAgentSession(session).then(syncDesktopAgentArchive).catch(() => undefined);
-  }
+  if (session?.kind !== 'agent') return;
+  if (patch.title) session.title = patch.title;
   if (patch.muted !== undefined) session.muted = patch.muted;
 }
 
@@ -1868,12 +1802,9 @@ const deleteSession = async (sessionId: string): Promise<void> => {
   if (!session) return;
   try {
     if (session.kind === 'agent') {
-      if (session.remoteAgent) throw new Error('Удалить историю можно на исходном компьютере.');
       const chat = await loadAgentSession(session);
       if (chat.busy || chat.running)
         throw new Error('Дождитесь завершения операции.');
-      await archiveAgentHistory(chat.ownerId, chat.id, session.title, [], true);
-      chat.archiveTitle = undefined;
       chat.messages = [];
       await persistDesktopAgentMessages(chat);
       await discardDesktopAgentChat(chat);
@@ -2076,7 +2007,10 @@ watch(
     if (!allowed || activitiesOwnerId.value !== getChatAuthSession()?.user?.id)
       return;
     for (const sessionId of restoringActivityIds) {
-      if (getSession(sessionId)?.kind === 'agent') {
+      const session = getSession(sessionId);
+      if (!session) continue;
+
+      if (session.kind === 'agent') {
         const activity = sessionActivities[sessionId];
         if (
           activity?.status === 'running' ||
@@ -2111,7 +2045,6 @@ export const useAiAssistant = () => {
     activeTab,
     activeView,
     hasDesktopAgentTab,
-    hasAgentHistoryTab,
     activeSessionId,
     activeSession,
     activeAgentChat,

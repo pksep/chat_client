@@ -36,11 +36,10 @@ export interface AIMessage {
   timestamp?: number;
   durationMs?: number;
   receivedTokens?: number;
-  archiveFileNames?: string[];
   reasoningSummaries?: string[];
   workLog?: AgentWorkEntry[];
   projectFiles?: AgentProjectFile[];
-  localFiles?: { file: File; projectPath?: string; previewId?: string }[];
+  localFiles?: { file: File; projectPath?: string; preview?: File; previewId?: string }[];
   pinned?: boolean;
   pinVersion?: number;
   replyTo?: AIMessageReference;
