@@ -6,6 +6,25 @@ export const desktopReleaseScope = (value = 'all') => {
   return value;
 };
 
+export function verifyDesktopBuildSource(log, commit, version) {
+  const lines = String(log)
+    .replace(/\x1b\[[0-9;]*m/g, '')
+    .split(/\r?\n/)
+    .map(line => line.replace(/^\d{4}-\d{2}-\d{2}T\S+Z\s+/, '').trim());
+  const checkout = lines.findIndex(
+    line => line.startsWith('[command]') && /\slog -1 --format=%H$/.test(line)
+  );
+  if (
+    checkout < 0 ||
+    !/^[0-9a-f]{40}$/.test(commit) ||
+    lines[checkout + 1] !== commit ||
+    !lines.includes(`DESKTOP_VERSION: ${version}`)
+  )
+    throw new Error(
+      'В исходной сборке не подтверждены коммит и версия выпуска'
+    );
+}
+
 export const desktopBuildMatrix = (
   scope = 'all',
   macosRunner = 'macos-latest'
