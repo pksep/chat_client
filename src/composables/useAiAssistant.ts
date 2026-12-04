@@ -36,6 +36,7 @@ import {
   type AiAutomationSummary
 } from '../services/aiAutomations';
 import { getChatHistorySnapshot, saveMessages } from '../services/useChatDb';
+import { visibleAiMessageAttachments } from '../services/aiConversationAttachments';
 import { getAiErrorMessage } from '../services/aiErrorMessages';
 import { showErrorNotification, showNotification } from './useNotifications';
 import { useChatFolders } from './useChatFolders';
@@ -669,6 +670,7 @@ const syncSession = (sessionId: string, runtime: MastraRuntime): void => {
     session.kind = 'task';
   }
   const lastSourceIndex = runtime.messages.value.length - 1;
+  const seenAttachments = new Set<string>();
 
   session.messages = runtime.messages.value.flatMap((message, index) => {
     if (
@@ -700,7 +702,7 @@ const syncSession = (sessionId: string, runtime: MastraRuntime): void => {
         pinned: Boolean(message.pinned),
         replyTo: message.replyTo,
         actionTask: message.actionTask,
-        attachments: message.attachments,
+        attachments: visibleAiMessageAttachments(message, seenAttachments),
         outputAttachments: message.outputAttachments
       }
     ];

@@ -264,10 +264,8 @@ test('передаёт прикреплённый документ AI-агент
   await expect(emojiPicker).toBeVisible();
   await expect(emojiPicker).toHaveCSS('position', /^(absolute|fixed)$/);
 
-  const [modalBoxWithEmoji, emojiPickerBox] = await Promise.all([
-    attachModal.boundingBox(),
-    emojiPicker.boundingBox()
-  ]);
+  const modalBoxWithEmoji = await attachModal.boundingBox();
+  const emojiPickerBox = await emojiPicker.boundingBox();
   expect(modalBoxBeforeEmoji).not.toBeNull();
   expect(modalBoxWithEmoji).not.toBeNull();
   expect(emojiPickerBox).not.toBeNull();

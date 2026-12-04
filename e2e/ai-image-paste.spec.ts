@@ -267,6 +267,19 @@ for (const tab of ['Чаты', 'Агенты']) {
         })
       )
       .toEqual(Array.from(png));
+    if (tab === 'Чаты') {
+      const composer = page.locator('.ai-assistant__editor:has(.ProseMirror)');
+      await composer.locator('.ProseMirror').fill('Посмотри ещё раз');
+      await composer.locator('.toolbar-button.right:visible').click();
+      await expect(
+        page.locator('.ai-assistant__message--user').last()
+      ).toContainText('Посмотри ещё раз');
+      await expect(
+        page.locator(
+          '.ai-assistant__message--user:has([data-testid^="AI-Input-"] img)'
+        )
+      ).toHaveCount(1);
+    }
   });
 }
 

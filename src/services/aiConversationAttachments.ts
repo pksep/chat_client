@@ -34,6 +34,36 @@ export function hasAiInputPhotos(message: InputMessage): boolean {
   );
 }
 
+function attachmentSummary(
+  text: string,
+  files: { name: string }[]
+): string | undefined {
+  const names = files.map(file => file.name);
+
+  return [
+    'Прикреплено: ' + names.map(name => '«' + name + '»').join(', '),
+    'Прикреплено: ' + names.join(', ')
+  ].find(value => text === value || text.endsWith('\n\n' + value));
+}
+
+/** Уточнение может использовать прежние фото как контекст. В переписке они остаются у исходной реплики. */
+export function visibleAiMessageAttachments(
+  message: Pick<AIMessage, 'role' | 'content' | 'attachments'>,
+  seen: Set<string>
+): AIMessage['attachments'] {
+  if (message.role !== 'user' || !message.attachments?.length) return;
+
+  const attachedHere = attachmentSummary(message.content, message.attachments);
+
+  return message.attachments.filter(file => {
+    const key = file.attachmentId ?? file.transferToken;
+    const show = !!attachedHere || !seen.has(key);
+    seen.add(key);
+
+    return show;
+  });
+}
+
 export function aiPhotoCaption(
   message: InputMessage & { text: string }
 ): string {
@@ -43,13 +73,7 @@ export function aiPhotoCaption(
         name: file.name,
         contentType: file.type
       }));
-  const names = files.map(file => file.name);
-  const suffix = [
-    'Прикреплено: ' + names.map(name => '«' + name + '»').join(', '),
-    'Прикреплено: ' + names.join(', ')
-  ].find(
-    value => message.text === value || message.text.endsWith('\n\n' + value)
-  );
+  const suffix = attachmentSummary(message.text, files);
   if (!suffix) return message.text;
 
   const input = message.text.slice(0, -suffix.length).trimEnd();
