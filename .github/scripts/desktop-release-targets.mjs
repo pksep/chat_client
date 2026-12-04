@@ -1,6 +1,8 @@
 export const desktopReleaseScope = (value = 'all') => {
-  if (value !== 'all' && value !== 'linux')
-    throw new Error('Допустимые платформы выпуска: all или linux');
+  if (!['all', 'linux', 'windows-macos'].includes(value))
+    throw new Error(
+      'Допустимые платформы выпуска: all, linux или windows-macos'
+    );
   return value;
 };
 
@@ -45,7 +47,9 @@ export const desktopBuildMatrix = (
     include:
       scope === 'linux'
         ? builds.filter(build => build.platform === 'linux-x86_64')
-        : builds
+        : scope === 'windows-macos'
+          ? builds.filter(build => build.platform !== 'linux-x86_64')
+          : builds
   };
 };
 
