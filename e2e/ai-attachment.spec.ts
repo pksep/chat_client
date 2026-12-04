@@ -187,6 +187,11 @@ test('передаёт прикреплённый документ AI-агент
   const uploadTargetPayloads: unknown[] = [];
   const uploadedBodies: Buffer[] = [];
   const completePayloads: unknown[] = [];
+  let documentReads = 0;
+  await page.route('**/media/ai-attachments/content', route => {
+    documentReads++;
+    return route.fulfill({ contentType: 'text/plain', body: 'hello' });
+  });
   const mastraPayloads: any[] = [];
   const attachmentReference = {
     name: 'ai-document.txt',
@@ -342,6 +347,15 @@ test('передаёт прикреплённый документ AI-агент
 
   const restoredEditor = page.locator('.ai-assistant__editor:has([contenteditable])');
   await expect(restoredEditor).toBeVisible({ timeout: 30_000 });
+  const documentCard = page
+    .locator('.ai-assistant__message--user')
+    .getByRole('button', { name: 'Открыть файл ai-document.txt' });
+  await expect(documentCard).toBeVisible();
+  expect(documentReads).toBe(0);
+  const downloading = page.waitForEvent('download');
+  await documentCard.click();
+  expect((await downloading).suggestedFilename()).toBe('ai-document.txt');
+  expect(documentReads).toBe(1);
   const stayInBrowserButton = page.getByRole('button', {
     name: 'Остаться в браузере'
   });

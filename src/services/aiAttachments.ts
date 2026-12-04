@@ -204,7 +204,7 @@ export const refreshAiAttachments = async (
 };
 
 /** Старые сообщения содержат временный токен вместо постоянного идентификатора. */
-export async function readLegacyAiImage(
+export async function readLegacyAiAttachment(
   file: AiAttachmentReference,
   signal: AbortSignal
 ): Promise<Blob> {
@@ -217,11 +217,10 @@ export async function readLegacyAiImage(
       signal
     }
   );
-  if (!response.ok) throw new Error('Не удалось открыть прикреплённое фото.');
+  if (!response.ok) throw new Error('Не удалось открыть вложение.');
 
   const blob = await response.blob();
-  if (blob.size !== file.size)
-    throw new Error('Размер прикреплённого фото изменился.');
+  if (blob.size !== file.size) throw new Error('Размер вложения изменился.');
 
   return blob;
 }

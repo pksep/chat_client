@@ -57,6 +57,8 @@ const nativeFileBridge = () => (isTauri() ? TauriFile : NativeFile);
 
 export const isNativeFileMediaSupported = (media: IMedia): boolean =>
   isNativeFileDownloadSupported() &&
+  !!media.path &&
+  !media.path.startsWith('ai-input/') &&
   // Файлы обращений открываются через существующую проверку прав и blob.
   !(isTauri() && /^manager-private\//i.test(media.path));
 

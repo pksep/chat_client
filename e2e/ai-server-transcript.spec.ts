@@ -574,7 +574,7 @@ for (const localProtocol of [0, 1] as const) {
     await expect.poll(() => failures).toBeGreaterThan(0);
     await expect(answer(page, 'Сохранённый ответ')).toBeVisible();
     await expect(page.getByText(file.name, { exact: true })).toBeVisible();
-    await expect(page.locator('.ai-assistant__message-reply')).toContainText(
+    await expect(page.locator('.message-reference-block')).toContainText(
       quote.content
     );
     expect(await readCache()).toEqual(before);
@@ -606,6 +606,10 @@ test('цитата сохраняется после отправки, пере�
 }, testInfo) => {
   const id = `qa-server-quote-${Date.now()}`;
   await seed(page, id);
+  const closeInstallPrompt = async (): Promise<void> => {
+    if (testInfo.project.name === 'chromium-desktop')
+      await page.locator('.desktop-install-prompt__close').click();
+  };
   const quote = { role: 'assistant', content: 'Фрагмент для ответа' };
   let generation = 0,
     currentText = '',
@@ -670,6 +674,7 @@ test('цитата сохраняется после отправки, пере�
   });
   await page.goto(`/ai/${id}`);
   await expect(answer(page, quote.content)).toBeVisible({ timeout: 30_000 });
+  await closeInstallPrompt();
   await expect(page.locator('#startup-shell')).toHaveCount(0, {
     timeout: 30_000
   });
@@ -681,12 +686,13 @@ test('цитата сохраняется после отправки, пере�
   await editor.locator('[contenteditable="true"]').fill('Ответ с цитатой');
   await editor.locator('.toolbar-button.right:visible').click();
   const reference = page.locator(
-    '.ai-assistant__message--user .ai-assistant__message-reply'
+    '.ai-assistant__message--user .message-reference-block'
   );
   await expect(reference).toContainText(quote.content);
   await expect.poll(() => runs).toBe(1);
   await page.reload();
   await expect(reference).toContainText(quote.content, { timeout: 30_000 });
+  await closeInstallPrompt();
   await expect(answer(page, 'Ответ с цитатой')).not.toContainText(
     'Контекст ответа:'
   );

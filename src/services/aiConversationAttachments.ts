@@ -27,13 +27,6 @@ export function isAiPhoto(mime: string): boolean {
   return mime.startsWith('image/') && mime !== 'image/svg+xml';
 }
 
-export function hasAiInputPhotos(message: InputMessage): boolean {
-  return !!(
-    message.attachments?.some(file => isAiPhoto(file.contentType)) ||
-    message.localFiles?.some(({ file }) => isAiPhoto(file.type))
-  );
-}
-
 function attachmentSummary(
   text: string,
   files: { name: string }[]
@@ -64,36 +57,24 @@ export function visibleAiMessageAttachments(
   });
 }
 
-export function aiPhotoCaption(
+export function aiMessageCaption(
   message: InputMessage & { text: string }
 ): string {
   const files = message.attachments?.length
     ? message.attachments
-    : (message.localFiles || []).map(({ file }) => ({
-        name: file.name,
-        contentType: file.type
-      }));
+    : (message.localFiles || []).map(({ file }) => file);
+  if (!files.length) return message.text;
   const suffix = attachmentSummary(message.text, files);
   if (!suffix) return message.text;
 
   const input = message.text.slice(0, -suffix.length).trimEnd();
-  const caption = [
+  return [
     'Посмотри прикреплённые файлы.',
     'Проанализируй содержимое прикреплённого файла и кратко опиши его.',
     'Проанализируй содержимое прикреплённых файлов и кратко опиши каждый из них.'
   ].includes(input)
     ? ''
     : input;
-  const otherFiles = files.filter(file => !isAiPhoto(file.contentType));
-
-  return [
-    caption,
-    otherFiles.length
-      ? 'Прикреплено: ' + otherFiles.map(file => file.name).join(', ')
-      : ''
-  ]
-    .filter(Boolean)
-    .join('\n\n');
 }
 
 export function aiInputGalleryFile(
@@ -110,7 +91,7 @@ export function aiInputGalleryFile(
     size: file.size,
     contentType: file.contentType,
     path,
-    thumbnailPath: file.contentType.startsWith('image/')
+    thumbnailPath: isAiPhoto(file.contentType)
       ? path + '/preview'
       : null
   };
@@ -142,10 +123,10 @@ export function aiMessageMedia(
     localPath: file.localPath,
     thumbnailPath:
       file.thumbnailPath ||
-      (file.contentType.startsWith('image/') ? file.path : ''),
+      (isAiPhoto(file.contentType) ? file.path : ''),
     originName: file.name,
     size: file.size,
-    type: file.contentType.startsWith('image/')
+    type: isAiPhoto(file.contentType)
       ? MediaType.Image
       : file.contentType.startsWith('video/')
         ? MediaType.Video

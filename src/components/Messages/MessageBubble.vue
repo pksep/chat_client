@@ -465,6 +465,10 @@ const setSliderElement = async (
     ? medias.filter(isSliderContentMedia)
     : [selectedMedia];
 
+  if (props.prepareMedia) {
+    const ready = await Promise.all(openingMedias.map(props.prepareMedia));
+    if (ready.includes(false)) return;
+  }
   if (!(await prepareInquiryMedias(openingMedias))) return;
 
   if (
@@ -531,6 +535,7 @@ const setSliderElement = async (
 };
 
 const handleContextMenu = (event: MouseEvent) => {
+  if (!props.messageId) return;
   if (isMessageSelectionModeForTopic(props.topicId) && !props.isSelected) {
     event.preventDefault();
     return;

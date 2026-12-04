@@ -283,6 +283,97 @@ for (const tab of ['Чаты', 'Агенты']) {
   });
 }
 
+test('Отправленное фото целиком видно в сообщении и открывается по нажатию', async ({
+  page
+}) => {
+  await page.getByRole('tab', { name: 'Агенты', exact: true }).click();
+  for (const [width, height] of [
+    [960, 360],
+    [320, 960]
+  ]) {
+    const caption = width > height ? 'Оба края фотографии' : '';
+    await page.locator('.ai-assistant__editor .ProseMirror').fill(caption);
+    const data = await page.evaluate(
+      ([w, h]) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d')!;
+        ctx.fillStyle = 'white';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = '#e23030';
+        ctx.fillRect(0, 0, w / 6, h);
+        ctx.fillStyle = '#164ad1';
+        ctx.fillRect((5 * w) / 6, 0, w / 6, h);
+
+        return canvas.toDataURL('image/png').split(',')[1];
+      },
+      [width, height]
+    );
+    const chooser = page.waitForEvent('filechooser');
+    await page
+      .locator('.ai-assistant__editor .attach-file-button:visible')
+      .click();
+    await page
+      .locator('.attach-file-popover .popover-yui-kit__content:visible')
+      .getByText('Фото или видео', { exact: true })
+      .click();
+    await (
+      await chooser
+    ).setFiles({
+      name: 'Края.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(data, 'base64')
+    });
+    await page.locator('.attach-modal button.right').click();
+    const row = page.locator('.ai-assistant__message--user').last();
+    const image = row.locator('.message-content__media img');
+    if (caption)
+      await expect(row.locator('.message__article')).toContainText(caption);
+    await expect
+      .poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBe(width);
+    for (const viewport of [1200, 460, 320]) {
+      await page.setViewportSize({ width: viewport, height: 800 });
+      await image.scrollIntoViewIfNeeded();
+      const geometry = await image.evaluate((img: HTMLImageElement) => {
+        const bounds = img.getBoundingClientRect();
+        const article = img
+          .closest('.message__article')!
+          .getBoundingClientRect();
+        const container = img
+          .closest('.ai-assistant__conversation')!
+          .getBoundingClientRect();
+
+        return {
+          width: bounds.width,
+          height: bounds.height,
+          clipped: Math.max(
+            article.left - bounds.left,
+            bounds.right - article.right,
+            container.left - bounds.left,
+            bounds.right - container.right
+          ),
+          fit: getComputedStyle(img).objectFit
+        };
+      });
+      expect(geometry.fit).toBe('contain');
+      expect(geometry.clipped, JSON.stringify(geometry)).toBeLessThanOrEqual(1);
+      if (viewport > 320 || width < height) {
+        expect(geometry.width).toBeCloseTo(width > height ? 265 : 100, 0);
+        expect(geometry.height).toBeCloseTo(width > height ? 100 : 300, 0);
+      } else {
+        expect(geometry.width).toBeGreaterThan(180);
+        expect(geometry.width / geometry.height).toBeCloseTo(2.65, 1);
+      }
+    }
+    await image.click();
+    await expect(page.locator('dialog[open] img').last()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1200, height: 800 });
+  }
+});
+
 test('Оригинал из сообщения СЭП возвращается в черновик исходной вкладки', async ({
   page
 }) => {

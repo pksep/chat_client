@@ -37,7 +37,15 @@ export interface IMessageBubbleProps {
   messageEx?: unknown;
   linkPreview?: MessageLinkPreview;
   authUserId?: string;
-  replyMessage?: IMessage;
+  replyMessage?:
+    | IMessage
+    | {
+        authorLabel: string;
+        text: string;
+        media?: never;
+        senderUser?: never;
+      };
+  prepareMedia?: (file: IMedia) => Promise<boolean>;
   forwardUser?: IUser;
   reactions?: Reaction[];
   isSelectionMode?: boolean;

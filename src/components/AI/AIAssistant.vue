@@ -119,10 +119,10 @@
           </time>
           <div
             :class="[
-              'message ai-assistant__message',
+              'ai-assistant__message',
               `ai-assistant__message--${message.role}`,
               {
-                message__other: message.role === 'user',
+                message: message.role === 'assistant',
                 'ai-assistant__message--selection-active': isSelectionMode,
                 'ai-assistant__message--selected': isMessageSelected(
                   message.id
@@ -133,7 +133,9 @@
             :data-message-id="message.id"
             :data-is-me-sender="message.role === 'user'"
             @click="
-              !message.pending && handleMessageSelectionClick(message, $event)
+              message.role === 'assistant' &&
+                !message.pending &&
+                handleMessageSelectionClick(message, $event)
             "
             @contextmenu="
               !message.pending && handleMessageContextMenu(message, $event)
@@ -141,6 +143,7 @@
             @copy="copyMessageSelection"
           >
             <div
+              v-if="message.role === 'assistant'"
               :class="[
                 'ai-assistant__message-selection',
                 {
@@ -228,48 +231,22 @@
                 @set-slider="handleOutputAttachmentClick"
               />
             </div>
-            <MessageBubbleText
-              v-else-if="!hasAiInputPhotos(message) || message.replyTo"
-              class="message__bubble ai-assistant__message-content"
-              :message="
-                hasAiInputPhotos(message) ? '' : getMessageHtml(message.text)
-              "
-              :time="message.time"
-              :is-pin="message.pinned"
-              :is-me-sender="message.role === 'user'"
-              :is-read="!message.pending"
-              :is-dialog="true"
-              :parsed-call-message="null"
-              :data-testid="`AI-Assistant-Message-${message.id}`"
-            >
-              <template v-if="message.replyTo" #reference>
-                <div
-                  :class="[
-                    'ai-assistant__message-reply',
-                    'message-reference-block',
-                    {
-                      'message-reference-block--outgoing':
-                        message.role === 'user'
-                    }
-                  ]"
-                >
-                  <div class="message-reference-reply">
-                    <div class="message-reference-reply__content">
-                      <strong class="message-reference-reply__author">
-                        {{ getMessageAuthor(message.replyTo.role) }}
-                      </strong>
-                      <span class="message-reference-reply__text">
-                        {{ message.replyTo.content }}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </template>
-            </MessageBubbleText>
-            <AiUserAttachmentBubble
-              v-if="message.role === 'user' && hasAiInputPhotos(message)"
+            <AiOutgoingMessage
+              v-else
               :message="message"
-              :caption="getMessageHtml(aiPhotoCaption(message))"
+              :caption="getMessageHtml(aiMessageCaption(message))"
+              :reply-author="
+                message.replyTo ? getMessageAuthor(message.replyTo.role) : ''
+              "
+              :selecting="isSelectionMode && !message.pending"
+              :selected="isMessageSelected(message.id)"
+              :continues-from-previous="
+                continuesOutgoingGroup(message, visibleMessages[index - 1])
+              "
+              :continues-with-next="
+                continuesOutgoingGroup(message, visibleMessages[index + 1])
+              "
+              @toggle-selection="toggleMessageSelection(message.id)"
             />
             <div
               v-if="
@@ -801,11 +778,8 @@ import {
 } from '@pksep/yui';
 import AiAvatar from './AiAvatar.vue';
 import AiComposerSettings from './AiComposerSettings.vue';
-import AiUserAttachmentBubble from './AiUserAttachmentBubble.vue';
-import {
-  aiPhotoCaption,
-  hasAiInputPhotos
-} from '../../services/aiConversationAttachments';
+import AiOutgoingMessage from './AiOutgoingMessage.vue';
+import { aiMessageCaption } from '../../services/aiConversationAttachments';
 import TauriFileDropzone from '../Messages/TauriFileDropzone.vue';
 import AiDictationButton from './AiDictationButton.vue';
 import { useComposerDictation } from '../../composables/useComposerDictation';
@@ -869,7 +843,6 @@ import ForwardModal from '../Messages/ForwardModal.vue';
 import MessageBubbleFiles from '../Messages/MessageBubbleFiles.vue';
 import MessageBubble from '../Messages/MessageBubble.vue';
 import { revealAgentFile } from '../../services/desktop-agent-output';
-import MessageBubbleText from '../Messages/MessageBubbleText.vue';
 import PinnedMessageBanner from '../Messages/PinnedMessageBanner.vue';
 import { useMessageMedia } from '../Messages/composables/useMessageMedia';
 import { downloadNativeFile } from '../../services/useNativeFile';
@@ -1554,6 +1527,18 @@ const isNewConversationDay = (
   !previous ||
   new Date(message.timestamp ?? Date.now()).toDateString() !==
     new Date(previous.timestamp ?? Date.now()).toDateString();
+
+function continuesOutgoingGroup(
+  message: AiAssistantMessage,
+  adjacent?: AiAssistantMessage
+): boolean {
+  return (
+    adjacent?.role === 'user' &&
+    !message.replyTo &&
+    !adjacent.replyTo &&
+    !isNewConversationDay(message, adjacent)
+  );
+}
 
 /** Возвращает фокус, не меняя выделение пользователя в уже активном редакторе. */
 const focusComposer = (): void => {
