@@ -1143,7 +1143,7 @@ dialog:is(.attach-modal-container--image-editor, .image-attachment-editor__confi
 
 .chat__input-tauri-dropzone {
   position: fixed;
-  inset: 0;
+  inset: var(--desktop-content-top, 0px) 0 0;
   z-index: 9999;
   display: grid;
   grid-template-rows: 1fr 1fr;

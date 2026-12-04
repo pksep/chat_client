@@ -541,6 +541,33 @@ test.describe('native drop на Mac Retina', () => {
   });
 });
 
+test('граница зоны перетаскивания начинается ниже кастомного заголовка', async ({
+  page
+}) => {
+  await setupTauri(page);
+  await openFixture(page);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).nativeReady()))
+    .toBe(true);
+  await page.evaluate(() =>
+    (window as any).nativeDrop('enter', ['C:\\Originals\\first.txt'])
+  );
+  const overlay = page.getByTestId('Drop-MessageList-TauriDropzone');
+  await expect(overlay).toHaveCSS('top', '0px');
+
+  const headerHeight = await page.evaluate(() => {
+    const root = document.documentElement;
+    root.classList.add('chat-desktop-custom-chrome');
+    return getComputedStyle(root)
+      .getPropertyValue('--desktop-content-top')
+      .trim();
+  });
+  expect(Number.parseFloat(headerHeight)).toBeGreaterThan(0);
+  await expect(overlay).toHaveCSS('top', headerHeight);
+  const border = await overlay.locator('[data-drop-mode="file"]').boundingBox();
+  expect(border?.y).toBeGreaterThan(Number.parseFloat(headerHeight));
+});
+
 test('переход Tauri проходит через промежуточную прозрачность при входе и выходе', async ({
   page
 }) => {
