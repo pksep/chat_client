@@ -19,8 +19,30 @@ import {
 import {
   desktopBuildMatrix,
   desktopReleaseScope,
-  desktopReleaseTargets
+  desktopReleaseTargets,
+  verifyDesktopBuildSource
 } from '../.github/scripts/desktop-release-targets.mjs';
+
+test('повторная публикация подтверждает коммит checkout и версию пакетов, а не SHA сценария CI', () => {
+  const commit = '33350f851d3b994750e711f216ff1cfe0beca69a';
+  for (const executable of [
+    '/opt/homebrew/bin/git',
+    '"C:\\Git\\bin\\git.exe"'
+  ]) {
+    const log = `2026-12-04T09:00:00Z [command]${executable} log -1 --format=%H\n2026-12-04T09:00:01Z ${commit}\n2026-12-04T09:00:02Z   DESKTOP_VERSION: 1.63.3\n`;
+    expect(() => verifyDesktopBuildSource(log, commit, '1.63.3')).not.toThrow();
+    expect(() =>
+      verifyDesktopBuildSource(log, 'a'.repeat(40), '1.63.3')
+    ).toThrow();
+    expect(() => verifyDesktopBuildSource(log, commit, '1.63.2')).toThrow();
+    expect(() =>
+      verifyDesktopBuildSource(log.replace('[command]', ''), commit, '1.63.3')
+    ).toThrow();
+    expect(() =>
+      verifyDesktopBuildSource(log.replace(commit, 'short'), commit, '1.63.3')
+    ).toThrow();
+  }
+});
 
 test('отдельный Linux-выпуск исключает Windows/macOS и использует свой канал', () => {
   expect(desktopReleaseTargets('linux')).toEqual(['linux-x86_64']);
