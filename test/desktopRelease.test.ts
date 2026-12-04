@@ -43,6 +43,17 @@ test('отдельный Linux-выпуск исключает Windows/macOS и 
   expect(() => desktopBuildMatrix('all', 'unknown')).toThrow();
 });
 
+test('Windows/macOS дополняют существующий выпуск без повторной сборки Linux', () => {
+  expect(desktopReleaseTargets('windows-macos')).toEqual([
+    'windows-x86_64',
+    'darwin-aarch64',
+    'darwin-x86_64'
+  ]);
+  expect(desktopUpdateEndpoint('stable', 'windows-macos')).toBe(
+    desktopUpdateEndpoint('stable')
+  );
+});
+
 test('Linux-манифест содержит только новый Linux-пакет и сохраняет общий feed', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'sep-updater-linux-'));
   try {

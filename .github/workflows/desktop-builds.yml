@@ -12,12 +12,13 @@ on:
         default: false
         type: boolean
       platforms:
-        description: 'Linux publishes only Linux packages to its separate update feed'
+        description: 'Windows/macOS reuses the already published Linux package of the same version'
         default: all
         type: choice
         options:
           - all
           - linux
+          - windows-macos
       artifact_run_id:
         description: 'Optional completed Desktop Builds run for this release; reuse its signed packages'
         required: false
@@ -63,8 +64,10 @@ jobs:
       scope: ${{ steps.release.outputs.scope }}
       matrix: ${{ steps.release.outputs.matrix }}
       targets: ${{ steps.release.outputs.targets }}
+      manifest_targets: ${{ steps.release.outputs.manifest_targets }}
       feed_tag: ${{ steps.release.outputs.feed_tag }}
       shared_feed_digest: ${{ steps.release.outputs.shared_feed_digest }}
+      linux_feed_digest: ${{ steps.release.outputs.linux_feed_digest }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -113,12 +116,24 @@ jobs:
             core.setOutput('scope', scope);
             core.setOutput('matrix', JSON.stringify(matrix));
             core.setOutput('targets', JSON.stringify(targets));
+            core.setOutput('manifest_targets', JSON.stringify(scope === 'windows-macos' ? desktopBuildMatrix('all').include.map(build => build.platform) : targets));
             core.setOutput('feed_tag', desktopFeedTag(channel, scope));
             if (scope === 'linux') {
               const { createHash } = require('node:crypto');
               const response = await fetch(`https://github.com/pksep/chat_client/releases/download/desktop-${channel}/latest.json`, { cache: 'no-store' });
               if (!response.ok) throw new Error(`Shared update feed HTTP ${response.status}`);
               core.setOutput('shared_feed_digest', createHash('sha256').update(Buffer.from(await response.arrayBuffer())).digest('hex'));
+            }
+            if (scope === 'windows-macos') {
+              const { createHash } = require('node:crypto');
+              const response = await fetch(`https://github.com/pksep/chat_client/releases/download/desktop-linux-${channel}/latest.json`, { cache: 'no-store' });
+              if (!response.ok) throw new Error(`Linux update feed HTTP ${response.status}`);
+              const bytes = Buffer.from(await response.arrayBuffer());
+              const manifest = JSON.parse(bytes.toString('utf8'));
+              if (manifest.version !== tag.slice(1) || JSON.stringify(Object.keys(manifest.platforms)) !== JSON.stringify(['linux-x86_64'])) {
+                throw new Error('Windows/macOS must use the same version as the already published Linux release');
+              }
+              core.setOutput('linux_feed_digest', createHash('sha256').update(bytes).digest('hex'));
             }
             const { appleSecrets, appleSigningMode, requireVerifiedMacJobs } = await import(pathToFileURL(resolve('.github/scripts/macos-distribution.mjs')).href);
             const present = appleSecrets.filter(name => process.env[`${name}_PRESENT`] === 'true');
@@ -160,7 +175,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 360
     env:
-      DESKTOP_RELEASE_SCOPE: ${{ needs.prepare.outputs.scope }}
+      DESKTOP_RELEASE_SCOPE: ${{ needs.prepare.outputs.scope == 'windows-macos' && 'all' || needs.prepare.outputs.scope }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
@@ -331,7 +346,7 @@ jobs:
 
   linux-media:
     needs: [prepare, build-tauri]
-    if: ${{ !cancelled() && needs.prepare.outputs.tag != '' && (needs.build-tauri.result == 'success' || (needs.build-tauri.result == 'skipped' && needs.prepare.outputs.artifact_run_id != '')) }}
+    if: ${{ !cancelled() && needs.prepare.outputs.scope != 'windows-macos' && needs.prepare.outputs.tag != '' && (needs.build-tauri.result == 'success' || (needs.build-tauri.result == 'skipped' && needs.prepare.outputs.artifact_run_id != '')) }}
     name: Linux media (${{ matrix.image }})
     runs-on: ubuntu-latest
     container: ${{ matrix.image }}
@@ -368,7 +383,7 @@ jobs:
 
   publish:
     needs: [prepare, build-tauri, linux-media]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.tag != '' && needs.linux-media.result == 'success' && (needs.build-tauri.result == 'success' || (needs.build-tauri.result == 'skipped' && needs.prepare.outputs.artifact_run_id != '')) }}
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.tag != '' && (needs.linux-media.result == 'success' || (needs.prepare.outputs.scope == 'windows-macos' && needs.linux-media.result == 'skipped')) && (needs.build-tauri.result == 'success' || (needs.build-tauri.result == 'skipped' && needs.prepare.outputs.artifact_run_id != '')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -408,10 +423,45 @@ jobs:
               verifyDistributionReport(report, platform, process.env.DESKTOP_VERSION);
             }
           '
+      - name: Reuse the published Linux updater without rebuilding
+        if: needs.prepare.outputs.scope == 'windows-macos'
+        uses: actions/github-script@v7
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
+          LINUX_FEED_DIGEST: ${{ needs.prepare.outputs.linux_feed_digest }}
+        with:
+          script: |
+            const { mkdir, writeFile } = require('node:fs/promises');
+            const { createHash } = require('node:crypto');
+            const response = await fetch(`https://github.com/pksep/chat_client/releases/download/desktop-linux-${process.env.RELEASE_CHANNEL}/latest.json`, { cache: 'no-store' });
+            if (!response.ok) throw new Error(`Linux update feed HTTP ${response.status}`);
+            const bytes = Buffer.from(await response.arrayBuffer());
+            if (createHash('sha256').update(bytes).digest('hex') !== process.env.LINUX_FEED_DIGEST) throw new Error('Linux update feed changed during build');
+            const manifest = JSON.parse(bytes.toString('utf8'));
+            if (manifest.version !== process.env.RELEASE_TAG.slice(1)) throw new Error('Linux version mismatch');
+            const linux = manifest.platforms['linux-x86_64'];
+            const prefix = `https://github.com/pksep/chat_client/releases/download/${process.env.RELEASE_TAG}/linux-x86_64-`;
+            if (!linux.url.startsWith(prefix) || !linux.url.endsWith('.AppImage')) throw new Error('Unexpected published Linux URL');
+            const { data: release } = await github.rest.repos.getReleaseByTag({ ...context.repo, tag: process.env.RELEASE_TAG });
+            const name = decodeURIComponent(new URL(linux.url).pathname.split('/').pop());
+            const asset = release.assets.find(asset => asset.name === name);
+            if (!asset?.digest) throw new Error('Published Linux package has no GitHub digest');
+            const packageResponse = await fetch(linux.url);
+            if (!packageResponse.ok) throw new Error(`Linux package HTTP ${packageResponse.status}`);
+            const data = Buffer.from(await packageResponse.arrayBuffer());
+            if (`sha256:${createHash('sha256').update(data).digest('hex')}` !== asset.digest) throw new Error('Published Linux package digest mismatch');
+            const directory = 'desktop-upload/packages/linux-x86_64';
+            const filename = name.slice('linux-x86_64-'.length);
+            if (!/^[A-Za-z0-9._-]+\.AppImage$/.test(filename)) throw new Error('Unexpected published Linux filename');
+            await mkdir(directory, { recursive: true });
+            await writeFile(`${directory}/${filename}`, data);
+            await writeFile(`${directory}/${filename}.sig`, linux.signature);
+            core.info(`Reused existing Linux updater: ${name}`);
       - name: Create the update manifest for the selected platforms
         env:
           TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY }}
-          RELEASE_TARGETS: ${{ needs.prepare.outputs.targets }}
+          RELEASE_TARGETS: ${{ needs.prepare.outputs.manifest_targets }}
         run: |
           bun -e '
             import { readdir, readFile } from "node:fs/promises";
@@ -422,7 +472,7 @@ jobs:
               await verifyDesktopArtifact(file, await readFile(`${file}.sig`, "utf8"), process.env.TAURI_UPDATER_PUBKEY);
             }
           '
-          bun scripts/desktop-release.ts manifest desktop-upload/packages desktop-upload/publish '${{ needs.prepare.outputs.version }}' '${{ needs.prepare.outputs.scope }}'
+          bun scripts/desktop-release.ts manifest desktop-upload/packages desktop-upload/publish '${{ needs.prepare.outputs.version }}' '${{ needs.prepare.outputs.scope == 'windows-macos' && 'all' || needs.prepare.outputs.scope }}'
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-release-${{ needs.prepare.outputs.version }}
@@ -503,8 +553,9 @@ jobs:
           EXPECTED_VERSION: ${{ needs.prepare.outputs.version }}
           RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
           RELEASE_FEED_TAG: ${{ needs.prepare.outputs.feed_tag }}
-          RELEASE_TARGETS: ${{ needs.prepare.outputs.targets }}
+          RELEASE_TARGETS: ${{ needs.prepare.outputs.manifest_targets }}
           SHARED_FEED_DIGEST: ${{ needs.prepare.outputs.shared_feed_digest }}
+          LINUX_FEED_DIGEST: ${{ needs.prepare.outputs.linux_feed_digest }}
         run: |
           bun -e '
             import { createHash } from "node:crypto";
@@ -523,6 +574,13 @@ jobs:
               if (!shared.ok) throw new Error(`Shared update feed HTTP ${shared.status}`);
               const digest = createHash("sha256").update(Buffer.from(await shared.arrayBuffer())).digest("hex");
               if (digest !== process.env.SHARED_FEED_DIGEST) throw new Error("Shared update feed changed during Linux publication");
+            }
+            if (process.env.LINUX_FEED_DIGEST) {
+              const linux = await fetch(`https://github.com/pksep/chat_client/releases/download/desktop-linux-${process.env.RELEASE_CHANNEL}/latest.json?verify=${Date.now()}`, { cache: "no-store" });
+              if (!linux.ok) throw new Error(`Linux update feed HTTP ${linux.status}`);
+              const bytes = Buffer.from(await linux.arrayBuffer());
+              if (createHash("sha256").update(bytes).digest("hex") !== process.env.LINUX_FEED_DIGEST) throw new Error("Linux update feed changed during Windows/macOS publication");
+              if (JSON.stringify(manifest.platforms["linux-x86_64"]) !== JSON.stringify(JSON.parse(bytes.toString("utf8")).platforms["linux-x86_64"])) throw new Error("Published Linux updater was changed");
             }
           '
       - name: Remove temporary artifacts after verified publication
