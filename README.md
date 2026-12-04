@@ -2,10 +2,12 @@
 
 ## Desktop (Tauri, Windows / macOS / Linux)
 
-Готовые установщики: [GitHub Releases](https://github.com/pksep/chat_client/releases/latest).
-Для Windows используйте `windows-x86_64-*-setup.exe`, для macOS — DMG под
-Apple Silicon (`darwin-aarch64`) или Intel (`darwin-x86_64`). Для встроенного
-обновления Linux используйте AppImage; DEB/RPM обновляются пакетным менеджером.
+Актуальные установщики: [Windows x64](https://chat-server-prod.pksep.ru/api/downloads/desktop/windows-x64),
+[macOS Apple Silicon](https://chat-server-prod.pksep.ru/api/downloads/desktop/macos-arm64),
+[macOS Intel](https://chat-server-prod.pksep.ru/api/downloads/desktop/macos-x64),
+[Linux x64](https://chat-server-prod.pksep.ru/api/downloads/desktop/linux-x64).
+Для встроенного обновления Linux используйте AppImage. DEB/RPM обновляются
+пакетным менеджером.
 Новые версии скачиваются с публичного GitHub и проверяются подписью Tauri.
 Репозиторий должен оставаться публичным для доступа клиентов к обновлениям.
 

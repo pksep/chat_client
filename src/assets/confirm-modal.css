@@ -84,6 +84,19 @@ dialog:is(.confirm__modal, .vpn-confirm-modal).modal-yui-kit_center {
   padding: 30px 15px;
 }
 
+/* В старых WebKit grid-диалог растягивается до высоты окна. */
+body.chat-tauri-macos-runtime
+  dialog.confirm__modal__mobile.modal-yui-kit_bottom {
+  display: block;
+  box-sizing: border-box;
+  top: auto;
+  bottom: 0;
+  height: auto !important;
+  min-height: 0;
+  max-height: var(--app-viewport-height, 100dvh);
+  overflow: auto;
+}
+
 .confirm__modal__mobile .confirm__modal__description {
   font-size: 14px;
   text-align: center;
