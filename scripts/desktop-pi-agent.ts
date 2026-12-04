@@ -126,13 +126,15 @@ if (!configuredAgentDir || !isAbsolute(configuredAgentDir))
 
 const agentDir: string = configuredAgentDir;
 const shell = process.platform === 'win32' ? 'powershell' : 'bash';
-const tools = ['read', 'ls', 'edit', 'write', 'share_file', shell];
+const tools = ['read', 'ls', 'edit', 'write', 'share_file', 'sep_tools', 'sep_call', shell];
 const titles: Record<string, string> = {
   read: 'Читаю файл',
   ls: 'Смотрю содержимое папки',
   write: 'Записываю файл',
   edit: 'Изменяю файл',
   share_file: 'Прикрепляю файл к ответу',
+  sep_tools: 'Проверяю доступные команды СЭП',
+  sep_call: 'Читаю данные СЭП',
   bash: 'Выполняю команду',
   powershell: 'Выполняю команду'
 };
@@ -176,6 +178,33 @@ function getToolPath(input: string, cwd: string): string {
 function permissionExtension(cwd: string): ExtensionFactory {
   return (pi): void => {
     pi.registerTool({
+      name: 'sep_tools', label: titles.sep_tools,
+      description: 'Показать доступные сотруднику команды ERP и других сервисов СЭП и их параметры. Используй перед поиском карточки, фотопоиском или запросом метрик.',
+      parameters: Type.Object({ filter: Type.Optional(Type.String({ description: 'Необязательная часть названия команды' })) }),
+      async execute(_id, { filter }, signal) {
+        const catalog = z.array(z.object({ name: z.string(), description: z.string().optional(), parameters: z.unknown() })).parse(await requestSepTools('tools', signal));
+        const result = filter ? catalog.filter(item => item.name.includes(filter.toLowerCase())) : catalog;
+
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], details: undefined };
+      }
+    });
+    pi.registerTool({
+      name: 'sep_call', label: titles.sep_call,
+      description: 'Выполнить доступную команду чтения из sep_tools от имени текущего сотрудника. Для поиска по фото укажи номер изображения в input.image, начиная с 1.',
+      parameters: Type.Object({ name: Type.String(), input: Type.Record(Type.String(), Type.Unknown()) }),
+      async execute(_id, { name, input }, signal) {
+        let photo: string | undefined;
+        if (name.endsWith('_erp_photo_search')) {
+          const index = z.number().int().positive().default(1).parse(input.image);
+          photo = currentPhotos[index - 1]?.data;
+          if (!photo || photo.length > 4 * Math.ceil(10 * 1024 * 1024 / 3)) throw new Error('Приложите фотографию размером до 10 МБ.');
+        }
+        const result = await requestSepTools('call', signal, { name, input, photo });
+
+        return { content: [{ type: 'text', text: JSON.stringify(result) }], details: undefined };
+      }
+    });
+    pi.registerTool({
       name: 'share_file',
       label: titles.share_file,
       description:
@@ -202,6 +231,7 @@ function permissionExtension(cwd: string): ExtensionFactory {
       if (cancelled) return { block: true, reason: 'Действие отменено.' };
       if (!tools.includes(event.toolName))
         return { block: true, reason: 'Инструмент недоступен.' };
+      if (event.toolName === 'sep_tools' || event.toolName === 'sep_call') return;
 
       const path =
         'path' in event.input && typeof event.input.path === 'string'
@@ -258,6 +288,23 @@ type ModelConnection = {
 };
 
 let modelConnection: Promise<ModelConnection> | undefined;
+
+let currentPhotos: Image[] = [];
+
+async function requestSepTools(operation: 'tools' | 'call', signal?: AbortSignal, input?: object): Promise<unknown> {
+  const connection = await modelConnection;
+  if (!connection) throw new AgentError('provider_auth');
+  const timeout = AbortSignal.timeout(120_000);
+  const response = await fetch(connection.baseUrl + '/desktop-agent/mcp/' + operation, {
+    method: input ? 'POST' : 'GET',
+    headers: { Authorization: 'Bearer ' + connection.token, ...(input && { 'Content-Type': 'application/json' }) },
+    body: input ? JSON.stringify(input) : undefined, redirect: 'error',
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout
+  });
+  if (!response.ok) throw new Error('СЭП не выполнил запрос (' + response.status + ').');
+
+  return response.json();
+}
 
 function readAgentAccess(input: unknown): AgentAccess {
   const result = accessSchema.safeParse(input);
@@ -546,7 +593,8 @@ async function openSession(
     noThemes: true,
     extensionFactories: [permissionExtension(cwd)],
     appendSystemPrompt: [
-      await readFile(join(agentDir, 'sep-chat-communication.md'), 'utf8')
+      await readFile(join(agentDir, 'sep-chat-communication.md'), 'utf8'),
+      'Для работы с ERP, карточками по фото и метриками сначала используй sep_tools и затем sep_call. Показывай найденные ссылки. Если команда недоступна, сообщи об этом пользователю.'
     ]
   });
 
@@ -630,7 +678,8 @@ async function runPrompt(
   let failure: AgentError | undefined;
   let responseText = '';
   let stage = '';
-  let receivedChars = 0;
+  let completedOutputTokens = 0;
+  let stepOutputTokens = 0;
   let lastReportAt = 0;
   const pendingFiles = new Map<string, string>();
   const outputPaths = new Set<string>();
@@ -658,18 +707,36 @@ async function runPrompt(
     }
   };
 
-  function report(title: string, newChars = 0): void {
+  function report(title: string): void {
     const changed = title !== stage;
     stage = title;
-    receivedChars = (changed ? 0 : receivedChars) + newChars;
     const now = Date.now();
     if (!changed && now - lastReportAt < 1_000) return;
 
     lastReportAt = now;
-    update({ sessionUpdate: 'tool_call_update', title, receivedChars });
+    update({ sessionUpdate: 'tool_call_update', title });
   }
 
   const unsubscribe = active.subscribe((event: AgentSessionEvent): void => {
+    if (
+      (event.type === 'message_update' || event.type === 'message_end') &&
+      event.message.role === 'assistant'
+    ) {
+      // Usage is cumulative for one model call, including its reasoning tokens.
+      const output = event.message.usage.output;
+      if (Number.isSafeInteger(output) && output > stepOutputTokens) {
+        stepOutputTokens = output;
+        update({
+          sessionUpdate: 'tool_call_update',
+          receivedTokens: completedOutputTokens + stepOutputTokens
+        });
+      }
+      if (event.type === 'message_end') {
+        completedOutputTokens += stepOutputTokens;
+        stepOutputTokens = 0;
+      }
+    }
+
     if (event.type === 'message_start' && event.message.role === 'assistant') {
       report('Жду ответа модели');
     } else if (event.type === 'message_update') {
@@ -677,7 +744,7 @@ async function runPrompt(
       if (part.type === 'thinking_start' || part.type === 'thinking_delta') {
         report('Обдумываю запрос');
       } else if (part.type === 'text_delta') {
-        report('Формулирую ответ', part.delta.length);
+        report('Формулирую ответ');
       } else if (part.type === 'text_end') {
         const block = part.partial.content[part.contentIndex];
         if (block?.type === 'text' && isPublicCommentary(block.textSignature)) {
@@ -697,7 +764,7 @@ async function runPrompt(
             : tool.name === 'edit'
               ? 'Готовлю изменения файла'
               : 'Готовлю действие';
-        report(title, part.type === 'toolcall_delta' ? part.delta.length : 0);
+        report(title);
       }
     } else if (event.type === 'auto_retry_start') {
       update({ sessionUpdate: 'tool_call_update', commentary: '' });
@@ -800,6 +867,7 @@ async function runPrompt(
 
     if (!cancelled) {
       try {
+        currentPhotos = images;
         await active.prompt(text.join('\n\n'), {
           images,
           source: 'rpc',
@@ -856,6 +924,7 @@ async function runPrompt(
 
     return {
       stopReason: cancelled ? 'cancelled' : 'end_turn',
+      receivedTokens: completedOutputTokens + stepOutputTokens || undefined,
       outputFiles: cancelled ? [] : [...outputFiles.values()],
       responseText: cancelled ? '' : responseText,
       workLog: [...workLog.values()],
@@ -863,6 +932,7 @@ async function runPrompt(
     };
   } finally {
     active.agent.onProviderStreamEvent = previousStreamHandler;
+    currentPhotos = [];
     unsubscribe();
     if (attachmentDir)
       await rm(attachmentDir, { recursive: true, force: true }).catch(

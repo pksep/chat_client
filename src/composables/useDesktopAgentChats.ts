@@ -1,6 +1,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { reactive, shallowReactive } from 'vue';
 import { getAiErrorMessage } from '../services/aiErrorMessages';
+import { archiveAgentHistory } from '../services/desktop-agent-history';
 import { getAiServerAccess } from '../services/aiResponseModels';
 import { cachedRussianNote } from '../services/agent-note-language';
 import type { AgentWorkEntry } from '../types/agent-work';
@@ -86,7 +87,7 @@ type AgentEvent =
         | {
             sessionUpdate: 'tool_call' | 'tool_call_update';
             title?: string;
-            receivedChars?: number;
+            receivedTokens?: number;
             commentary?: string;
             workEntry?: AgentWorkEntry;
             reasoningSummary?: { id: string; text: string };
@@ -96,6 +97,9 @@ type AgentEvent =
 export interface DesktopAgentChat {
   id: string;
   storageKey: string;
+  ownerId: string;
+  archiveTitle?: string;
+  archivePending?: boolean;
   project: AgentProject | null;
   pendingDirectory: string;
   connected: boolean;
@@ -109,7 +113,7 @@ export interface DesktopAgentChat {
   toolTitle: string;
   workLog: Map<string, AgentWorkEntry>;
   lastProgressAt: number | null;
-  receivedChars: number;
+  receivedTokens: number;
   permissions: Permission[];
 }
 
@@ -129,7 +133,7 @@ export async function loadDesktopAgentChat(
   project: AgentProject | null
 ): Promise<DesktopAgentChat> {
   let chat = chats.get(id);
-  const storageKey = `desktop-agent:${ownerId}:${id}`;
+  const storageKey = desktopAgentStorageKey(id, ownerId);
   if (chat && chat.storageKey !== storageKey) {
     throw new Error('Локальный чат доступен только владельцу.');
   }
@@ -137,6 +141,7 @@ export async function loadDesktopAgentChat(
     chat = reactive<DesktopAgentChat>({
       id,
       storageKey,
+      ownerId,
       project,
       pendingDirectory: '',
       connected: false,
@@ -150,7 +155,7 @@ export async function loadDesktopAgentChat(
       toolTitle: '',
       workLog: new Map<string, AgentWorkEntry>(),
       lastProgressAt: null,
-      receivedChars: 0,
+      receivedTokens: 0,
       permissions: []
     });
     chats.set(id, chat);
@@ -175,6 +180,10 @@ export async function loadDesktopAgentChat(
 
   await historyLoads.get(id);
   return chat;
+}
+
+export function desktopAgentStorageKey(id: string, ownerId: string): string {
+  return `desktop-agent:${ownerId}:${id}`;
 }
 
 export function agentChoices(option?: AgentOption): AgentChoice[] {
@@ -252,7 +261,10 @@ function receive(
   } else if (chat.running && 'title' in update && update.title) {
     chat.toolTitle = update.title;
     chat.lastProgressAt = Date.now();
-    chat.receivedChars = update.receivedChars ?? 0;
+  }
+  if (chat.running && 'receivedTokens' in update && typeof update.receivedTokens === 'number' &&
+      Number.isSafeInteger(update.receivedTokens) && update.receivedTokens > chat.receivedTokens) {
+    chat.receivedTokens = update.receivedTokens;
   }
 }
 
@@ -317,9 +329,8 @@ export async function connectDesktopAgentChat(
       sessionId: connection.sessionId,
       replayContext:
         connection.replayContext ||
-        (chat.project?.directory === connection.directory
-          ? chat.project.replayContext
-          : undefined)
+        (chat.messages.length > 0 && chat.project?.directory !== connection.directory) ||
+        chat.project?.replayContext
     };
     chat.configOptions = connection.configOptions;
     chat.error = null;
@@ -378,10 +389,10 @@ export async function answerDesktopAgentPermission(
   }
 }
 
-export function persistDesktopAgentMessages(
+export async function persistDesktopAgentMessages(
   chat: DesktopAgentChat
 ): Promise<void> {
-  return saveMessages(
+  await saveMessages(
     chat.storageKey,
     chat.messages.map(message => ({
       ...message,
@@ -391,6 +402,17 @@ export function persistDesktopAgentMessages(
       ...(message.replyTo ? { replyTo: { ...message.replyTo } } : {})
     }))
   );
+  if (chat.archiveTitle) void syncDesktopAgentArchive(chat);
+}
+
+export async function syncDesktopAgentArchive(chat: DesktopAgentChat): Promise<void> {
+  if (!chat.archiveTitle) return;
+  try {
+    await archiveAgentHistory(chat.ownerId, chat.id, chat.archiveTitle, chat.messages);
+    chat.archivePending = false;
+  } catch {
+    chat.archivePending = true;
+  }
 }
 
 export async function resetDesktopAgentContext(
@@ -486,6 +508,7 @@ export async function sendDesktopAgentPrompt(
         const reply = await invoke<{
           stopReason: 'end_turn' | 'cancelled';
           responseText?: string;
+          receivedTokens?: number;
           reasoningSummaries?: string[];
           workLog?: AgentWorkEntry[];
           outputFiles?: AIMessage['projectFiles'];
@@ -499,6 +522,7 @@ export async function sendDesktopAgentPrompt(
           access: getAiServerAccess()
         });
         cancelled = reply.stopReason === 'cancelled';
+        chat.receivedTokens = reply.receivedTokens ?? chat.receivedTokens;
         if (reply.workLog) {
           chat.workLog = new Map(reply.workLog.map(entry => [entry.id, entry]));
         } else if (reply.reasoningSummaries?.length) {
@@ -523,7 +547,6 @@ export async function sendDesktopAgentPrompt(
             if (file.linkOnly) continue;
             chat.toolTitle = 'Сохраняю вложение в чат';
             chat.lastProgressAt = Date.now();
-            chat.receivedChars = 0;
             const archive = (answer.localFiles ??= []);
             const previousLength = archive.length;
             try {
@@ -589,6 +612,7 @@ export async function sendDesktopAgentPrompt(
         }
       } finally {
         if (answer) {
+          if (chat.receivedTokens) answer.receivedTokens = chat.receivedTokens;
           answer.loading = false;
           if (chat.workLog.size) {
             answer.workLog = [...chat.workLog.values()].map(entry => {
@@ -619,7 +643,7 @@ export async function sendDesktopAgentPrompt(
         chat.toolTitle = '';
         chat.workLog.clear();
         chat.lastProgressAt = null;
-        chat.receivedChars = 0;
+        chat.receivedTokens = 0;
         if (answer && chats.get(chat.id) === chat) {
           try {
             await persistDesktopAgentMessages(chat);

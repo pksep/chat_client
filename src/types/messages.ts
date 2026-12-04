@@ -27,6 +27,8 @@ export interface AIMessage {
   loading?: boolean;
   timestamp?: number;
   durationMs?: number;
+  receivedTokens?: number;
+  archiveFileNames?: string[];
   reasoningSummaries?: string[];
   workLog?: AgentWorkEntry[];
   projectFiles?: AgentProjectFile[];

@@ -44,8 +44,15 @@ export class AiConversationInfoError extends Error {
 }
 
 const request = async (
-  threadId: string,
+  threadId: string | null,
   suffix: string,
+  options?: { input?: unknown; signal?: AbortSignal }
+): Promise<unknown> => requestConversationResource(
+  '/conversations' + (threadId === null ? '' : '/' + encodeURIComponent(threadId) + '/') + suffix, options
+);
+
+export const requestConversationResource = async (
+  path: string,
   options?: { input?: unknown; signal?: AbortSignal }
 ): Promise<unknown> => {
   const base = getConfig()
@@ -59,7 +66,7 @@ const request = async (
     : timeout;
   const input = options?.input;
   const response = await fetchWithAiAccess(
-    `${base}/conversations/${encodeURIComponent(threadId)}/${suffix}`,
+    base + path,
     {
       method: input === undefined ? 'GET' : 'POST',
       headers: {
@@ -86,6 +93,39 @@ export async function fetchAiConversationInfo(
     : '';
 
   return parseInfo(await request(threadId, `info${params}`, { signal }));
+}
+
+const directoryPage = z.object({
+  ownerId: z.string().min(1),
+  organizationId: z.string().min(1),
+  items: z.array(z.object({
+    threadId: z.string().min(1),
+    kind: z.enum(['chat', 'agent']),
+    title: z.string().nullable(),
+    updatedAt: z.number().int().nonnegative(),
+    deleted: z.boolean(),
+    muted: z.boolean()
+  })),
+  next: z.string().min(1).nullable()
+});
+
+export async function fetchAiConversationDirectory(
+  ownerId: string,
+  signal: AbortSignal
+): Promise<z.infer<typeof directoryPage>['items']> {
+  const items: z.infer<typeof directoryPage>['items'] = [];
+  let after = '';
+  let organizationId: string | undefined;
+  for (;;) {
+    const page = directoryPage.parse(await request(null, after ? '?' + new URLSearchParams({ after }) : '', { signal }));
+    if (page.ownerId !== ownerId || (organizationId && page.organizationId !== organizationId))
+      throw new Error('Владелец истории изменился.');
+    organizationId = page.organizationId;
+    items.push(...page.items);
+    if (!page.next) return items;
+    if (page.next <= after) throw new Error('Не удалось загрузить список диалогов.');
+    after = page.next;
+  }
 }
 
 export async function updateAiConversationInfo(

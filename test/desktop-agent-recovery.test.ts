@@ -167,6 +167,7 @@ test('агент продолжает после обрывов до и посл
           result: { outcome: { outcome: 'selected', optionId: 'allow' } }
         });
       } else if (message.id === 2) {
+        expect(message.result.receivedTokens).toBe(34);
         const work = message.result
           .workLog as import('../src/types/agent-work').AgentWorkEntry[];
         expect(work.filter(entry => entry.kind === 'action')).toEqual([

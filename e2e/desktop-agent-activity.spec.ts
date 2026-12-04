@@ -274,7 +274,7 @@ test('Агенты показывают ход работы, запрос раз
                           detail === 'writing'
                             ? 'Готовлю содержимое файла'
                             : 'Читаю файл',
-                        receivedChars: detail === 'writing' ? 320 : 0
+                        receivedTokens: detail === 'writing' ? 73 : 0
                       }
                     });
                     return;
@@ -402,7 +402,7 @@ test('Агенты показывают ход работы, запрос раз
   await toggle.click();
   await expect(stages).toHaveCount(0);
   await toggle.click();
-  await expect(progress).toContainText('Получено знаков: 320');
+  await expect(progress).toContainText('Получено токенов: 73');
   await expect(progress).toContainText('Сохраню рисунок в выбранной папке.');
   await expect(progress).toContainText('Жду продолжения ответа', {
     timeout: 22_000

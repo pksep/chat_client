@@ -187,6 +187,9 @@
                 :files="message.projectFiles"
                 :data-testid="`AI-Assistant-Message-${message.id}-MessageText`"
               />
+              <small v-if="message.receivedTokens" class="ai-assistant__progress-detail">
+                Получено токенов: {{ message.receivedTokens.toLocaleString('ru-RU') }}
+              </small>
               <AIActionPipeline
                 v-if="visibleActionTasks.has(message.id)"
                 :task="visibleActionTasks.get(message.id)!"
@@ -248,6 +251,9 @@
               "
               @toggle-selection="toggleMessageSelection(message.id)"
             />
+            <small v-if="message.archiveFileNames?.length" class="ai-assistant__progress-detail">
+              Файлы на исходном ПК: {{ message.archiveFileNames.join(', ') }}
+            </small>
             <div
               v-if="
                 visibleActionTasks.get(message.id)?.status ===
@@ -394,8 +400,14 @@
       </div>
     </div>
 
+    <p v-if="activeAgentChat?.archivePending && !activeSession?.remoteAgent" role="status" class="ai-assistant__progress-detail">
+      История сохранена на этом ПК. Ожидаю синхронизации с сервером.
+    </p>
+    <p v-if="activeSession?.remoteAgent || (activeView === 'agents' && !hasDesktopAgentTab)" class="ai-assistant__progress-detail">
+      История агента. Работа с файлами доступна на исходном ПК.
+    </p>
     <div
-      v-if="!isSelectionMode"
+      v-else-if="!isSelectionMode"
       :class="[
         'chat__input emoji-font-host ai-assistant__composer',
         {
@@ -1093,8 +1105,8 @@ const agentProgressDetail = computed((): string => {
   if (quietMs >= 15_000) {
     return 'Жду продолжения ответа';
   }
-  if (chat.receivedChars)
-    return `Получено знаков: ${chat.receivedChars.toLocaleString('ru-RU')}`;
+  if (chat.receivedTokens)
+    return `Получено токенов: ${chat.receivedTokens.toLocaleString('ru-RU')}`;
 
   return '';
 });
@@ -1923,6 +1935,7 @@ const handleMessageContextMenu = (
   message: AiAssistantMessage,
   event: MouseEvent
 ): void => {
+  if (activeSession.value?.remoteAgent) return;
   if (isSelectionMode.value && !isMessageSelected(message.id)) {
     event.preventDefault();
     return;
