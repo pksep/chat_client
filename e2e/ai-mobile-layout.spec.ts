@@ -8,7 +8,7 @@ test.beforeEach(async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium-mobile');
   await page.addLocatorHandler(
     page.getByRole('button', { name: 'Закрыть уведомление' }).first(),
-    async button => { await button.click(); },
+    button => button.evaluate((element: HTMLButtonElement) => element.click()),
     { noWaitAfter: true }
   );
   await page.addInitScript(sessionId => {

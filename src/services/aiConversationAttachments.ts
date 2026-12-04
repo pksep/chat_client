@@ -91,9 +91,7 @@ export function aiInputGalleryFile(
     size: file.size,
     contentType: file.contentType,
     path,
-    thumbnailPath: isAiPhoto(file.contentType)
-      ? path + '/preview'
-      : null
+    thumbnailPath: isAiPhoto(file.contentType) ? path + '/preview' : null
   };
 }
 
@@ -122,8 +120,7 @@ export function aiMessageMedia(
     path: file.path,
     localPath: file.localPath,
     thumbnailPath:
-      file.thumbnailPath ||
-      (isAiPhoto(file.contentType) ? file.path : ''),
+      file.thumbnailPath || (isAiPhoto(file.contentType) ? file.path : ''),
     originName: file.name,
     size: file.size,
     type: isAiPhoto(file.contentType)

@@ -5,12 +5,18 @@ const SESSION_ID = 'ai-attachment-check';
 test.setTimeout(90_000);
 
 test.beforeEach(async ({ page }) => {
-  await page.addLocatorHandler(
-    page.locator('dialog.desktop-install-prompt[open]'),
-    dialog => dialog.evaluate((element: HTMLDialogElement) => element.close())
-  );
-
   await page.addInitScript(sessionId => {
+    // Закрываем предложение установки сразу при открытии, до ввода в редактор.
+    new MutationObserver(() => {
+      document
+        .querySelector<HTMLDialogElement>('dialog.desktop-install-prompt[open]')
+        ?.close();
+    }).observe(document, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['open']
+    });
+
     Object.defineProperty(navigator, 'standalone', {
       configurable: true,
       value: true
@@ -427,8 +433,7 @@ test('renders and restores an AI-generated file as a standard chat attachment', 
   const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
   await expect(editor).toBeVisible({ timeout: 30_000 });
   const input = editor.locator('[contenteditable="true"]');
-  await input.click();
-  await page.keyboard.insertText('Create the deficit report');
+  await input.fill('Create the deficit report');
   await editor.locator('.toolbar-button.right:visible').click();
 
   const generatedFile = page
