@@ -6,13 +6,9 @@ export const desktopPlatformScopes = {
 };
 
 export const desktopReleaseScope = (value = 'all') => {
-  if (
-    value !== 'all' &&
-    value !== 'windows-macos' &&
-    !Object.hasOwn(desktopPlatformScopes, value)
-  )
+  if (value !== 'all' && !Object.hasOwn(desktopPlatformScopes, value))
     throw new Error(
-      'Допустимые платформы выпуска: all, windows, macos-arm64, macos-x64, linux или windows-macos'
+      'Допустимые платформы выпуска: all, windows, macos-arm64, macos-x64 или linux'
     );
   return value;
 };
@@ -77,11 +73,9 @@ export const desktopBuildMatrix = (
     include:
       scope === 'all'
         ? builds
-        : scope === 'windows-macos'
-          ? builds.filter(build => build.platform !== 'linux-x86_64')
-          : builds.filter(
-              build => build.platform === desktopPlatformScopes[scope]
-            )
+        : builds.filter(
+            build => build.platform === desktopPlatformScopes[scope]
+          )
   };
 };
 
