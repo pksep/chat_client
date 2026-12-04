@@ -38,6 +38,7 @@
         v-model="internalInputText"
         ref="contentEditorRef"
         :attachment-draft-key="composerDraftKey"
+        :attachment-caption-busy="attachmentCaptionOpen && !!dictationPhase"
         :active-attach-file="props.allowAttachFile"
         :active-select-user="allowMentionUsers"
         :active-select-slash="isBotChat && botCommands.length > 0"
@@ -67,6 +68,14 @@
           <AiDictationButton
             v-if="canDictate"
             mobile
+            :disabled="dictationDisabled"
+            :label="dictationButtonLabel"
+            :phase="dictationPhase"
+            @toggle="toggleDictation"
+          />
+        </template>
+        <template v-if="canDictate" #attachment-right-action>
+          <AiDictationButton
             :disabled="dictationDisabled"
             :label="dictationButtonLabel"
             :phase="dictationPhase"
@@ -614,6 +623,9 @@ const botCommands = computed(() => {
 
 const contentEditorRef =
   useTemplateRef<typeof ContentEditor>('contentEditorRef');
+const attachmentCaptionOpen = computed(
+  () => !!contentEditorRef.value?.attachmentCaptionOpen
+);
 const { access: chatAccess } = useChatAccess();
 const canDictate = computed(() => chatAccess.value.ai && !props.suspended);
 const {
@@ -626,7 +638,8 @@ const {
     'chat',
     composerDraftKey.value,
     props.topicId,
-    props.editMessage?.id
+    props.editMessage?.id,
+    attachmentCaptionOpen.value
   ],
   blockedReason: () => (canDictate.value ? undefined : 'Диктовка недоступна'),
   onText: text => {

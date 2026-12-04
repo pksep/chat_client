@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { openFixture, openTopic } from './fixtures/topic-performance-page';
+import { stickerPreviewBytes } from './fixtures/sticker-catalog';
 
 test.use({
   launchOptions: {
@@ -183,6 +184,50 @@ test('диктовка дополняет черновик чата и оста�
   await expect(
     page.getByRole('button', { name: 'Начать диктовку' })
   ).toBeVisible();
+});
+
+test('диктовка в окне фото дополняет подпись и блокирует отправку до завершения', async ({
+  page,
+  isMobile
+}) => {
+  await openDictationFixture(page);
+  await page
+    .locator('.chat__input input[type="file"][accept="image/*,video/*"]')
+    .setInputFiles({
+      name: 'photo.png',
+      mimeType: 'image/png',
+      buffer: stickerPreviewBytes
+    });
+  const modal = page.locator('dialog.attach-modal-container[open]');
+  await expect(modal.locator('img[alt="photo.png"]')).toBeVisible();
+  const caption = modal.locator('.tiptap');
+  await caption.fill('Подпись к фото');
+  await modal.getByRole('button', { name: 'Начать диктовку' }).click();
+  const stop = modal.getByRole('button', { name: 'Завершить диктовку' });
+  await expect(stop).toBeVisible();
+  const send = modal.locator('.attach-modal__toolbar button.right');
+  await expect(send).toBeDisabled();
+  await caption.press('Enter');
+  await expect(modal).toBeVisible();
+  await page.evaluate(() =>
+    (window as any).topicPerformance.dictation.recognize('Черновая расшифровка')
+  );
+  await stop.click();
+  await expect(caption.locator('p')).toHaveText([
+    'Подпись к фото',
+    ...(isMobile ? [''] : []),
+    'Готовый текст <3',
+    'Вторая строка'
+  ]);
+  await expect(send).toBeEnabled();
+
+  await modal.getByRole('button', { name: 'Начать диктовку' }).click();
+  await expect(stop).toBeVisible();
+  await modal.locator('.attach-modal__close').click();
+  await expect(modal).toHaveCount(0);
+  await expect(
+    page.getByRole('button', { name: 'Начать диктовку' })
+  ).toBeEnabled();
 });
 
 test('обрыв диктовки сохраняет черновик и показывает общее уведомление', async ({
