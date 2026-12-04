@@ -65,6 +65,7 @@ jobs:
       matrix: ${{ steps.release.outputs.matrix }}
       targets: ${{ steps.release.outputs.targets }}
       manifest_targets: ${{ steps.release.outputs.manifest_targets }}
+      macos_matrix: ${{ steps.release.outputs.macos_matrix }}
       feed_tag: ${{ steps.release.outputs.feed_tag }}
       shared_feed_digest: ${{ steps.release.outputs.shared_feed_digest }}
       linux_feed_digest: ${{ steps.release.outputs.linux_feed_digest }}
@@ -116,6 +117,7 @@ jobs:
             core.setOutput('scope', scope);
             core.setOutput('matrix', JSON.stringify(matrix));
             core.setOutput('targets', JSON.stringify(targets));
+            core.setOutput('macos_matrix', JSON.stringify({ include: matrix.include.filter(build => build.platform.startsWith('darwin-')) }));
             core.setOutput('manifest_targets', JSON.stringify(scope === 'windows-macos' ? desktopBuildMatrix('all').include.map(build => build.platform) : targets));
             core.setOutput('feed_tag', desktopFeedTag(channel, scope));
             if (scope === 'linux') {
@@ -313,11 +315,46 @@ jobs:
       - name: Verify native macOS update, relaunch and Dock reopen
         if: runner.os == 'macOS'
         run: bun scripts/test-desktop-updater-macos-native.ts
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'macOS'
+        with:
+          name: native-updater-smoke-${{ matrix.platform }}
+          path: test-results/macos-updater-*.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Clean Apple signing material
+        if: always() && runner.os == 'macOS' && steps.apple_signing.outputs.key_dir != ''
+        env:
+          SIGNING_DIRECTORY: ${{ steps.apple_signing.outputs.key_dir }}
+        run: bun .github/scripts/macos-distribution.mjs cleanup
+
+  macos-ui:
+    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.outputs.tag != '' && needs.prepare.outputs.scope != 'linux' }}
+    name: macOS UI (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.macos_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.14'
+      - run: bun install --frozen-lockfile
+      - name: Inspect resources before WebKit
+        run: |
+          vm_stat
+          ps -axo pid,ppid,rss,comm | sort -k3 -nr | sed -n '1,20p'
       - name: Verify macOS dialog layout in WebKit
         if: runner.os == 'macOS'
         shell: bash
         env:
           PLAYWRIGHT_QA_VERSION: '1.61.1'
+          DEBUG: 'pw:browser'
         run: |
           # WebKit r2336 из Playwright 1.62.1 регрессирует на macOS ARM:
           # https://github.com/microsoft/playwright/issues/43010
@@ -345,20 +382,14 @@ jobs:
             test-results/**/trace.zip
             test-results/**/pin-layout.*
             test-results/**/pin-navigation.png
+            ~/Library/Logs/DiagnosticReports/*WebKit*.ips
           if-no-files-found: ignore
           retention-days: 7
-      - uses: actions/upload-artifact@v4
-        if: always() && runner.os == 'macOS'
-        with:
-          name: native-updater-smoke-${{ matrix.platform }}
-          path: test-results/macos-updater-*.json
-          if-no-files-found: ignore
-          retention-days: 7
-      - name: Clean Apple signing material
-        if: always() && runner.os == 'macOS' && steps.apple_signing.outputs.key_dir != ''
-        env:
-          SIGNING_DIRECTORY: ${{ steps.apple_signing.outputs.key_dir }}
-        run: bun .github/scripts/macos-distribution.mjs cleanup
+      - name: Inspect resources after WebKit
+        if: always()
+        run: |
+          vm_stat
+          ps -axo pid,ppid,rss,comm | sort -k3 -nr | sed -n '1,20p'
 
   linux-media:
     needs: [prepare, build-tauri]
@@ -398,8 +429,8 @@ jobs:
           bash .github/scripts/check-linux-media.sh "${packages[0]}" linux-call-qa/desktop-linux-webrtc
 
   publish:
-    needs: [prepare, build-tauri, linux-media]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.tag != '' && (needs.linux-media.result == 'success' || (needs.prepare.outputs.scope == 'windows-macos' && needs.linux-media.result == 'skipped')) && (needs.build-tauri.result == 'success' || (needs.build-tauri.result == 'skipped' && needs.prepare.outputs.artifact_run_id != '')) }}
+    needs: [prepare, build-tauri, linux-media, macos-ui]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.tag != '' && (needs.macos-ui.result == 'success' || (needs.prepare.outputs.scope == 'linux' && needs.macos-ui.result == 'skipped')) && (needs.linux-media.result == 'success' || (needs.prepare.outputs.scope == 'windows-macos' && needs.linux-media.result == 'skipped')) && (needs.build-tauri.result == 'success' || (needs.build-tauri.result == 'skipped' && needs.prepare.outputs.artifact_run_id != '')) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
