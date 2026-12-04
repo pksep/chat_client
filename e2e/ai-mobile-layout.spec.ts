@@ -6,6 +6,11 @@ const LONG_TEXT = 'Документ_' + 'очень_длинное_назван�
 
 test.beforeEach(async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium-mobile');
+  await page.addLocatorHandler(
+    page.getByRole('button', { name: 'Закрыть уведомление' }).first(),
+    button => button.evaluate((element: HTMLButtonElement) => element.click()),
+    { noWaitAfter: true }
+  );
   await page.addInitScript(sessionId => {
     const url = 'http://127.0.0.1:65530';
     Object.defineProperty(navigator, 'standalone', {
@@ -82,15 +87,15 @@ for (const theme of ['theme-light', 'theme-dark']) {
         })
       );
       await page.goto(`/ai/${SESSION_ID}`);
-      const editor = page.locator('.ai-assistant__editor');
+      const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
       await expect(editor).toBeVisible({ timeout: 60_000 });
+      await expect(page.locator('#startup-shell')).toHaveCount(0, { timeout: 30_000 });
       await page.locator('.chat-container').evaluate((element, className) => {
         element.classList.remove('theme-light', 'theme-dark');
         element.classList.add(className);
       }, theme);
-      await editor
-        .locator('[contenteditable="true"]')
-        .fill('Покажи результаты работ');
+      await editor.locator('[contenteditable="true"]').click();
+      await page.keyboard.insertText('Покажи результаты работ');
       await expect(
         editor.locator('.toolbar-button.right:visible')
       ).toBeEnabled();
@@ -100,9 +105,9 @@ for (const theme of ['theme-light', 'theme-dark']) {
         ).toBeHidden();
         await expect(editor.locator('.toolbar')).toBeHidden();
         const controls = editor.locator(
-          '.right-buttons .ai-assistant__permission-trigger, .right-buttons .ai-assistant__response-trigger'
+          '.right-buttons .ai-assistant__permission-trigger'
         );
-        await expect(controls).toHaveCount(2);
+        await expect(controls).toHaveCount(1);
         const clip = editor.locator('.attach-file-button:visible');
         for (const control of await controls.all()) {
           await expect(control).toHaveCSS('width', '30px');
@@ -131,18 +136,18 @@ for (const theme of ['theme-light', 'theme-dark']) {
       await expect(page.locator('[data-message-id]')).toHaveCount(2);
       await expect(page.locator('.ai-assistant__thinking')).toHaveCount(0);
       await page.screenshot({ path: testInfo.outputPath('conversation.png') });
-      await expect(page.getByTestId(`${HEADER}-CallIcon`)).toBeVisible();
+      await expect(page.getByTestId(`${HEADER}-CallIcon`)).toHaveCount(0);
       await expect(editor.locator('.ai-assistant__voice-trigger')).toHaveCount(
         0
       );
       await expect(
-        page.locator('.ai-assistant__message-content .message__article')
-      ).toHaveCount(2);
+        page.locator('.ai-assistant__message--user .message__article')
+      ).toHaveCount(1);
       for (const selector of [
         '.ai-assistant',
         '.ai-assistant__editor',
         '.editor-component',
-        '.ai-assistant__message-content .message-content'
+        '.ai-assistant__conversation .message-content'
       ]) {
         const bounds = await page.locator(selector).evaluateAll(elements =>
           elements.map(element => ({
@@ -272,14 +277,14 @@ for (const theme of ['theme-light', 'theme-dark']) {
         );
         await editor.locator('.toolbar-button.right:visible').click();
         expect((await request).postDataJSON()).toMatchObject({
-          requestContext: { responseMode: 'advanced' }
+          requestContext: { modelSelection: { id: 'model-b', effort: 'high' } }
         });
         await expect(page.locator('[data-message-id]')).toHaveCount(4);
         const reply = page.locator('.ai-assistant__message--user').last();
         await expect(
-          reply.locator('.ai-assistant__message-reply')
+          reply.locator('.message-reference-block')
         ).toContainText('Сводка по работам');
-        await expect(reply.locator('.message-content__html')).toHaveText('🙂');
+        await expect(reply.locator('.message-emoji__symbol--referenced')).toBeVisible();
 
         await page.setViewportSize({ width, height: 480 });
         await editor

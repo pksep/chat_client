@@ -1439,6 +1439,7 @@ div.message-content__file {
 
 .message-content--media.message-content-1-item {
   max-width: 265px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .message-content--media.message-content-1-item .message-content__media {

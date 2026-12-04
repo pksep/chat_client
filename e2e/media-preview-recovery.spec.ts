@@ -33,11 +33,14 @@ for (const corruptCache of [false, true]) {
     await page.goto('/__photo-recovery');
     await page.evaluate(
       async ({ corruptCache, seedMemoryCache }) => {
-        const { createApp, h, MessageBubbleMedia } = await import(
-          '/e2e/fixtures/media-preview-recovery.ts'
-        );
-        const { setConfig } = await import('/src/services/useConfig.ts');
-        const cache = await import('/src/services/useMediaBlobCache.ts');
+        const {
+          createApp,
+          h,
+          MessageBubbleMedia,
+          setConfig,
+          cache,
+          MEDIA_CACHE_VERSION
+        } = await import('/e2e/fixtures/media-preview-recovery.ts');
         setConfig({
           CHAT_PATH_TO_FILE_CDN: `${location.origin}/api/media/object`
         });
@@ -51,9 +54,6 @@ for (const corruptCache of [false, true]) {
           }
         } else if (corruptCache) {
           await cache.loadCachedMediaObjectUrl('__ready__');
-          const { MEDIA_CACHE_VERSION } = await import(
-            '/src/utils/media-url.ts'
-          );
           const db = await new Promise<IDBDatabase>((resolve, reject) => {
             const request = indexedDB.open('chat-media-blob-cache-db', 3);
             request.onsuccess = () => resolve(request.result);

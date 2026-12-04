@@ -828,7 +828,19 @@
 }
 
 .ai-assistant__message--user {
-  align-self: flex-end;
+  display: block;
+  position: relative;
+  width: 100%;
+  max-width: none;
+}
+
+.ai-assistant__message--user + .ai-assistant__message--user {
+  margin-block-start: 5px;
+}
+
+.ai-assistant__message--user > small {
+  display: block;
+  text-align: end;
 }
 
 .ai-assistant__message--assistant {
@@ -869,7 +881,7 @@
   color: var(--action-primary-bg);
 }
 
-.ai-assistant__message-reply .message-reference-reply {
+.ai-assistant__message--user div.message-reference-reply {
   cursor: default;
 }
 

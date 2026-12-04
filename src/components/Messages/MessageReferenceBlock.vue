@@ -27,12 +27,13 @@
       Переслано: от {{ props.forwardUser.initials }}
     </div>
 
-    <button
+    <component
       v-if="shouldRenderReply"
-      type="button"
+      :is="isQuoteOnly ? 'div' : 'button'"
+      :type="isQuoteOnly ? undefined : 'button'"
       class="message-reference-reply"
       :style="replyInlineStyle"
-      @click="$emit('navigate-message')"
+      @click="!isQuoteOnly && $emit('navigate-message')"
     >
       <div
         v-if="replyPreviewMedia"
@@ -79,7 +80,7 @@
           {{ replyText }}
         </div>
       </div>
-    </button>
+    </component>
   </div>
 </template>
 
@@ -127,9 +128,15 @@ const replyPreviewMedia = computed(() => {
   );
 });
 
-const replyAuthor = computed(
-  () => props.replyMessage?.senderUser?.initials || 'Сообщение'
+const isQuoteOnly = computed(
+  () => !!props.replyMessage && 'authorLabel' in props.replyMessage
 );
+const replyAuthor = computed(() => {
+  const reply = props.replyMessage;
+  return reply && 'authorLabel' in reply
+    ? reply.authorLabel
+    : reply?.senderUser?.initials || 'Сообщение';
+});
 const replyQuoteText = computed(() =>
   getMessageReplyQuoteText(props.messageEx)
 );
@@ -225,6 +232,8 @@ const replyText = computed(() => {
   if (previewMedia?.type === MediaType.Image) {
     return 'Фотография';
   }
+
+  if ('authorLabel' in replyMessage) return replyMessage.text;
 
   const rawText = replyMessage.text?.replace(/<[^>]*>/g, ' ').trim();
   return rawText || 'Вложение';

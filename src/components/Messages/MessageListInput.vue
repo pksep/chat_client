@@ -223,55 +223,13 @@
       :enabled="canUseStickers"
       @select="emit('sendSticker', $event)"
     />
-    <Teleport to="body">
-      <Transition name="chat-tauri-drag">
-        <div
-          v-if="
-            !props.suspended &&
-            (tauriFileDragState.dragging || isTauriFileReading)
-          "
-          class="chat__input-tauri-dropzone"
-          :aria-busy="isTauriFileReading"
-          :data-testid="`${props.dataTestid}-MessageList-TauriDropzone`"
-        >
-          <div
-            class="chat__input-tauri-dropzone__zone"
-            :class="{
-              'chat__input-tauri-dropzone__zone--full':
-                !tauriFileDragState.hasMedia,
-              'chat__input-tauri-dropzone__zone--active':
-                tauriFileDragState.dragging && !isTauriMediaDropActive
-            }"
-            data-drop-mode="file"
-          >
-            <div class="chat__input-tauri-dropzone__title" role="status">
-              {{
-                isTauriFileReading && !isTauriMediaDropActive
-                  ? 'Подготовка файлов…'
-                  : 'Загрузить файл'
-              }}
-            </div>
-          </div>
-          <div
-            v-if="tauriFileDragState.hasMedia"
-            ref="tauriMediaDropZoneRef"
-            class="chat__input-tauri-dropzone__zone"
-            :class="{
-              'chat__input-tauri-dropzone__zone--active': isTauriMediaDropActive
-            }"
-            data-drop-mode="media"
-          >
-            <div class="chat__input-tauri-dropzone__title">
-              {{
-                isTauriFileReading && isTauriMediaDropActive
-                  ? 'Подготовка файлов…'
-                  : 'Загрузить фото/видео'
-              }}
-            </div>
-          </div>
-        </div>
-      </Transition>
-    </Teleport>
+    <TauriFileDropzone
+      v-if="props.allowAttachFile && !props.suspended"
+      :target="inputContainerRef"
+      :context-key="`${props.topicId || ''}:${composerDraftKey}`"
+      :test-id="`${props.dataTestid}-MessageList-TauriDropzone`"
+      :on-files-dropped="handleTauriFilesDropped"
+    />
   </div>
 </template>
 
@@ -330,10 +288,7 @@ import {
   getHasWebsocketConnection,
   sendTypingStatus
 } from '../../services/useChat';
-import {
-  bindTauriFileDrop,
-  type TauriFileDragState
-} from '../../services/useTauriDroppedFiles';
+import TauriFileDropzone from './TauriFileDropzone.vue';
 import { Capacitor } from '@capacitor/core';
 import { Clipboard } from '@capacitor/clipboard';
 import {
@@ -353,7 +308,6 @@ import { useComposerDictation } from '../../composables/useComposerDictation';
 import { useChatAccess } from '../../composables/useChatAccess';
 import { useIosPwaFilePicker } from '../../composables/useIosPwaFilePicker';
 import { useTauriFilePicker } from '../../composables/useTauriFilePicker';
-import { showErrorNotification } from '../../composables/useNotifications';
 import { getStickerReference } from '../../utils/stickers';
 import { DESKTOP_UPDATE_MESSAGES } from '../../services/desktop-update-messages';
 import {
@@ -702,31 +656,6 @@ const composerKeyboard = useComposerKeyboard(inputContainerRef);
 useIosPwaFilePicker(inputContainerRef, (files, onlyMedia) => {
   return contentEditorRef.value?.emitAttachFiles(files, onlyMedia);
 });
-const tauriFileDragState = ref<TauriFileDragState>({
-  dragging: false,
-  hasMedia: false,
-  position: null
-});
-const tauriMediaDropZoneRef = useTemplateRef<HTMLElement>(
-  'tauriMediaDropZoneRef'
-);
-const isTauriMediaDrop = (position: { x: number; y: number }) => {
-  const rect = tauriMediaDropZoneRef.value?.getBoundingClientRect();
-  return !!(
-    rect &&
-    position.x >= rect.left &&
-    position.x <= rect.right &&
-    position.y >= rect.top &&
-    position.y <= rect.bottom
-  );
-};
-const isTauriMediaDropActive = computed(
-  () =>
-    tauriFileDragState.value.hasMedia &&
-    !!tauriFileDragState.value.position &&
-    isTauriMediaDrop(tauriFileDragState.value.position)
-);
-const isTauriFileReading = ref(false);
 const isEditorReady = ref(false);
 let shouldFocusEditorWhenReady = false;
 
@@ -821,7 +750,6 @@ let typingStopTimeout: ReturnType<typeof setTimeout> | null = null;
 let isTypingActive = false;
 let activeTypingTopicId: string | null = null;
 let lastTypingPingAt = 0;
-let unlistenTauriFileDrop: (() => void) | null = null;
 let unlistenKeyboardMedia: (() => void) | null = null;
 let chatClipboard: ReturnType<typeof bindChatClipboardPaste> | null = null;
 const stickerPickerRef = ref<InstanceType<typeof ChatStickerPicker> | null>(
@@ -961,8 +889,6 @@ const handleTauriFilesDropped = (
   files: File[],
   onlyMedia = files.every(isMediaFile)
 ): void => {
-  tauriFileDragState.value = { ...tauriFileDragState.value, dragging: false };
-
   if (!files.length || !props.allowAttachFile) {
     return;
   }
@@ -1116,27 +1042,6 @@ onMounted(() => {
     reportInputHeight();
     emit('ready');
   });
-
-  void bindTauriFileDrop({
-    getTargetElement: () =>
-      props.allowAttachFile && !props.suspended
-        ? inputContainerRef.value
-        : null,
-    getContextKey: () => `${props.topicId || ''}:${composerDraftKey.value}`,
-    isMediaDrop: isTauriMediaDrop,
-    onDragStateChange: state => {
-      tauriFileDragState.value = state;
-    },
-    onReadStateChange: isReading => {
-      isTauriFileReading.value = isReading;
-    },
-    onFilesDropped: handleTauriFilesDropped
-  })
-    .then(unlisten => {
-      if (keyboardMediaDisposed) unlisten?.();
-      else unlistenTauriFileDrop = unlisten;
-    })
-    .catch(showErrorNotification);
 });
 
 onBeforeUnmount(() => {
@@ -1148,7 +1053,6 @@ onBeforeUnmount(() => {
   inputMutationObserver = null;
   lastReportedInputHeight = 0;
   emit('heightChange', 0);
-  unlistenTauriFileDrop?.();
   unlistenKeyboardMedia?.();
   chatClipboard?.dispose();
   void stopTyping();

@@ -119,10 +119,10 @@
           </time>
           <div
             :class="[
-              'message ai-assistant__message',
+              'ai-assistant__message',
               `ai-assistant__message--${message.role}`,
               {
-                message__other: message.role === 'user',
+                message: message.role === 'assistant',
                 'ai-assistant__message--selection-active': isSelectionMode,
                 'ai-assistant__message--selected': isMessageSelected(
                   message.id
@@ -133,7 +133,9 @@
             :data-message-id="message.id"
             :data-is-me-sender="message.role === 'user'"
             @click="
-              !message.pending && handleMessageSelectionClick(message, $event)
+              message.role === 'assistant' &&
+                !message.pending &&
+                handleMessageSelectionClick(message, $event)
             "
             @contextmenu="
               !message.pending && handleMessageContextMenu(message, $event)
@@ -141,6 +143,7 @@
             @copy="copyMessageSelection"
           >
             <div
+              v-if="message.role === 'assistant'"
               :class="[
                 'ai-assistant__message-selection',
                 {
@@ -184,6 +187,9 @@
                 :files="message.projectFiles"
                 :data-testid="`AI-Assistant-Message-${message.id}-MessageText`"
               />
+              <small v-if="message.receivedTokens" class="ai-assistant__progress-detail">
+                Получено токенов: {{ message.receivedTokens.toLocaleString('ru-RU') }}
+              </small>
               <AIActionPipeline
                 v-if="visibleActionTasks.has(message.id)"
                 :task="visibleActionTasks.get(message.id)!"
@@ -228,42 +234,26 @@
                 @set-slider="handleOutputAttachmentClick"
               />
             </div>
-            <MessageBubbleText
+            <AiOutgoingMessage
               v-else
-              class="message__bubble ai-assistant__message-content"
-              :message="getMessageHtml(message.text)"
-              :time="message.time"
-              :is-pin="message.pinned"
-              :is-me-sender="message.role === 'user'"
-              :is-read="!message.pending"
-              :is-dialog="true"
-              :parsed-call-message="null"
-              :data-testid="`AI-Assistant-Message-${message.id}`"
-            >
-              <template v-if="message.replyTo" #reference>
-                <div
-                  :class="[
-                    'ai-assistant__message-reply',
-                    'message-reference-block',
-                    {
-                      'message-reference-block--outgoing':
-                        message.role === 'user'
-                    }
-                  ]"
-                >
-                  <div class="message-reference-reply">
-                    <div class="message-reference-reply__content">
-                      <strong class="message-reference-reply__author">
-                        {{ getMessageAuthor(message.replyTo.role) }}
-                      </strong>
-                      <span class="message-reference-reply__text">
-                        {{ message.replyTo.content }}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </template>
-            </MessageBubbleText>
+              :message="message"
+              :caption="getMessageHtml(aiMessageCaption(message))"
+              :reply-author="
+                message.replyTo ? getMessageAuthor(message.replyTo.role) : ''
+              "
+              :selecting="isSelectionMode && !message.pending"
+              :selected="isMessageSelected(message.id)"
+              :continues-from-previous="
+                continuesOutgoingGroup(message, visibleMessages[index - 1])
+              "
+              :continues-with-next="
+                continuesOutgoingGroup(message, visibleMessages[index + 1])
+              "
+              @toggle-selection="toggleMessageSelection(message.id)"
+            />
+            <small v-if="message.archiveFileNames?.length" class="ai-assistant__progress-detail">
+              Файлы на исходном ПК: {{ message.archiveFileNames.join(', ') }}
+            </small>
             <div
               v-if="
                 visibleActionTasks.get(message.id)?.status ===
@@ -410,8 +400,14 @@
       </div>
     </div>
 
+    <p v-if="activeAgentChat?.archivePending && !activeSession?.remoteAgent" role="status" class="ai-assistant__progress-detail">
+      История сохранена на этом ПК. Ожидаю синхронизации с сервером.
+    </p>
+    <p v-if="activeSession?.remoteAgent || (activeView === 'agents' && !hasDesktopAgentTab)" class="ai-assistant__progress-detail">
+      История агента. Работа с файлами доступна на исходном ПК.
+    </p>
     <div
-      v-if="!isSelectionMode"
+      v-else-if="!isSelectionMode"
       :class="[
         'chat__input emoji-font-host ai-assistant__composer',
         {
@@ -487,7 +483,7 @@
         @error="reportComposerSettingsError"
       />
       <div
-        ref="iosPwaEditorHost"
+        ref="composerHost"
         class="ai-assistant__editor"
         @change.capture="validateAttachmentSelection"
         @drop.capture="validateAttachmentSelection"
@@ -506,6 +502,7 @@
               (isChoosingAgentDirectory || !!activeAgentChat?.busy))
           "
           @unmount-send="handleSend"
+          @unmount-attach-file="queueComposerFiles"
         >
           <template v-if="activeForwardDraft" #action>
             <div class="chat__input__action">
@@ -655,6 +652,14 @@
           </template>
         </ContentEditor>
       </div>
+      <TauriFileDropzone
+        v-if="route.type === RouteTypes.AI && activeView !== 'tasks'"
+        :target="composerHost"
+        :context-key="composerKey"
+        test-id="AI-TauriDropzone"
+        :on-files-dropped="queueComposerFiles"
+        :validate-selection="validateAiAttachments"
+      />
     </div>
 
     <div
@@ -785,6 +790,9 @@ import {
 } from '@pksep/yui';
 import AiAvatar from './AiAvatar.vue';
 import AiComposerSettings from './AiComposerSettings.vue';
+import AiOutgoingMessage from './AiOutgoingMessage.vue';
+import { aiMessageCaption } from '../../services/aiConversationAttachments';
+import TauriFileDropzone from '../Messages/TauriFileDropzone.vue';
 import AiDictationButton from './AiDictationButton.vue';
 import { useComposerDictation } from '../../composables/useComposerDictation';
 import AiAnswerMarkdown from './AiAnswerMarkdown.vue';
@@ -825,6 +833,7 @@ import {
 import { useAiMessageSearch } from '../../composables/useAiMessageSearch';
 import { useIosPwaFilePicker } from '../../composables/useIosPwaFilePicker';
 import { stageAiAttachments } from '../../services/aiAttachments';
+import { readAiClipboardImage } from '../../services/aiClipboardImage';
 import { validateAiAttachments } from '../../services/aiAttachmentLimits';
 import { MediaType } from '@pksep/zod-shared-chat';
 import { VoiceConversation } from '../../services/voiceConversation';
@@ -846,7 +855,6 @@ import ForwardModal from '../Messages/ForwardModal.vue';
 import MessageBubbleFiles from '../Messages/MessageBubbleFiles.vue';
 import MessageBubble from '../Messages/MessageBubble.vue';
 import { revealAgentFile } from '../../services/desktop-agent-output';
-import MessageBubbleText from '../Messages/MessageBubbleText.vue';
 import PinnedMessageBanner from '../Messages/PinnedMessageBanner.vue';
 import { useMessageMedia } from '../Messages/composables/useMessageMedia';
 import { downloadNativeFile } from '../../services/useNativeFile';
@@ -1060,16 +1068,14 @@ const composerEffort = computed<string>(() => {
     : availableAgentEffort.value?.currentValue ?? 'default';
 });
 const agentProjectSetting = computed(() => {
-  if (!hasDesktopAgentTab.value || activeView.value === 'tasks')
+  if (!hasDesktopAgentTab.value || activeView.value !== 'agents')
     return undefined;
 
   return {
     directory:
-      activeView.value === 'agents'
-        ? activeAgentChat.value?.pendingDirectory ||
-          activeSession.value?.project?.directory ||
-          ''
-        : ''
+      activeAgentChat.value?.pendingDirectory ||
+      activeSession.value?.project?.directory ||
+      ''
   };
 });
 const agentPermission = computed(() => activeAgentChat.value?.permissions[0]);
@@ -1099,8 +1105,8 @@ const agentProgressDetail = computed((): string => {
   if (quietMs >= 15_000) {
     return 'Жду продолжения ответа';
   }
-  if (chat.receivedChars)
-    return `Получено знаков: ${chat.receivedChars.toLocaleString('ru-RU')}`;
+  if (chat.receivedTokens)
+    return `Получено токенов: ${chat.receivedTokens.toLocaleString('ru-RU')}`;
 
   return '';
 });
@@ -1206,14 +1212,21 @@ const { pendingAiForwardDraft } = useAiForwardDraft();
 const draft = ref('');
 const assistantRoot = ref<HTMLElement | null>(null);
 const contentEditorRef = ref<InstanceType<typeof ContentEditor> | null>(null);
-const iosPwaEditorHost = ref<HTMLElement | null>(null);
-useIosPwaFilePicker(
-  iosPwaEditorHost,
-  (files, onlyMedia) => {
-    void contentEditorRef.value?.queueAttachFiles(files, onlyMedia);
-  },
-  validateAiAttachments
-);
+const composerHost = ref<HTMLElement | null>(null);
+
+const queueComposerFiles = async (
+  files: FileList | File[],
+  onlyMedia: boolean
+): Promise<void> => {
+  try {
+    validateAiAttachments(Array.from(files));
+    await contentEditorRef.value?.queueAttachFiles(files, onlyMedia);
+  } catch (error) {
+    showErrorNotification(error);
+  }
+};
+
+useIosPwaFilePicker(composerHost, queueComposerFiles, validateAiAttachments);
 const scrollRef = ref<HTMLElement | null>(null);
 const isShowScrollToBottomButton = ref(false);
 const highlightedMessageId = ref<string | null>(null);
@@ -1527,6 +1540,18 @@ const isNewConversationDay = (
   new Date(message.timestamp ?? Date.now()).toDateString() !==
     new Date(previous.timestamp ?? Date.now()).toDateString();
 
+function continuesOutgoingGroup(
+  message: AiAssistantMessage,
+  adjacent?: AiAssistantMessage
+): boolean {
+  return (
+    adjacent?.role === 'user' &&
+    !message.replyTo &&
+    !adjacent.replyTo &&
+    !isNewConversationDay(message, adjacent)
+  );
+}
+
 /** Возвращает фокус, не меняя выделение пользователя в уже активном редакторе. */
 const focusComposer = (): void => {
   if (!isAssistantMounted) return;
@@ -1583,6 +1608,56 @@ const handleComposerFileChange = (event: Event): void => {
   );
 
   if (belongsToAiComposer) focusComposer();
+};
+
+const clipboardLifetime = new AbortController();
+
+const handleImagePaste = (event: ClipboardEvent): void => {
+  const data = event.clipboardData;
+  const target = event.target;
+  const host = composerHost.value;
+
+  if (
+    event.defaultPrevented ||
+    !data ||
+    route.value.type !== RouteTypes.AI ||
+    !host?.getClientRects().length ||
+    !(target instanceof HTMLElement) ||
+    document.querySelector('dialog:modal') ||
+    target.closest('input, textarea, select') ||
+    ((target.isContentEditable || target.closest('[role="textbox"]')) &&
+      !host.contains(target))
+  )
+    return;
+
+  const pendingImage = readAiClipboardImage(data, clipboardLifetime.signal);
+  if (!pendingImage) {
+    if (
+      !(host.contains(target) && target.isContentEditable) &&
+      Array.from(data.files).some(file => file.type.startsWith('image/'))
+    ) {
+      event.preventDefault();
+      void queueComposerFiles(data.files, true);
+    }
+    return;
+  }
+
+  event.preventDefault();
+  event.stopPropagation();
+  const key = composerKey.value;
+  void pendingImage
+    .then(async (file): Promise<void> => {
+      if (!isAssistantMounted) return;
+      if (key === composerKey.value) {
+        await queueComposerFiles([file], true);
+      } else {
+        validateAiAttachments([file]);
+        composerDrafts.get(key)?.mediaFiles.push(file);
+      }
+    })
+    .catch((error: unknown) => {
+      if (isAssistantMounted) showErrorNotification(error);
+    });
 };
 
 const getEmojiButton = (
@@ -1860,6 +1935,7 @@ const handleMessageContextMenu = (
   message: AiAssistantMessage,
   event: MouseEvent
 ): void => {
+  if (activeSession.value?.remoteAgent) return;
   if (isSelectionMode.value && !isMessageSelected(message.id)) {
     event.preventDefault();
     return;
@@ -2492,6 +2568,7 @@ onMounted(() => {
   isAssistantMounted = true;
   window.addEventListener('focus', refreshResponseModelNames);
   document.addEventListener('change', handleComposerFileChange, true);
+  document.addEventListener('paste', handleImagePaste, true);
   focusComposer();
 });
 
@@ -2500,6 +2577,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('focus', refreshResponseModelNames);
   catalogRequest?.abort();
   document.removeEventListener('change', handleComposerFileChange, true);
+  document.removeEventListener('paste', handleImagePaste, true);
+  clipboardLifetime.abort();
   if (composerFocusFrame !== null) {
     window.cancelAnimationFrame(composerFocusFrame);
     composerFocusFrame = null;

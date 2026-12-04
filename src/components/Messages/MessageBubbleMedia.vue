@@ -256,7 +256,11 @@ const props = defineProps<IMessageBubbleProps>();
 const safeMessageHtml = computed(() => sanitizeMessageHtml(props.message));
 const emit = defineEmits(['navigate-message', 'set-slider']);
 
-const { getFullMediaPath, primeMediaCache } = useMessageMedia();
+const { getFullMediaPath, primeMediaCache, EMPTY_MEDIA_SRC } =
+  useMessageMedia();
+const decodedDimensions = shallowReactive(
+  new Map<string, MediaPreviewDimensions>()
+);
 const recoveredPreviews = shallowReactive(new Map<IMedia, string>());
 const failedPreviewUrls = new Set<string>();
 
@@ -308,15 +312,7 @@ const singleMediaPreviewWidth = computed(() => {
   }
 
   const media = mediaFiles.value[0];
-  let preview: MediaPreviewDimensions | null = null;
-
-  if (media?.ex?.previewWidth && media.ex?.previewHeight) {
-    preview = normalizePreviewDimensions(media.ex, 1, 0);
-  } else if (media?.ex) {
-    preview = calculatePreviewDimensions(media.ex, 1, 0);
-  }
-
-  const width = preview?.previewWidth;
+  const width = getPreviewDimensions(media, 0).previewWidth;
 
   return typeof width === 'number' && width > 0 ? width : null;
 });
@@ -326,7 +322,7 @@ const articleInlineStyle = computed(() => {
   }
 
   return {
-    minWidth: `${singleMediaPreviewWidth.value}px`
+    minWidth: `min(100%, ${singleMediaPreviewWidth.value}px)`
   };
 });
 const mediaSurfaceRef = ref<InstanceType<typeof ChatMessageSurface> | null>(
@@ -437,8 +433,8 @@ const shouldShowMediaLoading = (media: IMedia): boolean =>
 const shouldRenderLocalVideoPreview = (media: IMedia): boolean =>
   Boolean(
     media.type === MediaType.Video &&
-      media.isLoading &&
       media.localPath &&
+      (media.isLoading || !media.path) &&
       (!media.localThumbnailPath ||
         media.localThumbnailPath === VIDEO_FALLBACK_THUMBNAIL)
   );
@@ -472,14 +468,18 @@ const getPreviewDimensions = (
   index: number
 ): MediaPreviewDimensions => {
   const mediaCount = mediaFiles.value.length;
+  const hasDimensions =
+    (media.ex?.previewWidth && media.ex.previewHeight) ||
+    (media.ex?.width && media.ex.height);
+  const dimensions = hasDimensions ? media.ex : decodedDimensions.get(media.id);
   const signature = [
     mediaCount,
     index,
     media.type,
-    media.ex?.width || 0,
-    media.ex?.height || 0,
-    media.ex?.previewWidth || 0,
-    media.ex?.previewHeight || 0
+    dimensions?.width || 0,
+    dimensions?.height || 0,
+    dimensions?.previewWidth || 0,
+    dimensions?.previewHeight || 0
   ].join(':');
   const cached = previewDimensionsCache.get(media);
 
@@ -488,9 +488,9 @@ const getPreviewDimensions = (
   }
 
   const preview = normalizePreviewDimensions(
-    media.ex?.previewWidth && media.ex?.previewHeight
-      ? media.ex
-      : calculatePreviewDimensions(media.ex || {}, mediaCount, index),
+    dimensions?.previewWidth && dimensions.previewHeight
+      ? dimensions
+      : calculatePreviewDimensions(dimensions || {}, mediaCount, index),
     mediaCount,
     index
   );
@@ -528,10 +528,9 @@ const getPreviewContainerStyle = (
   if (mediaFiles.value.length === 1) {
     return {
       width: `${previewWidth}px`,
-      height: `${previewHeight}px`,
+      maxWidth: '100%',
       aspectRatio: `${previewWidth} / ${previewHeight}`,
-      containIntrinsicSize: `${previewWidth}px ${previewHeight}px`,
-      minHeight: `${previewHeight}px`
+      containIntrinsicSize: `${previewWidth}px ${previewHeight}px`
     };
   }
 
@@ -568,35 +567,21 @@ const savePreviewMetrics = (
   naturalWidth?: number,
   naturalHeight?: number
 ): void => {
-  if (
-    media.ex?.previewWidth &&
-    media.ex?.previewHeight &&
-    media.ex?.width &&
-    media.ex?.height
-  ) {
+  if (media.ex?.width && media.ex.height) return;
+  if (!naturalWidth || !naturalHeight || element.currentSrc === EMPTY_MEDIA_SRC)
     return;
-  }
 
-  const rect = element.getBoundingClientRect();
-  const nextMetrics = {
-    width: media.ex?.width || naturalWidth,
-    height: media.ex?.height || naturalHeight,
-    previewWidth: Math.round(rect.width),
-    previewHeight: Math.round(rect.height)
-  };
-
-  if (
-    media.ex?.width === nextMetrics.width &&
-    media.ex?.height === nextMetrics.height &&
-    media.ex?.previewWidth === nextMetrics.previewWidth &&
-    media.ex?.previewHeight === nextMetrics.previewHeight
-  ) {
-    return;
-  }
+  const previous = decodedDimensions.get(media.id);
+  if (previous?.width !== naturalWidth || previous.height !== naturalHeight)
+    decodedDimensions.set(media.id, {
+      width: naturalWidth,
+      height: naturalHeight
+    });
 
   media.ex = {
     ...media.ex,
-    ...nextMetrics
+    width: media.ex?.width || naturalWidth,
+    height: media.ex?.height || naturalHeight
   };
 };
 

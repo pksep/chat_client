@@ -203,6 +203,28 @@ export const refreshAiAttachments = async (
   return mergeRefreshedAiAttachments(original, body.attachments);
 };
 
+/** Старые сообщения содержат временный токен вместо постоянного идентификатора. */
+export async function readLegacyAiAttachment(
+  file: AiAttachmentReference,
+  signal: AbortSignal
+): Promise<Blob> {
+  const response = await fetchAiAttachmentResponse(
+    getAiAttachmentsUrl('content'),
+    {
+      method: 'POST',
+      headers: { 'X-Ai-Attachment-Token': file.transferToken },
+      redirect: 'error',
+      signal
+    }
+  );
+  if (!response.ok) throw new Error('Не удалось открыть вложение.');
+
+  const blob = await response.blob();
+  if (blob.size !== file.size) throw new Error('Размер вложения изменился.');
+
+  return blob;
+}
+
 /** Параллельно подготавливает все вложения текущего сообщения для агента. */
 export const stageAiAttachments = async (
   files: File[]

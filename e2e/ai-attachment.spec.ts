@@ -6,6 +6,17 @@ test.setTimeout(90_000);
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(sessionId => {
+    // Закрываем предложение установки сразу при открытии, до ввода в редактор.
+    new MutationObserver(() => {
+      document
+        .querySelector<HTMLDialogElement>('dialog.desktop-install-prompt[open]')
+        ?.close();
+    }).observe(document, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['open']
+    });
+
     Object.defineProperty(navigator, 'standalone', {
       configurable: true,
       value: true
@@ -182,6 +193,11 @@ test('передаёт прикреплённый документ AI-агент
   const uploadTargetPayloads: unknown[] = [];
   const uploadedBodies: Buffer[] = [];
   const completePayloads: unknown[] = [];
+  let documentReads = 0;
+  await page.route('**/media/ai-attachments/content', route => {
+    documentReads++;
+    return route.fulfill({ contentType: 'text/plain', body: 'hello' });
+  });
   const mastraPayloads: any[] = [];
   const attachmentReference = {
     name: 'ai-document.txt',
@@ -259,10 +275,8 @@ test('передаёт прикреплённый документ AI-агент
   await expect(emojiPicker).toBeVisible();
   await expect(emojiPicker).toHaveCSS('position', /^(absolute|fixed)$/);
 
-  const [modalBoxWithEmoji, emojiPickerBox] = await Promise.all([
-    attachModal.boundingBox(),
-    emojiPicker.boundingBox()
-  ]);
+  const modalBoxWithEmoji = await attachModal.boundingBox();
+  const emojiPickerBox = await emojiPicker.boundingBox();
   expect(modalBoxBeforeEmoji).not.toBeNull();
   expect(modalBoxWithEmoji).not.toBeNull();
   expect(emojiPickerBox).not.toBeNull();
@@ -339,6 +353,15 @@ test('передаёт прикреплённый документ AI-агент
 
   const restoredEditor = page.locator('.ai-assistant__editor:has([contenteditable])');
   await expect(restoredEditor).toBeVisible({ timeout: 30_000 });
+  const documentCard = page
+    .locator('.ai-assistant__message--user')
+    .getByRole('button', { name: 'Открыть файл ai-document.txt' });
+  await expect(documentCard).toBeVisible();
+  expect(documentReads).toBe(0);
+  const downloading = page.waitForEvent('download');
+  await documentCard.click();
+  expect((await downloading).suggestedFilename()).toBe('ai-document.txt');
+  expect(documentReads).toBe(1);
   const stayInBrowserButton = page.getByRole('button', {
     name: 'Остаться в браузере'
   });
@@ -410,8 +433,7 @@ test('renders and restores an AI-generated file as a standard chat attachment', 
   const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
   await expect(editor).toBeVisible({ timeout: 30_000 });
   const input = editor.locator('[contenteditable="true"]');
-  await input.click();
-  await page.keyboard.insertText('Create the deficit report');
+  await input.fill('Create the deficit report');
   await editor.locator('.toolbar-button.right:visible').click();
 
   const generatedFile = page

@@ -133,7 +133,7 @@
       aria-label="Разделы ИИ"
     >
       <button
-        v-if="hasDesktopAgentTab"
+        v-if="hasAgentHistoryTab"
         type="button"
         :class="{ 'ai-menu-panel__tab--active': activeTab === 'agents' }"
         role="tab"
@@ -306,6 +306,7 @@
                   <template v-else> <PinIcon /> Закрепить </template>
                 </Button>
                 <Button
+                  v-if="!session.remoteAgent"
                   :type="ButtonTypeEnum.popover"
                   :size="SizesEnum.small"
                   @click.stop="handleClearSession(session.id)"
@@ -314,6 +315,7 @@
                   Очистить чат
                 </Button>
                 <Button
+                  v-if="!session.remoteAgent"
                   class="red-context-button"
                   :type="ButtonTypeEnum.popover"
                   :size="SizesEnum.small"
@@ -562,6 +564,9 @@ import { vMenuListPress } from '../../directives/menu-list-press';
 import MenuSectionHeading from '../UI/MenuSectionHeading.vue';
 import WinterDecoration from '../UI/WinterDecoration.vue';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { getConfig } from '../../services/useConfig';
+import { getAuthUser } from '../../composables/useAuth';
+import { useChatAccess } from '../../composables/useChatAccess';
 import { useChatFolders } from '../../composables/useChatFolders';
 import { useResizeState } from '../../composables/useResizeState';
 import { MAX_W_MD } from '../../utils/constants';
@@ -636,9 +641,10 @@ type CollapsedAiMenuItem =
 
 const {
   sessions,
+  refreshConversationDirectory,
   tasks,
   activeTab,
-  hasDesktopAgentTab,
+  hasAgentHistoryTab,
   activeSessionId,
   backgroundActivities,
   startNewSession,
@@ -668,8 +674,21 @@ const {
   openFolderManager,
   closeFolderManager
 } = useChatFolders('ai');
+let historyRefresh: ReturnType<typeof setInterval> | undefined;
+
 onMounted(() => {
   void loadFolders();
+  window.addEventListener('focus', refreshConversationDirectory);
+  window.addEventListener('online', refreshConversationDirectory);
+  historyRefresh = setInterval(() => {
+    if (document.visibilityState === 'visible') void refreshConversationDirectory();
+  }, 30_000);
+});
+watch(() => [useChatAccess().access.value.ai, activeTab.value, getAuthUser()?.id, getConfig().CHAT_API_DOMAIN], () => { void refreshConversationDirectory(); }, { immediate: true });
+onBeforeUnmount(() => {
+  clearInterval(historyRefresh);
+  window.removeEventListener('focus', refreshConversationDirectory);
+  window.removeEventListener('online', refreshConversationDirectory);
 });
 watch(activeAiFolderId, () => {
   query.value = '';

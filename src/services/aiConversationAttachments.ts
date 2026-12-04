@@ -11,6 +11,8 @@ import type { AiTranscriptMessage } from './aiConversationTranscript';
 import type { AiOutputAttachment } from './aiOutputAttachments';
 import { normalizeAttachment } from './aiOutputAttachments';
 import { getLocalAiMessageId, type AIMessage } from '../types/messages';
+import type { AiStoredAttachment } from './aiAttachmentReferences';
+import type { IMedia } from '../components/interfaces/interfaces';
 
 type AttachmentMessage = Pick<
   AiTranscriptMessage,
@@ -19,21 +21,86 @@ type AttachmentMessage = Pick<
 
 type GalleryFile = AiOutputAttachment & { localPath?: string };
 
+type InputMessage = Pick<AIMessage, 'attachments' | 'localFiles'>;
+
+export function isAiPhoto(mime: string): boolean {
+  return mime.startsWith('image/') && mime !== 'image/svg+xml';
+}
+
+function attachmentSummary(
+  text: string,
+  files: { name: string }[]
+): string | undefined {
+  const names = files.map(file => file.name);
+
+  return [
+    'Прикреплено: ' + names.map(name => '«' + name + '»').join(', '),
+    'Прикреплено: ' + names.join(', ')
+  ].find(value => text === value || text.endsWith('\n\n' + value));
+}
+
+/** Уточнение может использовать прежние фото как контекст. В переписке они остаются у исходной реплики. */
+export function visibleAiMessageAttachments(
+  message: Pick<AIMessage, 'role' | 'content' | 'attachments'>,
+  seen: Set<string>
+): AIMessage['attachments'] {
+  if (message.role !== 'user' || !message.attachments?.length) return;
+
+  const attachedHere = attachmentSummary(message.content, message.attachments);
+
+  return message.attachments.filter(file => {
+    const key = file.attachmentId ?? file.transferToken;
+    const show = !!attachedHere || !seen.has(key);
+    seen.add(key);
+
+    return show;
+  });
+}
+
+export function aiMessageCaption(
+  message: InputMessage & { text: string }
+): string {
+  const files = message.attachments?.length
+    ? message.attachments
+    : (message.localFiles || []).map(({ file }) => file);
+  if (!files.length) return message.text;
+  const suffix = attachmentSummary(message.text, files);
+  if (!suffix) return message.text;
+
+  const input = message.text.slice(0, -suffix.length).trimEnd();
+  return [
+    'Посмотри прикреплённые файлы.',
+    'Проанализируй содержимое прикреплённого файла и кратко опиши его.',
+    'Проанализируй содержимое прикреплённых файлов и кратко опиши каждый из них.'
+  ].includes(input)
+    ? ''
+    : input;
+}
+
+export function aiInputGalleryFile(
+  file: Pick<
+    AiStoredAttachment,
+    'attachmentId' | 'name' | 'size' | 'contentType'
+  >
+): GalleryFile {
+  const path = `ai-input/${file.attachmentId}`;
+
+  return {
+    id: file.attachmentId,
+    name: file.name,
+    size: file.size,
+    contentType: file.contentType,
+    path,
+    thumbnailPath: isAiPhoto(file.contentType) ? path + '/preview' : null
+  };
+}
+
 function itemsForMessage(
   info: AiConversationInfo,
   message: AiTranscriptMessage
 ): ProfileAttachmentItem[] {
   const files: AiOutputAttachment[] = [
-    ...message.attachments.map(file => ({
-      id: file.attachmentId,
-      name: file.name,
-      size: file.size,
-      contentType: file.contentType,
-      path: `ai-input/${file.attachmentId}`,
-      thumbnailPath: file.contentType.startsWith('image/')
-        ? `ai-input/${file.attachmentId}/preview`
-        : null
-    })),
+    ...message.attachments.map(aiInputGalleryFile),
     ...message.outputAttachments
       .map(normalizeAttachment)
       .filter(file => file !== null)
@@ -42,23 +109,21 @@ function itemsForMessage(
   return files.map(file => attachmentItem(info, message, file));
 }
 
-function attachmentItem(
-  info: Pick<AiConversationInfo, 'threadId' | 'ownerId'>,
-  message: AttachmentMessage,
+export function aiMessageMedia(
+  message: Pick<AttachmentMessage, 'id' | 'timestamp'>,
   file: GalleryFile
-): ProfileAttachmentItem {
+): IMedia {
   const date = new Date(message.timestamp);
-  const media = {
+  return {
     id: file.id,
     messageId: message.id,
     path: file.path,
     localPath: file.localPath,
     thumbnailPath:
-      file.thumbnailPath ||
-      (file.contentType.startsWith('image/') ? file.path : ''),
+      file.thumbnailPath || (isAiPhoto(file.contentType) ? file.path : ''),
     originName: file.name,
     size: file.size,
-    type: file.contentType.startsWith('image/')
+    type: isAiPhoto(file.contentType)
       ? MediaType.Image
       : file.contentType.startsWith('video/')
         ? MediaType.Video
@@ -67,6 +132,15 @@ function attachmentItem(
     updatedAt: date,
     deletedAt: null
   };
+}
+
+function attachmentItem(
+  info: Pick<AiConversationInfo, 'threadId' | 'ownerId'>,
+  message: AttachmentMessage,
+  file: GalleryFile
+): ProfileAttachmentItem {
+  const date = new Date(message.timestamp);
+  const media = aiMessageMedia(message, file);
 
   return {
     key: `${message.id}:${file.id}`,

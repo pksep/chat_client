@@ -436,7 +436,10 @@ const getFileIconType = (media: IMedia): 'file' | 'download' => {
 };
 
 const handleFileClick = (media: IMedia, index: number) => {
-  if (media.uploadError || !media.path) {
+  if (
+    media.uploadError ||
+    (!media.path && !media.localPath && !props.prepareMedia)
+  ) {
     return;
   }
 

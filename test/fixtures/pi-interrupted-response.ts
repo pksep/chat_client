@@ -295,7 +295,10 @@ async function gateway(
     events.push({ type: 'response.output_item.done', output_index: 0, item });
     events.push({
       type: 'response.completed',
-      response: { id: 'resp_' + call, status: 'completed', output: [item] }
+        response: {
+          id: 'resp_' + call, status: 'completed', output: [item],
+          usage: { input_tokens: 101, output_tokens: 17, total_tokens: 118 }
+        }
     });
   }
 

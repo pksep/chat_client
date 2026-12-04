@@ -3,7 +3,7 @@ import { expect, test } from './fixtures/ai-history';
 test.setTimeout(90_000);
 
 for (const outcome of ['cancel', 'error', 'connected'] as const) {
-  test(`выбор папки из обычного ИИ-чата Tauri: ${outcome}`, async ({
+  test(`выбор папки только во вкладке агентов Tauri: ${outcome}`, async ({
     page
   }, testInfo) => {
     test.skip(
@@ -122,12 +122,18 @@ for (const outcome of ['cancel', 'error', 'connected'] as const) {
     await expect(model).toHaveAttribute('title', 'Модель А', {
       timeout: 60_000
     });
-    await expect(folder).toBeVisible();
-    await expect(folder).toHaveText('Выбрать папку');
+    await expect(folder).toHaveCount(0);
     await expect(
       tabs.getByRole('tab', { name: 'Чаты', exact: true })
     ).toHaveAttribute('aria-selected', 'true');
     await editor.fill('Черновик обычного ИИ-чата');
+    const agents = tabs.getByRole('tab', { name: 'Агенты', exact: true });
+    const chats = tabs.getByRole('tab', { name: 'Чаты', exact: true });
+    await tabs.getByRole('tab', { name: 'Задачи', exact: true }).click();
+    await expect(folder).toHaveCount(0);
+    await agents.click();
+    await expect(folder).toHaveText('Выбрать папку');
+    await editor.fill('Черновик агента');
     await folder.click();
     await expect
       .poll(() => page.evaluate(() => (window as any).qaFolderRequests))
@@ -138,11 +144,8 @@ for (const outcome of ['cancel', 'error', 'connected'] as const) {
 
     if (outcome !== 'connected') {
       await expect(folder).toBeEnabled();
-      await expect(editor).toHaveText('Черновик обычного ИИ-чата');
-      await expect(model).toHaveAttribute('title', 'Модель А');
-      await expect(
-        tabs.getByRole('tab', { name: 'Чаты', exact: true })
-      ).toHaveAttribute('aria-selected', 'true');
+      await expect(editor).toHaveText('Черновик агента');
+      await expect(agents).toHaveAttribute('aria-selected', 'true');
       if (outcome === 'error')
         await expect(
           page.getByText(
@@ -150,6 +153,9 @@ for (const outcome of ['cancel', 'error', 'connected'] as const) {
             { exact: true }
           )
         ).toBeVisible();
+      await chats.click();
+      await expect(folder).toHaveCount(0);
+      await expect(editor).toHaveText('Черновик обычного ИИ-чата');
       return;
     }
 
@@ -164,7 +170,10 @@ for (const outcome of ['cancel', 'error', 'connected'] as const) {
     ).toHaveText('Example');
     await expect(model).toHaveAttribute('title', 'Локальная модель');
     await expect(editor).not.toContainText('Черновик обычного ИИ-чата');
-    await tabs.getByRole('tab', { name: 'Чаты', exact: true }).click();
+    await chats.click();
+    await expect(
+      assistant.locator('.ai-composer-settings__folder')
+    ).toHaveCount(0);
     await expect(editor).toHaveText('Черновик обычного ИИ-чата');
     await expect(model).toHaveAttribute('title', 'Модель А');
   });

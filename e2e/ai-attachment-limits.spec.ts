@@ -6,6 +6,11 @@ const limitMessage =
 test.setTimeout(90_000);
 
 test.beforeEach(async ({ page }) => {
+  await page.addLocatorHandler(
+    page.locator('dialog.desktop-install-prompt[open]'),
+    dialog => dialog.evaluate((element: HTMLDialogElement) => element.close())
+  );
+
   await page.addInitScript(id => {
     const url = 'http://127.0.0.1:65530';
     const config = {
@@ -30,6 +35,8 @@ test.beforeEach(async ({ page }) => {
         user: { id: 'local-ui-test-user', name: 'Тест' }
       })
     );
+    if (localStorage.getItem('sep:chat:ai-assistant:v1')) return;
+
     localStorage.setItem(
       'sep:chat:ai-assistant:v1',
       JSON.stringify({
@@ -51,7 +58,7 @@ test.beforeEach(async ({ page }) => {
 
 const openEditor = async (page: Page) => {
   await page.goto(`/ai/${sessionId}`);
-  const editor = page.locator('.ai-assistant__editor');
+  const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
   await expect(editor).toBeVisible({ timeout: 30_000 });
   return editor;
 };
