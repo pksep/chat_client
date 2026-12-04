@@ -5,12 +5,13 @@ import { getChatAuthSession } from '../utils/stored-chat-session';
 import { getConfig } from './useConfig';
 import { requestConversationResource } from './aiConversationInfo';
 import { generateUUID } from '../utils/generateUUID';
+import { quoteSchema } from './aiConversationTranscript';
 
 const role = z.enum(['user', 'assistant']);
 const archivedMessage = z.object({
   id: z.string(), role, content: z.string(), timestamp: z.number(),
   durationMs: z.number().optional(), receivedTokens: z.number().optional(),
-  replyTo: z.object({ role, content: z.string() }).optional(), pinned: z.boolean().optional(),
+  replyTo: quoteSchema.extend({ content: z.string() }).optional(), pinned: z.boolean().optional(),
   fileNames: z.array(z.string()).optional()
 });
 const archive = z.object({ revision: z.number().int().positive(), messages: z.array(archivedMessage) });

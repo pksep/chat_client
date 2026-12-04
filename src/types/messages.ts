@@ -8,6 +8,14 @@ import type { AgentWorkEntry } from './agent-work';
 export interface AIMessageReference {
   role: 'user' | 'assistant';
   content: string;
+  source?: AiMessageSource;
+  forwardTitle?: string;
+}
+
+export interface AiMessageSource {
+  type: 'topic' | 'ai';
+  threadId: string;
+  messageId: string;
 }
 
 export interface AgentProjectFile {

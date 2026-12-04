@@ -2,13 +2,18 @@ import { z } from 'zod';
 import { aiActionTaskSchema, type AiActionTask } from './aiActionTaskContract';
 import { aiStoredAttachmentSchema } from './aiAttachmentReferences';
 import { AI_MAX_ATTACHMENTS } from './aiAttachmentLimits';
+import type { AiMessageSource } from '../types/messages';
 
 const identifier = z.string().min(1).max(256);
 const position = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
-const quoteSchema = z
+export const quoteSchema = z
   .object({
     role: z.enum(['user', 'assistant']),
-    content: z.string().min(1).max(100_000)
+    content: z.string().min(1).max(100_000),
+    source: z.object({
+      type: z.enum(['topic', 'ai']), threadId: identifier, messageId: identifier
+    }).transform(({ type, threadId, messageId }): AiMessageSource => ({ type, threadId, messageId })).optional(),
+    forwardTitle: z.string().min(1).max(256).optional()
   })
   .strict();
 export const aiMessagePresentationSchema = z

@@ -11,7 +11,8 @@
     :reply-message="
       message.replyTo && {
         authorLabel: replyAuthor,
-        text: message.replyTo.content
+        text: message.replyTo.content,
+        forwardLabel: message.replyTo.source ? message.replyTo.forwardTitle : undefined
       }
     "
     :is-selection-mode="selecting"
@@ -25,6 +26,7 @@
         : `AI-Assistant-Message-${message.id}`
     "
     @toggle-selection="$emit('toggle-selection')"
+    @unmount-navigate-message-id="message.replyTo?.source && openForwardOrigin(message.replyTo.source)"
   />
   <small v-for="name in unavailable" :key="name" role="status"
     >Фото «{{ name }}» недоступно.</small
@@ -43,6 +45,7 @@ import {
 } from '../../services/aiConversationAttachments';
 import { readLegacyAiAttachment } from '../../services/aiAttachments';
 import { showErrorNotification } from '../../composables/useNotifications';
+import { openForwardOrigin } from '../../composables/useAiForwardDraft';
 import type {
   AiAttachmentReference,
   AiMessageAttachment

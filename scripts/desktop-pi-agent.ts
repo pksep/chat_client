@@ -104,6 +104,7 @@ class AgentError extends Error {
       | 'provider_config'
       | 'provider_catalog'
       | 'image_unsupported'
+      | 'image_unavailable'
       | 'project_approval'
   ) {
     super(reason);
@@ -361,9 +362,18 @@ async function createModelRuntime(
     runtime.registerProvider(alias, {
       baseUrl: access.baseUrl,
       api,
-      streamSimple: (model, context, options) =>
-        streamChatModel(access.baseUrl, provider, model, context, options,
-          (source, name) => runtime.getModel(providerNames[source], name)),
+      streamSimple: (model, context, options) => {
+        if (currentPhotos.length) {
+          const user = context.messages.findLast(message => message.role === 'user');
+          const images = user && Array.isArray(user.content)
+            ? user.content.filter(part => part.type === 'image').length
+            : 0;
+          if (images !== currentPhotos.length) throw new AgentError('image_unavailable');
+        }
+
+        return streamChatModel(access.baseUrl, provider, model, context, options,
+          (source, name) => runtime.getModel(providerNames[source], name));
+      },
       models: models.map(model => {
         const id = model.id.replace(/^[^|]+\|/, '');
         const known = runtime.getModel(provider, id);
@@ -379,7 +389,8 @@ async function createModelRuntime(
           reasoning: model.efforts.length > 0 || (known?.reasoning ?? false),
           thinkingLevelMap: known?.thinkingLevelMap,
           contextWindow: known?.contextWindow ?? 32_768,
-          maxTokens: known?.maxTokens ?? 4_096,
+          // Верхняя граница запроса к модели в шлюзе СЭП.
+          maxTokens: Math.min(known?.maxTokens ?? 4_096, 128_000),
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
           compat: responses
             ? undefined
@@ -450,6 +461,7 @@ function isUnavailableAccountEvent(event: unknown): boolean {
 }
 
 function providerError(message = ''): AgentError {
+  if (message.includes('image_unavailable')) return new AgentError('image_unavailable');
   if (/^401\b|no api key|no credentials/i.test(message)) {
     return new AgentError('provider_auth');
   }
@@ -841,16 +853,13 @@ async function runPrompt(
       const name = basename(fileURLToPath(uri));
       if (part.resource.text !== undefined) {
         text.push('Вложение ' + name + ':\n' + part.resource.text);
-      } else if (
-        blob &&
-        ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(
-          mimeType
-        )
-      ) {
-        if (!active.model?.input.includes('image'))
-          throw new AgentError('image_unsupported');
-        images.push({ type: 'image', mimeType, data: blob });
       } else if (blob) {
+        if (['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(mimeType)) {
+          if (!active.model?.input.includes('image'))
+            throw new AgentError('image_unsupported');
+          images.push({ type: 'image', mimeType, data: blob });
+        }
+
         if (!attachmentDir) {
           const attachments = join(agentDir, 'attachments');
           await mkdir(attachments, { recursive: true });

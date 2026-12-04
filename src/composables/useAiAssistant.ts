@@ -618,7 +618,7 @@ async function loadRemoteAgentHistory(session: AiAssistantSession): Promise<void
     if (archiveReads.get(session) !== request) return;
     const messages: AIMessage[] = snapshot.messages.map(({ fileNames, ...message }) => ({
       ...message, role: message.role, content: message.content, archiveFileNames: fileNames,
-      replyTo: message.replyTo && { role: message.replyTo.role, content: message.replyTo.content }
+      replyTo: message.replyTo && { ...message.replyTo, role: message.replyTo.role, content: message.replyTo.content }
     }));
     apply(messages);
     await saveMessages(cacheKey, messages).catch(() => undefined);

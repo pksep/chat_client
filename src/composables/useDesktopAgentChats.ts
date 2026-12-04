@@ -514,7 +514,7 @@ export async function sendDesktopAgentPrompt(
           outputFiles?: AIMessage['projectFiles'];
         }>('desktop_agent_prompt', {
           threadId: chat.id,
-          text: replyTo
+          text: replyTo && !replyTo.forwardTitle
             ? `В ответ на: ${replyTo.content}\n\n${content}`
             : content,
           historyContext,

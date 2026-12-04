@@ -5,7 +5,15 @@
     :class="{ 'message-reference-block--outgoing': props.isMeSender }"
   >
     <button
-      v-if="aiSource"
+      v-if="forwardLabel"
+      type="button"
+      class="message-reference-forward message-reference-forward--interactive"
+      @click.stop="$emit('navigate-message')"
+    >
+      {{ forwardLabel }}
+    </button>
+    <button
+      v-else-if="aiSource"
       type="button"
       class="message-reference-forward message-reference-forward--interactive message-reference-forward--ai"
       @click.stop="openAiInfo(aiSource.threadId, aiSource)"
@@ -28,7 +36,7 @@
     </div>
 
     <component
-      v-if="shouldRenderReply"
+      v-if="shouldRenderReply && !forwardLabel"
       :is="isQuoteOnly ? 'div' : 'button'"
       :type="isQuoteOnly ? undefined : 'button'"
       class="message-reference-reply"
@@ -131,6 +139,10 @@ const replyPreviewMedia = computed(() => {
 const isQuoteOnly = computed(
   () => !!props.replyMessage && 'authorLabel' in props.replyMessage
 );
+const forwardLabel = computed(() => {
+  const reply = props.replyMessage;
+  return reply && 'forwardLabel' in reply ? reply.forwardLabel : undefined;
+});
 const replyAuthor = computed(() => {
   const reply = props.replyMessage;
   return reply && 'authorLabel' in reply
