@@ -76,9 +76,9 @@ test.beforeEach(async ({ page, isMobile }) => {
     });
   }, api);
   await page.goto('/ai?organization=' + encodeURIComponent(api));
-  await expect(
-    page.locator('.ai-assistant__editor .ProseMirror')
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.ai-assistant__editor .ProseMirror')).toBeVisible({
+    timeout: 30_000
+  });
 });
 
 async function pasteHtml(
@@ -212,6 +212,9 @@ for (const tab of ['Чаты', 'Агенты']) {
       await page.route('**/media/ai-attachments/complete', route =>
         route.fulfill({ json: reference })
       );
+      await page.route('**/media/ai-attachments/content', route =>
+        route.fulfill({ contentType: 'image/png', body: png })
+      );
       await page.route('**/api/agents/generalAgent/stream*', route =>
         route.fulfill({
           contentType: 'text/event-stream',
@@ -247,6 +250,23 @@ for (const tab of ['Чаты', 'Агенты']) {
           }
         ]);
     }
+    const sentImage = page
+      .locator(
+        '.ai-assistant__message--user .message-content__media-item img, .ai-assistant__message--user [data-testid^="AI-Input-"] img'
+      )
+      .first();
+    await expect(sentImage).toBeVisible();
+    await expect
+      .poll(() =>
+        sentImage.evaluate(async (img: HTMLImageElement) => {
+          if (!img.complete || !img.naturalWidth) return [];
+
+          return Array.from(
+            new Uint8Array(await (await fetch(img.src)).arrayBuffer())
+          );
+        })
+      )
+      .toEqual(Array.from(png));
   });
 }
 

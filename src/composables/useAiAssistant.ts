@@ -106,6 +106,8 @@ export interface AiAssistantMessage {
   pinned?: boolean;
   replyTo?: AIMessageReference;
   outputAttachments?: AiOutputAttachment[];
+  attachments?: AIMessage['attachments'];
+  localFiles?: AIMessage['localFiles'];
   actionTask?: AiActionTask;
 }
 
@@ -698,6 +700,7 @@ const syncSession = (sessionId: string, runtime: MastraRuntime): void => {
         pinned: Boolean(message.pinned),
         replyTo: message.replyTo,
         actionTask: message.actionTask,
+        attachments: message.attachments,
         outputAttachments: message.outputAttachments
       }
     ];
@@ -902,6 +905,7 @@ function syncAgentChat(chat: DesktopAgentChat): void {
             workLog: message.workLog,
             projectFiles: message.projectFiles,
             outputAttachments: message.outputAttachments,
+            localFiles: message.localFiles,
             pinned: message.pinned,
             replyTo: message.replyTo
           }
@@ -1558,6 +1562,7 @@ const sendMessage = async (
     id: localMessageId,
     role: 'user',
     text: getVisibleMessageContent(visibleInput),
+    attachments,
     time: formatTime(timestamp),
     timestamp,
     pending: true,

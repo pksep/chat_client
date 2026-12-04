@@ -85,6 +85,7 @@ const catalogSchema = z.object({
           ),
         name: z.string().min(1),
         provider: z.enum(['openai', 'opencode-go', 'openrouter']),
+        supportsImages: z.boolean().optional(),
         efforts: z.array(z.string())
       })
     )
@@ -102,6 +103,7 @@ class AgentError extends Error {
       | 'provider_request'
       | 'provider_config'
       | 'provider_catalog'
+      | 'image_unsupported'
       | 'project_approval'
   ) {
     super(reason);
@@ -324,7 +326,9 @@ async function createModelRuntime(
         return {
           id,
           name: model.name,
-          input: known?.input ?? ['text'],
+          input: model.supportsImages === undefined
+            ? known?.input ?? ['text']
+            : model.supportsImages ? ['text', 'image'] : ['text'],
           reasoning: model.efforts.length > 0 || (known?.reasoning ?? false),
           thinkingLevelMap: known?.thinkingLevelMap,
           contextWindow: known?.contextWindow ?? 32_768,
@@ -774,9 +778,10 @@ async function runPrompt(
         blob &&
         ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(
           mimeType
-        ) &&
-        active.model?.input.includes('image')
+        )
       ) {
+        if (!active.model?.input.includes('image'))
+          throw new AgentError('image_unsupported');
         images.push({ type: 'image', mimeType, data: blob });
       } else if (blob) {
         if (!attachmentDir) {

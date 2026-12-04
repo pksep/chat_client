@@ -229,9 +229,11 @@
               />
             </div>
             <MessageBubbleText
-              v-else
+              v-else-if="!hasAiInputPhotos(message) || message.replyTo"
               class="message__bubble ai-assistant__message-content"
-              :message="getMessageHtml(message.text)"
+              :message="
+                hasAiInputPhotos(message) ? '' : getMessageHtml(message.text)
+              "
               :time="message.time"
               :is-pin="message.pinned"
               :is-me-sender="message.role === 'user'"
@@ -264,6 +266,11 @@
                 </div>
               </template>
             </MessageBubbleText>
+            <AiUserAttachmentBubble
+              v-if="message.role === 'user' && hasAiInputPhotos(message)"
+              :message="message"
+              :caption="getMessageHtml(aiPhotoCaption(message))"
+            />
             <div
               v-if="
                 visibleActionTasks.get(message.id)?.status ===
@@ -794,6 +801,11 @@ import {
 } from '@pksep/yui';
 import AiAvatar from './AiAvatar.vue';
 import AiComposerSettings from './AiComposerSettings.vue';
+import AiUserAttachmentBubble from './AiUserAttachmentBubble.vue';
+import {
+  aiPhotoCaption,
+  hasAiInputPhotos
+} from '../../services/aiConversationAttachments';
 import TauriFileDropzone from '../Messages/TauriFileDropzone.vue';
 import AiDictationButton from './AiDictationButton.vue';
 import { useComposerDictation } from '../../composables/useComposerDictation';

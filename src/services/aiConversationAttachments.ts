@@ -11,6 +11,8 @@ import type { AiTranscriptMessage } from './aiConversationTranscript';
 import type { AiOutputAttachment } from './aiOutputAttachments';
 import { normalizeAttachment } from './aiOutputAttachments';
 import { getLocalAiMessageId, type AIMessage } from '../types/messages';
+import type { AiStoredAttachment } from './aiAttachmentReferences';
+import type { IMedia } from '../components/interfaces/interfaces';
 
 type AttachmentMessage = Pick<
   AiTranscriptMessage,
@@ -19,21 +21,83 @@ type AttachmentMessage = Pick<
 
 type GalleryFile = AiOutputAttachment & { localPath?: string };
 
+type InputMessage = Pick<AIMessage, 'attachments' | 'localFiles'>;
+
+export function isAiPhoto(mime: string): boolean {
+  return mime.startsWith('image/') && mime !== 'image/svg+xml';
+}
+
+export function hasAiInputPhotos(message: InputMessage): boolean {
+  return !!(
+    message.attachments?.some(file => isAiPhoto(file.contentType)) ||
+    message.localFiles?.some(({ file }) => isAiPhoto(file.type))
+  );
+}
+
+export function aiPhotoCaption(
+  message: InputMessage & { text: string }
+): string {
+  const files = message.attachments?.length
+    ? message.attachments
+    : (message.localFiles || []).map(({ file }) => ({
+        name: file.name,
+        contentType: file.type
+      }));
+  const names = files.map(file => file.name);
+  const suffix = [
+    'Прикреплено: ' + names.map(name => '«' + name + '»').join(', '),
+    'Прикреплено: ' + names.join(', ')
+  ].find(
+    value => message.text === value || message.text.endsWith('\n\n' + value)
+  );
+  if (!suffix) return message.text;
+
+  const input = message.text.slice(0, -suffix.length).trimEnd();
+  const caption = [
+    'Посмотри прикреплённые файлы.',
+    'Проанализируй содержимое прикреплённого файла и кратко опиши его.',
+    'Проанализируй содержимое прикреплённых файлов и кратко опиши каждый из них.'
+  ].includes(input)
+    ? ''
+    : input;
+  const otherFiles = files.filter(file => !isAiPhoto(file.contentType));
+
+  return [
+    caption,
+    otherFiles.length
+      ? 'Прикреплено: ' + otherFiles.map(file => file.name).join(', ')
+      : ''
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+export function aiInputGalleryFile(
+  file: Pick<
+    AiStoredAttachment,
+    'attachmentId' | 'name' | 'size' | 'contentType'
+  >
+): GalleryFile {
+  const path = `ai-input/${file.attachmentId}`;
+
+  return {
+    id: file.attachmentId,
+    name: file.name,
+    size: file.size,
+    contentType: file.contentType,
+    path,
+    thumbnailPath: file.contentType.startsWith('image/')
+      ? path + '/preview'
+      : null
+  };
+}
+
 function itemsForMessage(
   info: AiConversationInfo,
   message: AiTranscriptMessage
 ): ProfileAttachmentItem[] {
   const files: AiOutputAttachment[] = [
-    ...message.attachments.map(file => ({
-      id: file.attachmentId,
-      name: file.name,
-      size: file.size,
-      contentType: file.contentType,
-      path: `ai-input/${file.attachmentId}`,
-      thumbnailPath: file.contentType.startsWith('image/')
-        ? `ai-input/${file.attachmentId}/preview`
-        : null
-    })),
+    ...message.attachments.map(aiInputGalleryFile),
     ...message.outputAttachments
       .map(normalizeAttachment)
       .filter(file => file !== null)
@@ -42,13 +106,12 @@ function itemsForMessage(
   return files.map(file => attachmentItem(info, message, file));
 }
 
-function attachmentItem(
-  info: Pick<AiConversationInfo, 'threadId' | 'ownerId'>,
-  message: AttachmentMessage,
+export function aiMessageMedia(
+  message: Pick<AttachmentMessage, 'id' | 'timestamp'>,
   file: GalleryFile
-): ProfileAttachmentItem {
+): IMedia {
   const date = new Date(message.timestamp);
-  const media = {
+  return {
     id: file.id,
     messageId: message.id,
     path: file.path,
@@ -67,6 +130,15 @@ function attachmentItem(
     updatedAt: date,
     deletedAt: null
   };
+}
+
+function attachmentItem(
+  info: Pick<AiConversationInfo, 'threadId' | 'ownerId'>,
+  message: AttachmentMessage,
+  file: GalleryFile
+): ProfileAttachmentItem {
+  const date = new Date(message.timestamp);
+  const media = aiMessageMedia(message, file);
 
   return {
     key: `${message.id}:${file.id}`,

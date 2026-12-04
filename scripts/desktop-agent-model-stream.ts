@@ -66,6 +66,12 @@ export function streamChatModel(
   findModel: (provider: Provider, name: string) => Model<Api> | undefined
 ): AssistantMessageEventStream {
   async function* stream(): AsyncGenerator<AssistantMessageEvent> {
+    const includesImages = context.messages.some(
+      message =>
+        message.role === 'user' &&
+        Array.isArray(message.content) &&
+        message.content.some(part => part.type === 'image')
+    );
     const candidates = [{ provider, model }];
     for (const [index, candidate] of candidates.entries()) {
       const codec = getApiProvider(candidate.model.api);
@@ -95,6 +101,7 @@ export function streamChatModel(
               const next = findModel(entry.provider, entry.modelName);
               if (
                 next &&
+                (!includesImages || next.input.includes('image')) &&
                 !candidates.some(item => item.provider === entry.provider)
               )
                 candidates.push({ provider: entry.provider, model: next });
