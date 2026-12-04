@@ -1,0 +1,275 @@
+import { expect, test, type Page } from './fixtures/ai-history';
+import { stickerPreviewBytes as png } from './fixtures/sticker-catalog';
+
+const api = 'http://127.0.0.1:65530';
+
+test.beforeEach(async ({ page, isMobile }) => {
+  test.skip(isMobile, 'Проверка настольного раздела ИИ');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.route(api + '/config', route =>
+    route.fulfill({
+      contentType: 'text/plain',
+      body: `VITE_CHAT_API_DOMAIN=${api}\nVITE_MASTRA_URL=http://127.0.0.1:4111`
+    })
+  );
+  await page.route(api + '/auth/session', route =>
+    route.fulfill({
+      json: { id: 'local-ui-test-user', name: 'Тест' }
+    })
+  );
+  await page.addInitScript(url => {
+    localStorage.setItem('chat_runtime_last_organization', url);
+    localStorage.setItem(
+      'chat_runtime_organizations',
+      JSON.stringify([
+        {
+          url,
+          config: {
+            CHAT_API_DOMAIN: url,
+            CHAT_MASTRA_URL: 'http://127.0.0.1:4111'
+          }
+        }
+      ])
+    );
+    localStorage.setItem(
+      'chat_auth_session',
+      JSON.stringify({
+        token: 'qa-only-token',
+        source: 'chat_credentials',
+        user: { id: 'local-ui-test-user', name: 'Тест' }
+      })
+    );
+    sessionStorage.setItem('menu-collapse', 'false');
+    Object.defineProperties(window, {
+      isTauri: { value: true },
+      __TAURI_INTERNALS__: {
+        value: {
+          metadata: {
+            currentWindow: { label: 'main' },
+            currentWebview: { label: 'main' }
+          },
+          transformCallback: (): number => 0,
+          unregisterCallback: (): void => {},
+          invoke: async (
+            command: string,
+            args: { attachments?: unknown } = {}
+          ): Promise<unknown> => {
+            if (command === 'get_telemetry_os') return 'windows';
+            if (command === 'desktop_agent_models') return { models: [] };
+            if (command === 'desktop_agent_pick_directory')
+              return {
+                directory: 'C:/Projects/Example',
+                sessionId: 'image-test',
+                configOptions: []
+              };
+            if (command === 'desktop_agent_prompt') {
+              sessionStorage.setItem(
+                'test-agent-images',
+                JSON.stringify(args.attachments)
+              );
+              return { stopReason: 'end_turn', responseText: 'Получено' };
+            }
+            return null;
+          }
+        }
+      }
+    });
+  }, api);
+  await page.goto('/ai?organization=' + encodeURIComponent(api));
+  await expect(
+    page.locator('.ai-assistant__editor .ProseMirror')
+  ).toBeVisible();
+});
+
+async function pasteHtml(
+  page: Page,
+  html: string,
+  focused: boolean
+): Promise<void> {
+  await page.evaluate(
+    async ({ html, focused }) => {
+      const target = focused
+        ? document.querySelector<HTMLElement>(
+            '.ai-assistant__editor .ProseMirror'
+          )!
+        : document.body;
+      if (focused) target.focus();
+      else if (document.activeElement instanceof HTMLElement)
+        document.activeElement.blur();
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' })
+        })
+      ]);
+    },
+    { html, focused }
+  );
+  await page.keyboard.press('Control+v');
+}
+
+async function expectPngPreview(page: Page): Promise<void> {
+  const image = page.locator(
+    'dialog.attach-modal-container[open] .attach-modal img'
+  );
+  await expect(image).toHaveCount(1);
+  await expect
+    .poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(0);
+  const bytes = await image.evaluate(async (img: HTMLImageElement) =>
+    Array.from(new Uint8Array(await (await fetch(img.src)).arrayBuffer()))
+  );
+  expect(Buffer.from(bytes)).toEqual(png);
+}
+
+for (const tab of ['Чаты', 'Агенты']) {
+  test(`Картинка из буфера и выбор файла в узком окне, ${tab}`, async ({
+    page
+  }) => {
+    await page.getByRole('tab', { name: tab, exact: true }).click();
+    const imageUrl = 'https://clipboard.example/photo.png';
+    await page.route(imageUrl, route =>
+      route.fulfill({ contentType: 'image/png', body: png })
+    );
+    await pasteHtml(
+      page,
+      `<a href="https://clipboard.example/"><img src="${imageUrl}"></a>`,
+      false
+    );
+    await expectPngPreview(page);
+    await page.locator('.attach-modal button').first().click();
+    await expect(
+      page.locator('dialog.attach-modal-container[open]')
+    ).toHaveCount(0);
+
+    await page.setViewportSize({ width: 460, height: 800 });
+    await page
+      .locator('.ai-assistant__editor .attach-file-button:visible')
+      .click();
+    const choosing = page.waitForEvent('filechooser');
+    await page
+      .locator('.attach-file-popover .popover-yui-kit__content:visible')
+      .getByText('Фото или видео', { exact: true })
+      .click();
+    await (
+      await choosing
+    ).setFiles({ name: 'фото.png', mimeType: 'image/png', buffer: png });
+    await expectPngPreview(page);
+    if (tab === 'Чаты') {
+      const uploadUrl =
+        api + '/media/encrypted-upload/ai-attachments/photo.png';
+      const reference = {
+        name: 'фото.png',
+        size: png.length,
+        contentType: 'image/png',
+        transferToken: 'x'.repeat(64),
+        expiresAt: Date.now() + 60_000
+      };
+      await page.route('**/media/ai-attachments/upload-target', route =>
+        route.fulfill({ json: { uploadUrl, attachmentToken: 'test-stage' } })
+      );
+      await page.route(uploadUrl, route =>
+        route.fulfill({ status: 200, body: '' })
+      );
+      await page.route('**/media/ai-attachments/complete', route =>
+        route.fulfill({ json: reference })
+      );
+      await page.route('**/api/agents/generalAgent/stream*', route =>
+        route.fulfill({
+          contentType: 'text/event-stream',
+          body: 'data: {"type":"finish"}\n\n'
+        })
+      );
+      const upload = page.waitForRequest(uploadUrl);
+      const prompt = page.waitForRequest('**/api/agents/generalAgent/stream*');
+      await page.locator('.attach-modal button.right').click();
+      expect((await upload).postDataBuffer()).toEqual(png);
+      expect(
+        (await prompt).postDataJSON().requestContext.attachments
+      ).toMatchObject([
+        {
+          name: reference.name,
+          contentType: reference.contentType,
+          transferToken: reference.transferToken
+        }
+      ]);
+    } else {
+      await page.locator('.attach-modal button.right').click();
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            JSON.parse(sessionStorage.getItem('test-agent-images') || '[]')
+          )
+        )
+        .toEqual([
+          {
+            name: 'фото.png',
+            mimeType: 'image/png',
+            blob: png.toString('base64')
+          }
+        ]);
+    }
+  });
+}
+
+test('Оригинал из сообщения СЭП возвращается в черновик исходной вкладки', async ({
+  page
+}) => {
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await page.route('**/qa-original.png*', async route => {
+    await ready;
+    await route.fulfill({ contentType: 'image/png', body: png });
+  });
+  const request = page.waitForRequest('**/qa-original.png*');
+  const content = {
+    version: 1,
+    backend: api,
+    kind: 'media',
+    media: {
+      type: 'IMAGE',
+      id: 'qa-photo',
+      path: 'qa-original.png',
+      originName: 'из чата.png',
+      size: png.length
+    }
+  };
+  await pasteHtml(
+    page,
+    `<span data-sep-chat-clipboard="${encodeURIComponent(JSON.stringify(content))}">из чата.png</span>`,
+    true
+  );
+  await request;
+  await page.getByRole('tab', { name: 'Агенты', exact: true }).click();
+  const received = page.waitForEvent('requestfinished', req =>
+    req.url().includes('qa-original.png')
+  );
+  release();
+  await received;
+  await expect(page.locator('dialog.attach-modal-container[open]')).toHaveCount(
+    0
+  );
+  await page.getByRole('tab', { name: 'Чаты', exact: true }).click();
+  await expectPngPreview(page);
+});
+
+test('Недоступная картинка показывает ошибку и сохраняет текст сообщения', async ({
+  page
+}) => {
+  const editor = page.locator('.ai-assistant__editor .ProseMirror');
+  await editor.fill('Черновик');
+  const imageUrl = 'https://clipboard.example/unavailable.png';
+  await page.route(imageUrl, route => route.abort());
+  await pasteHtml(page, `<img src="${imageUrl}">`, true);
+
+  await expect(
+    page.getByText(
+      'Не удалось прочитать скопированную картинку. Сохраните её и выберите через скрепку.'
+    )
+  ).toBeVisible();
+  await expect(editor).toHaveText('Черновик');
+  await expect(page.locator('dialog.attach-modal-container[open]')).toHaveCount(
+    0
+  );
+});

@@ -487,7 +487,7 @@
         @error="reportComposerSettingsError"
       />
       <div
-        ref="iosPwaEditorHost"
+        ref="composerHost"
         class="ai-assistant__editor"
         @change.capture="validateAttachmentSelection"
         @drop.capture="validateAttachmentSelection"
@@ -506,6 +506,7 @@
               (isChoosingAgentDirectory || !!activeAgentChat?.busy))
           "
           @unmount-send="handleSend"
+          @unmount-attach-file="queueComposerFiles"
         >
           <template v-if="activeForwardDraft" #action>
             <div class="chat__input__action">
@@ -825,6 +826,7 @@ import {
 import { useAiMessageSearch } from '../../composables/useAiMessageSearch';
 import { useIosPwaFilePicker } from '../../composables/useIosPwaFilePicker';
 import { stageAiAttachments } from '../../services/aiAttachments';
+import { readAiClipboardImage } from '../../services/aiClipboardImage';
 import { validateAiAttachments } from '../../services/aiAttachmentLimits';
 import { MediaType } from '@pksep/zod-shared-chat';
 import { VoiceConversation } from '../../services/voiceConversation';
@@ -1206,14 +1208,21 @@ const { pendingAiForwardDraft } = useAiForwardDraft();
 const draft = ref('');
 const assistantRoot = ref<HTMLElement | null>(null);
 const contentEditorRef = ref<InstanceType<typeof ContentEditor> | null>(null);
-const iosPwaEditorHost = ref<HTMLElement | null>(null);
-useIosPwaFilePicker(
-  iosPwaEditorHost,
-  (files, onlyMedia) => {
-    void contentEditorRef.value?.queueAttachFiles(files, onlyMedia);
-  },
-  validateAiAttachments
-);
+const composerHost = ref<HTMLElement | null>(null);
+
+const queueComposerFiles = async (
+  files: FileList | File[],
+  onlyMedia: boolean
+): Promise<void> => {
+  try {
+    validateAiAttachments(Array.from(files));
+    await contentEditorRef.value?.queueAttachFiles(files, onlyMedia);
+  } catch (error) {
+    showErrorNotification(error);
+  }
+};
+
+useIosPwaFilePicker(composerHost, queueComposerFiles, validateAiAttachments);
 const scrollRef = ref<HTMLElement | null>(null);
 const isShowScrollToBottomButton = ref(false);
 const highlightedMessageId = ref<string | null>(null);
@@ -1583,6 +1592,56 @@ const handleComposerFileChange = (event: Event): void => {
   );
 
   if (belongsToAiComposer) focusComposer();
+};
+
+const clipboardLifetime = new AbortController();
+
+const handleImagePaste = (event: ClipboardEvent): void => {
+  const data = event.clipboardData;
+  const target = event.target;
+  const host = composerHost.value;
+
+  if (
+    event.defaultPrevented ||
+    !data ||
+    route.value.type !== RouteTypes.AI ||
+    !host?.getClientRects().length ||
+    !(target instanceof HTMLElement) ||
+    document.querySelector('dialog:modal') ||
+    target.closest('input, textarea, select') ||
+    ((target.isContentEditable || target.closest('[role="textbox"]')) &&
+      !host.contains(target))
+  )
+    return;
+
+  const pendingImage = readAiClipboardImage(data, clipboardLifetime.signal);
+  if (!pendingImage) {
+    if (
+      !(host.contains(target) && target.isContentEditable) &&
+      Array.from(data.files).some(file => file.type.startsWith('image/'))
+    ) {
+      event.preventDefault();
+      void queueComposerFiles(data.files, true);
+    }
+    return;
+  }
+
+  event.preventDefault();
+  event.stopPropagation();
+  const key = composerKey.value;
+  void pendingImage
+    .then(async (file): Promise<void> => {
+      if (!isAssistantMounted) return;
+      if (key === composerKey.value) {
+        await queueComposerFiles([file], true);
+      } else {
+        validateAiAttachments([file]);
+        composerDrafts.get(key)?.mediaFiles.push(file);
+      }
+    })
+    .catch((error: unknown) => {
+      if (isAssistantMounted) showErrorNotification(error);
+    });
 };
 
 const getEmojiButton = (
@@ -2492,6 +2551,7 @@ onMounted(() => {
   isAssistantMounted = true;
   window.addEventListener('focus', refreshResponseModelNames);
   document.addEventListener('change', handleComposerFileChange, true);
+  document.addEventListener('paste', handleImagePaste, true);
   focusComposer();
 });
 
@@ -2500,6 +2560,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('focus', refreshResponseModelNames);
   catalogRequest?.abort();
   document.removeEventListener('change', handleComposerFileChange, true);
+  document.removeEventListener('paste', handleImagePaste, true);
+  clipboardLifetime.abort();
   if (composerFocusFrame !== null) {
     window.cancelAnimationFrame(composerFocusFrame);
     composerFocusFrame = null;

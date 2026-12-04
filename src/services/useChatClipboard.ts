@@ -49,6 +49,35 @@ const readNativeClipboardAttachment =
     return readNativeChatClipboardContent(value || '');
   };
 
+export async function readChatClipboardMediaFile(
+  content: Exclude<ChatClipboardContent, { kind: 'sticker' }>,
+  signal: AbortSignal,
+  copiedBlob?: Blob
+): Promise<File> {
+  let blob = copiedBlob;
+  if (!blob && navigator.clipboard?.read) {
+    try {
+      const copied = await readClipboardAttachment(
+        await navigator.clipboard.read()
+      );
+      if (
+        copied?.content.kind === content.kind &&
+        copied.content.media.id === content.media.id &&
+        copied.content.media.path === content.media.path
+      )
+        blob = copied.original;
+    } catch {
+      // При недоступном чтении буфера используется исходный файл сервера.
+    }
+  }
+
+  blob ??= await loadChatClipboardMedia(content, signal);
+
+  return new File([blob], content.media.originName || 'file', {
+    type: content.media.mimeType || blob.type
+  });
+}
+
 export const bindChatClipboardPaste = (options: {
   getTargetElement: () => HTMLElement | null;
   getTopicId: () => string | undefined;
@@ -79,24 +108,11 @@ export const bindChatClipboardPaste = (options: {
     requests.add(controller);
     void (async () => {
       try {
-        let blob = copiedBlob;
-        if (!blob && navigator.clipboard?.read) {
-          try {
-            const copied = await readClipboardAttachment(
-              await navigator.clipboard.read()
-            );
-            if (
-              copied?.content.kind === content.kind &&
-              copied.content.media.id === content.media.id &&
-              copied.content.media.path === content.media.path
-            )
-              blob = copied.original;
-          } catch {
-            // При недоступном чтении буфера используется исходный файл сервера.
-          }
-        }
-        if (!blob)
-          blob = await loadChatClipboardMedia(content, controller.signal);
+        const file = await readChatClipboardMediaFile(
+          content,
+          controller.signal,
+          copiedBlob
+        );
         if (
           disposed ||
           root !== options.getTargetElement() ||
@@ -105,9 +121,6 @@ export const bindChatClipboardPaste = (options: {
           return;
         if (!(isSticker ? options.canPasteSticker() : options.canPasteMedia()))
           return;
-        const file = new File([blob], content.media.originName || 'file', {
-          type: content.media.mimeType || blob.type
-        });
         if (content.kind === 'keyboard-sticker')
           options.onKeyboardSticker(file);
         else
