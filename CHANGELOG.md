@@ -1,3 +1,20 @@
+# [1.64.0](https://github.com/pksep/chat_client/compare/v1.63.3...v1.64.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ai:** restore pasted images and desktop attachment previews ([7789143](https://github.com/pksep/chat_client/commit/77891430637da733c6965820bedbff3a8dabb13f))
+* **ai:** share desktop file drops and limit project folders to agents [skip ci] ([d08095f](https://github.com/pksep/chat_client/commit/d08095f300540d20fb52d6717a705b3d07a411ad))
+* **desktop:** inset the drop zone below the title bar [skip ci] ([3c2d170](https://github.com/pksep/chat_client/commit/3c2d1706d91bce6da6d7d70756a4cad72fdfbe4d))
+* keep photos on the message that attached them ([2ffa755](https://github.com/pksep/chat_client/commit/2ffa755b35b97805f568cb1f3b70da829dd6ee03))
+* render outgoing AI messages with standard chat bubbles ([a2a0aa4](https://github.com/pksep/chat_client/commit/a2a0aa4f8214fdc1e85f3f4afc08641b9f29fd80))
+* show sent photos in AI chats and forward agent images ([68f54ad](https://github.com/pksep/chat_client/commit/68f54ad97f448426e593c6f75138409ea971560c))
+
+
+### Features
+
+* **messages:** play videos from link previews [skip ci] ([17d259e](https://github.com/pksep/chat_client/commit/17d259eb4c8c1737e5e199fe832481ea2b1c6af4))
+
 ## [1.63.3](https://github.com/pksep/chat_client/compare/v1.63.2...v1.63.3) (2026-12-03)
 
 
