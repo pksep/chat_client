@@ -26,6 +26,10 @@ on:
         description: 'Optional completed Desktop Builds run for this release; reuse its signed packages'
         required: false
         type: string
+      publish_after:
+        description: 'Optional comma-separated platform channels that must publish this version first'
+        required: false
+        type: string
       macos_arm_runner:
         description: 'Apple Silicon runner; macOS 15 can be used when the latest image is queued'
         default: macos-latest
@@ -49,7 +53,8 @@ env:
   LEFTHOOK: 0
 
 concurrency:
-  group: desktop-release
+  # Независимые каналы допускают параллельную сборку обеих архитектур macOS.
+  group: desktop-release-${{ inputs.platforms || github.event.workflow_run.display_title || 'all' }}
   cancel-in-progress: false
 
 jobs:
@@ -451,6 +456,7 @@ jobs:
     needs: [prepare, build-tauri, linux-media, macos-ui]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.tag != '' && (needs.macos-ui.result == 'success' || (needs.prepare.outputs.has_macos == 'false' && needs.macos-ui.result == 'skipped')) && (needs.linux-media.result == 'success' || (needs.prepare.outputs.has_linux == 'false' && needs.linux-media.result == 'skipped')) && (needs.build-tauri.result == 'success' || (needs.build-tauri.result == 'skipped' && needs.prepare.outputs.artifact_run_id != '')) }}
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: write
       actions: write
@@ -546,6 +552,49 @@ jobs:
           path: desktop-upload/
           overwrite: true
           retention-days: 30
+      - name: Wait for earlier platforms in a staged release
+        if: needs.prepare.outputs.publish == 'true' && inputs.publish_after != ''
+        uses: actions/github-script@v7
+        env:
+          PREVIOUS_SCOPES: ${{ inputs.publish_after }}
+          RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
+          RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+          RELEASE_SCOPE: ${{ needs.prepare.outputs.scope }}
+        with:
+          script: |
+            const scopes = process.env.PREVIOUS_SCOPES.split(',').map(scope => scope.trim());
+            const targets = {
+              windows: 'windows-x86_64',
+              'macos-arm64': 'darwin-aarch64',
+              'macos-x64': 'darwin-x86_64',
+              linux: 'linux-x86_64'
+            };
+            if (scopes.some(scope => !Object.hasOwn(targets, scope) || scope === process.env.RELEASE_SCOPE)) {
+              throw new Error('Invalid predecessor platform');
+            }
+            const deadline = Date.now() + 75 * 60_000;
+            while (Date.now() < deadline) {
+              const ready = await Promise.all(scopes.map(async scope => {
+                const url = `https://github.com/pksep/chat_client/releases/download/desktop-${scope}-${process.env.RELEASE_CHANNEL}/latest.json`;
+                try {
+                  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+                  if (!response.ok) return false;
+                  const manifest = await response.json();
+                  const target = targets[scope];
+                  const entry = manifest.platforms?.[target];
+                  const prefix = `https://github.com/pksep/chat_client/releases/download/v${process.env.RELEASE_VERSION}/${target}-`;
+                  if (manifest.version !== process.env.RELEASE_VERSION || !entry?.signature || !entry.url.startsWith(prefix)) return false;
+                  const packageResponse = await fetch(entry.url, { method: 'HEAD', signal: AbortSignal.timeout(15000) });
+                  return packageResponse.ok;
+                } catch {
+                  return false;
+                }
+              }));
+              if (ready.every(Boolean)) return;
+              core.info(`Waiting for publication: ${scopes.filter((_, index) => !ready[index]).join(', ')}`);
+              await new Promise(resolve => setTimeout(resolve, 30000));
+            }
+            throw new Error('Earlier platforms did not publish this version');
       - name: Attach signed installers to the GitHub release
         if: needs.prepare.outputs.publish == 'true'
         uses: actions/github-script@v7
