@@ -81,7 +81,7 @@ test('раздел агентов доступен только в настол�
     ).toHaveAttribute('aria-selected', 'true');
     await expect(
       page.getByRole('button', { name: 'Выбрать папку проекта', exact: true })
-    ).toBeVisible();
+    ).toHaveCount(0);
     const model = page.locator('.ai-composer-settings__trigger:visible');
     await expect(model).toHaveAttribute('title', 'Модель А');
     expect(
@@ -129,8 +129,14 @@ test('раздел агентов доступен только в настол�
   }
 });
 
+async function dismissDesktopInstallPrompt(page: Page, isMobile = false): Promise<void> {
+  if (!isMobile)
+    await page.getByRole('button', { name: 'Закрыть окно установки' }).click();
+}
+
 test('показывает провайдера тегом и ищет модель по названию и провайдеру', async ({
-  page
+  page,
+  isMobile
 }): Promise<void> => {
   await prepareAiSession(page);
   await page.route('**/response-models', route =>
@@ -160,6 +166,7 @@ test('показывает провайдера тегом и ищет моде�
   );
 
   await page.goto('/ai' + organizationQuery);
+  await dismissDesktopInstallPrompt(page, isMobile);
   const trigger = page.locator('.ai-composer-settings__trigger:visible');
   const badge = '.ai-composer-settings__provider';
   await expect(trigger).toHaveAttribute('title', 'Sol (Preview)', {
@@ -204,7 +211,8 @@ test('показывает провайдера тегом и ищет моде�
 
 for (const theme of ['theme-light', 'theme-dark']) {
   test(`сохраняет модель и уровень для следующего сообщения (${theme})`, async ({
-    page
+    page,
+    isMobile
   }, testInfo) => {
     const requests: Array<Record<string, unknown>> = [];
     await prepareAiSession(page);
@@ -232,6 +240,7 @@ for (const theme of ['theme-light', 'theme-dark']) {
     });
 
     await page.goto('/ai' + organizationQuery);
+    await dismissDesktopInstallPrompt(page, isMobile);
 
     const trigger = page.locator('.ai-composer-settings__trigger:visible');
     const selectModel = async (name: string): Promise<void> => {
@@ -311,6 +320,7 @@ for (const theme of ['theme-light', 'theme-dark']) {
     await expect(page.locator('.ai-assistant__thinking')).toHaveCount(0);
 
     await page.reload();
+    await dismissDesktopInstallPrompt(page, isMobile);
     await expect(trigger).toContainText('Модель А', { timeout: 30_000 });
     await selectModel('Модель Б');
     await expect(trigger).toContainText('Лёгкий');

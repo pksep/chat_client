@@ -78,7 +78,7 @@ test.beforeEach(async ({ page, isMobile }) => {
   await page.goto('/ai?organization=' + encodeURIComponent(api));
   await expect(
     page.locator('.ai-assistant__editor .ProseMirror')
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 30_000 });
 });
 
 async function pasteHtml(
@@ -122,6 +122,45 @@ async function expectPngPreview(page: Page): Promise<void> {
 }
 
 for (const tab of ['Чаты', 'Агенты']) {
+  test(`Перетаскивание в зоны файла и фото, ${tab}`, async ({ page }) => {
+    await page.getByRole('tab', { name: tab, exact: true }).click();
+    const transfer = await page.evaluateHandle(bytes => {
+      const transfer = new DataTransfer();
+      transfer.items.add(
+        new File([new Uint8Array(bytes)], 'photo.png', { type: 'image/png' })
+      );
+
+      return transfer;
+    }, Array.from(png));
+
+    for (const mode of ['file', 'media']) {
+      await page
+        .locator('body')
+        .dispatchEvent('dragenter', { dataTransfer: transfer });
+      const zone = page
+        .getByTestId('AI-TauriDropzone')
+        .locator(`[data-drop-mode="${mode}"]`);
+      const box = await zone.boundingBox();
+      if (!box) throw new Error('Зона перетаскивания не появилась');
+      await page.locator('body').dispatchEvent('drop', {
+        dataTransfer: transfer,
+        clientX: box.x + box.width / 2,
+        clientY: box.y + box.height / 2
+      });
+
+      if (mode === 'media') await expectPngPreview(page);
+      else
+        await expect(
+          page.locator('.attach-modal__attachment-name')
+        ).toContainText('photo');
+      await page.locator('.attach-modal button').first().click();
+      await expect(
+        page.locator('dialog.attach-modal-container[open]')
+      ).toHaveCount(0);
+    }
+    await transfer.dispose();
+  });
+
   test(`Картинка из буфера и выбор файла в узком окне, ${tab}`, async ({
     page
   }) => {

@@ -31,14 +31,28 @@ const digestBytes = async (bytes: ArrayBuffer): Promise<string> => {
   );
 };
 
-export const readTauriFiles = async (paths: string[]): Promise<File[]> => {
+export type ValidateFileSelection = (
+  files: ReadonlyArray<Pick<File, 'name' | 'size'>>
+) => void;
+
+function readLocalFileInfo(path: string): Promise<LocalFileInfo> {
+  return invoke<LocalFileInfo>('desktop_file_read_info', { path });
+}
+
+export const readTauriFiles = async (
+  paths: string[],
+  validateSelection?: ValidateFileSelection
+): Promise<File[]> => {
   const files: File[] = [];
+  const checkedInfo = validateSelection
+    ? await Promise.all(paths.map(readLocalFileInfo))
+    : undefined;
+  if (checkedInfo) validateSelection?.(checkedInfo);
+
   // Не читаем несколько крупных вложений одновременно.
-  for (const path of paths) {
+  for (const [index, path] of paths.entries()) {
     try {
-      const info = await invoke<LocalFileInfo>('desktop_file_read_info', {
-        path
-      });
+      const info = checkedInfo?.[index] ?? (await readLocalFileInfo(path));
       const sizeError = getUploadFileSizeError(info);
       if (sizeError) throw new Error(sizeError);
       const response = await invoke<ArrayBuffer | number[]>(

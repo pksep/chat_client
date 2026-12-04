@@ -1,7 +1,10 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import type { UnlistenFn } from '@tauri-apps/api/event';
-import { readTauriFiles } from './tauri-upload-files';
+import {
+  readTauriFiles,
+  type ValidateFileSelection
+} from './tauri-upload-files';
 import { showErrorNotification } from '../composables/useNotifications';
 
 export interface TauriFileDragState {
@@ -13,6 +16,7 @@ export interface TauriFileDragState {
 interface BindTauriFileDropOptions {
   getTargetElement: () => HTMLElement | null;
   getContextKey: () => string;
+  validateSelection?: ValidateFileSelection;
   isMediaDrop: (position: { x: number; y: number }) => boolean;
   onDragStateChange: (state: TauriFileDragState) => void;
   onReadStateChange: (isReading: boolean) => void;
@@ -25,7 +29,8 @@ export const bindTauriFileDrop = async ({
   isMediaDrop,
   onDragStateChange,
   onReadStateChange,
-  onFilesDropped
+  onFilesDropped,
+  validateSelection
 }: BindTauriFileDropOptions): Promise<UnlistenFn | null> => {
   if (!isTauri()) return null;
   let disposed = false;
@@ -84,7 +89,7 @@ export const bindTauriFileDrop = async ({
     pendingReads++;
     onReadStateChange(true);
     try {
-      const files = await readTauriFiles(paths);
+      const files = await readTauriFiles(paths, validateSelection);
       if (
         !disposed &&
         visibleTarget() === target &&

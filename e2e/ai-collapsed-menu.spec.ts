@@ -1291,7 +1291,7 @@ test('Tauri открывает обычный чат, а явный выбор �
   });
   await expect(chatsTab).toHaveAttribute('aria-selected', 'true');
   await expect(editor).toBeVisible();
-  await expect(folder).toBeVisible();
+  await expect(folder).toHaveCount(0);
   await agentTab.click();
   await expect(agentTab).toHaveAttribute('aria-selected', 'true');
   await expect(agents).toBeVisible();
@@ -1412,7 +1412,7 @@ test('Tauri открывает обычный чат, а явный выбор �
   await chatsTab.click();
   await expect(chatsTab).toHaveAttribute('aria-selected', 'true');
   await expect(editor).toBeVisible();
-  await expect(project.locator('.ai-composer-settings__folder')).toHaveText('Выбрать папку');
+  await expect(project.locator('.ai-composer-settings__folder')).toHaveCount(0);
 
   await agentTab.click();
   await expect(agents).toBeVisible();

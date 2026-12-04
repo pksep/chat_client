@@ -977,11 +977,13 @@ async function loadAgentSession(
 async function chooseAgentDirectory(
   activateWithDraft?: (activate: () => void) => void
 ): Promise<DesktopAgentChat | undefined> {
-  const sourceView = activeView.value;
-  // Обычный чат остаётся открытым до успешного выбора и подключения папки.
-  const fromChat = sourceView === 'chat' && hasDesktopAgentTab.value;
-  if ((sourceView !== 'agents' && !fromChat) || isChoosingAgentDirectory.value)
+  if (
+    activeView.value !== 'agents' ||
+    !hasDesktopAgentTab.value ||
+    isChoosingAgentDirectory.value
+  )
     return;
+
   const ownerId = getChatAuthSession()?.user?.id;
   if (!ownerId) return;
 
@@ -992,11 +994,10 @@ async function chooseAgentDirectory(
   let reuseChat = false;
   try {
     await requireAiAccess();
-    if (activeView.value !== sourceView || activeSessionId.value !== previousId)
+    if (activeView.value !== 'agents' || activeSessionId.value !== previousId)
       return;
 
-    const current =
-      !fromChat && previous ? await loadAgentSession(previous) : undefined;
+    const current = previous ? await loadAgentSession(previous) : undefined;
     // Текущий процесс держит папку и модель до конца запроса.
     reuseChat = Boolean(current && !current.running && !current.busy);
     chat =
@@ -1020,7 +1021,7 @@ async function chooseAgentDirectory(
       previous.project = project;
     } else {
       const activate =
-        activeView.value === sourceView && activeSessionId.value === previousId;
+        activeView.value === 'agents' && activeSessionId.value === previousId;
       if (activate) markSessionInactive(previousId);
 
       const session = createSession(

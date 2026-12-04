@@ -656,6 +656,14 @@
           </template>
         </ContentEditor>
       </div>
+      <TauriFileDropzone
+        v-if="route.type === RouteTypes.AI && activeView !== 'tasks'"
+        :target="composerHost"
+        :context-key="composerKey"
+        test-id="AI-TauriDropzone"
+        :on-files-dropped="queueComposerFiles"
+        :validate-selection="validateAiAttachments"
+      />
     </div>
 
     <div
@@ -786,6 +794,7 @@ import {
 } from '@pksep/yui';
 import AiAvatar from './AiAvatar.vue';
 import AiComposerSettings from './AiComposerSettings.vue';
+import TauriFileDropzone from '../Messages/TauriFileDropzone.vue';
 import AiDictationButton from './AiDictationButton.vue';
 import { useComposerDictation } from '../../composables/useComposerDictation';
 import AiAnswerMarkdown from './AiAnswerMarkdown.vue';
@@ -1062,16 +1071,14 @@ const composerEffort = computed<string>(() => {
     : availableAgentEffort.value?.currentValue ?? 'default';
 });
 const agentProjectSetting = computed(() => {
-  if (!hasDesktopAgentTab.value || activeView.value === 'tasks')
+  if (!hasDesktopAgentTab.value || activeView.value !== 'agents')
     return undefined;
 
   return {
     directory:
-      activeView.value === 'agents'
-        ? activeAgentChat.value?.pendingDirectory ||
-          activeSession.value?.project?.directory ||
-          ''
-        : ''
+      activeAgentChat.value?.pendingDirectory ||
+      activeSession.value?.project?.directory ||
+      ''
   };
 });
 const agentPermission = computed(() => activeAgentChat.value?.permissions[0]);
