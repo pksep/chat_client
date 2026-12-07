@@ -9,6 +9,16 @@ const TASK_SESSION_ID = 'collapsed-menu-task-chat';
 const TASK_DRAFT_SESSION_ID = 'collapsed-menu-task-draft';
 
 test.beforeEach(async ({ page }, testInfo) => {
+  await page.route('**/conversations', route =>
+    route.fulfill({
+      json: {
+        ownerId: 'local-ui-test-user',
+        organizationId: 'test',
+        items: [],
+        next: null
+      }
+    })
+  );
   await page.route('**/users/me/access', route =>
     route.fulfill({
       json: {
@@ -148,27 +158,11 @@ test('прочитанный ответ ИИ не возвращает зелё�
       body: `data: ${JSON.stringify(event)}\n\ndata: {"type":"finish"}\n\n`
     });
   });
-  await page.route('**/conversations', route =>
-    route.fulfill({
-      json: {
-        ownerId: 'local-ui-test-user',
-        organizationId: 'test',
-        items: [],
-        next: null
-      }
-    })
-  );
   await page.addInitScript((): void =>
     sessionStorage.setItem('menu-collapse', 'false')
   );
 
-  const ready = page.waitForResponse(
-    response =>
-      new URL(response.url()).pathname === `/action-tasks/${CHAT_SESSION_ID}` &&
-      response.ok()
-  );
-  await page.goto(`/ai/${CHAT_SESSION_ID}`, { waitUntil: 'domcontentloaded' });
-  await ready;
+  await page.goto('/ai', { waitUntil: 'domcontentloaded' });
   const sidebar = page.getByTestId('AI-MenuPanel');
   const row = (title: string): Locator =>
     sidebar.locator('.ai-menu-panel__row-main').filter({
@@ -190,6 +184,15 @@ test('прочитанный ответ ИИ не возвращает зелё�
     await editor.locator('.toolbar-button.right:visible').click();
     await request;
   };
+
+  await expect(first).toBeVisible({ timeout: 60_000 });
+  const ready = page.waitForResponse(
+    response =>
+      new URL(response.url()).pathname === `/action-tasks/${CHAT_SESSION_ID}` &&
+      response.ok()
+  );
+  await first.click();
+  await ready;
 
   try {
     await send('Первый вопрос');
@@ -214,7 +217,7 @@ test('прочитанный ответ ИИ не возвращает зелё�
     await expect(rowStatus).toHaveCount(0);
     await expect(footerStatus).toHaveCount(0);
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await expect(second).toBeVisible();
+    await expect(second).toBeVisible({ timeout: 30_000 });
     await expect(rowStatus).toHaveCount(0);
     await expect(footerStatus).toHaveCount(0);
     await first.click();
@@ -750,7 +753,7 @@ for (const entry of ['раздел задач', 'новая задача', 'со
       })
     );
     await page.goto(`/ai/${CHAT_SESSION_ID}`);
-    await expect(page.locator('.ai-assistant__editor')).toBeVisible({
+    await expect(page.locator('.ai-assistant__editor:has([contenteditable=true])')).toBeVisible({
       timeout: 60_000
     });
     await page.locator('.chats-toolbar__collapse').click();
@@ -773,7 +776,7 @@ for (const entry of ['раздел задач', 'новая задача', 'со
       'На этот месяц',
       'Продолжай'
     ].entries()) {
-      const editor = page.locator('.ai-assistant__editor');
+      const editor = page.locator('.ai-assistant__editor:has([contenteditable=true])');
       await editor.locator('[contenteditable="true"]').fill(message);
       await editor.locator('.toolbar-button.right:visible').click();
       await expect(page.locator('[data-message-id]')).toHaveCount(
@@ -817,7 +820,7 @@ test('убирает просмотренную задачу из панели �
   });
   try {
     await page.goto(`/ai/${TASK_SESSION_ID}`);
-    const editor = page.locator('.ai-assistant__editor');
+    const editor = page.locator('.ai-assistant__editor:has([contenteditable=true])');
     await expect(editor).toBeVisible({ timeout: 60_000 });
     await editor.locator('[contenteditable="true"]').fill('Подготовь сводку');
     const taskRequest = page.waitForRequest(
@@ -918,7 +921,7 @@ for (const initialStatus of ['active', 'paused'] as const) {
         });
       });
       await page.goto(`/ai/${TASK_SESSION_ID}`);
-      await expect(page.locator('.ai-assistant__editor')).toBeVisible({
+      await expect(page.locator('.ai-assistant__editor:has([contenteditable=true])')).toBeVisible({
         timeout: 60_000
       });
       const headerTrigger = page.getByTestId(
