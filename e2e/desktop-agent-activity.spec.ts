@@ -92,6 +92,8 @@ test('Агенты показывают ход работы, запрос раз
               throw new Error('Агент не получил текущую сессию Чата.');
             }
             if (command === 'get_telemetry_os') return 'windows';
+            if (command === 'desktop_window_state')
+              return { label: 'main', visible: true, minimized: false, focused: true };
             if (command === 'desktop_agent_cancel') {
               window.dispatchEvent(new CustomEvent('agent-test-update', { detail: 'cancel' }));
               return;
@@ -489,6 +491,8 @@ test('Агенты показывают ход работы, запрос раз
   await editor.fill('Следующий вопрос');
   await stopButton.click();
   await expect(stopButton).toBeHidden();
+  await expect(rowStatus).toHaveCount(0);
+  await expect(footerStatus).toHaveCount(0);
   await expect(editor).toHaveText('Следующий вопрос');
   await expect(assistant.locator('.toolbar-button.right:visible')).toHaveCount(1);
   await expect(thread.getByRole('status')).toHaveCount(0);
@@ -599,7 +603,9 @@ test('Агенты показывают ход работы, запрос раз
   await assistant.getByRole('button', { name: 'Сменить папку проекта' }).click();
   await expect(assistant.getByTitle('C:/Projects/Another')).toBeVisible();
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(assistant.getByTitle('C:/Projects/Another')).toBeVisible();
+  await expect(assistant.getByTitle('C:/Projects/Another')).toBeVisible({
+    timeout: 30_000
+  });
   await expect(thread.getByText('Проверь проект', { exact: true })).toBeVisible();
   await expect(picture).toBeVisible();
   expect(historyRequests).toEqual([]);

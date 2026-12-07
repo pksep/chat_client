@@ -744,7 +744,12 @@ import {
   ref,
   watch
 } from 'vue';
-import { onKeyStroke } from '@vueuse/core';
+import {
+  onKeyStroke,
+  useDocumentVisibility,
+  useWindowFocus
+} from '@vueuse/core';
+import { getIsAppWindowActive } from '../../services/useAppVisibility';
 import {
   Button,
   ButtonTypeEnum,
@@ -909,7 +914,7 @@ const {
   toggleMessagePin,
   deleteMessages,
   editMessageAndResend,
-  markSessionInactive,
+  setViewedSession,
   clearAll
 } = useAiAssistant();
 
@@ -2491,17 +2496,26 @@ watch(
   { immediate: true }
 );
 
+const syncViewedSession = (): void => {
+  const viewingConversation =
+    isAssistantMounted &&
+    route.value.type === RouteTypes.AI &&
+    activeView.value !== 'tasks' &&
+    getIsAppWindowActive();
+  setViewedSession(viewingConversation ? activeSessionId.value : null);
+};
+
 watch(
-  () => [route.value.type, route.value.id] as const,
-  ([routeType, sessionId], [previousRouteType, previousSessionId]) => {
-    if (
-      previousRouteType === RouteTypes.AI &&
-      previousSessionId &&
-      (routeType !== RouteTypes.AI || sessionId !== previousSessionId)
-    ) {
-      markSessionInactive(previousSessionId);
-    }
-  }
+  [
+    () => route.value.type,
+    activeSessionId,
+    activeView,
+    useWindowFocus(),
+    useDocumentVisibility(),
+    getIsAppWindowActive
+  ],
+  syncViewedSession,
+  { flush: 'sync' }
 );
 
 watch([activeSessionId, activeView], ([sessionId, view]) => {
@@ -2603,6 +2617,7 @@ watch(
 
 onMounted(() => {
   isAssistantMounted = true;
+  syncViewedSession();
   window.addEventListener('focus', refreshResponseModelNames);
   document.addEventListener('change', handleComposerFileChange, true);
   document.addEventListener('paste', handleImagePaste, true);
@@ -2622,7 +2637,7 @@ onBeforeUnmount(() => {
   }
   clearMessageHighlight();
   closeVoiceMode();
-  markSessionInactive(activeSessionId.value);
+  setViewedSession(null);
 });
 
 defineExpose({

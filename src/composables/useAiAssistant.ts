@@ -408,7 +408,7 @@ const sessionActivities = reactive<Record<string, AiAssistantActivity>>(
 );
 const restoringActivityIds = new Set(Object.keys(sessionActivities));
 const activitiesOwnerId = ref(initialState.activitiesOwnerId);
-const inactiveSessionIds = new Set(Object.keys(sessionActivities));
+const viewedSessionId = ref<string | null>(null);
 
 const persist = (): void => {
   if (typeof window === 'undefined') return;
@@ -667,7 +667,7 @@ const setActivityStatus = (
 
   if (
     activity.status !== status &&
-    inactiveSessionIds.has(activity.sessionId)
+    viewedSessionId.value !== activity.sessionId
   ) {
     activity.isBackground = true;
   }
@@ -705,10 +705,6 @@ const syncSessionActivity = (
     ) {
       beginSessionActivity(session);
       activity = sessionActivities[sessionId];
-      if (activeSessionId.value !== sessionId) {
-        inactiveSessionIds.add(sessionId);
-        activity.isBackground = true;
-      }
     }
   }
   if (!activity) return;
@@ -736,7 +732,8 @@ const syncSessionActivity = (
     return;
   }
   if (runtime.historyBusy.value) {
-    setActivityStatus(activity, 'running', runtime.preparationStatus.value);
+    if (activity.status === 'running')
+      setActivityStatus(activity, 'running', runtime.preparationStatus.value);
     return;
   }
 
@@ -770,7 +767,7 @@ const syncSessionActivity = (
   }
 
   if (
-    runtime.isInitializing.value ||
+    (runtime.isInitializing.value && activity.status === 'running') ||
     runtime.messages.value.some(message => message.loading)
   ) {
     setActivityStatus(activity, 'running', 'Выполняется…');
@@ -1169,7 +1166,6 @@ async function chooseAgentDirectory(
     } else {
       const activate =
         activeView.value === 'agents' && activeSessionId.value === previousId;
-      if (activate) markSessionInactive(previousId);
 
       const session = createSession(
         project.directory.split(/[\\/]/).filter(Boolean).at(-1) || 'Новый чат',
@@ -1414,33 +1410,35 @@ const backgroundActivities = computed(() =>
     ? Object.values(sessionActivities)
     : []
   )
-    .filter(activity => activity.isBackground && getSession(activity.sessionId))
+    .filter(
+      activity =>
+        activity.isBackground &&
+        activity.sessionId !== viewedSessionId.value &&
+        getSession(activity.sessionId)
+    )
     .sort((left, right) => right.updatedAt - left.updatedAt)
 );
 
-const markSessionInactive = (sessionId: string | null): void => {
-  if (!sessionId) return;
+const setViewedSession = (sessionId: string | null): void => {
+  const previous = viewedSessionId.value;
+  if (previous !== sessionId && previous) {
+    const activity = sessionActivities[previous];
+    const awaitingApproval =
+      runtimes.get(previous)?.pendingApproval.value ||
+      getDesktopAgentChat(previous)?.permissions.length;
 
-  inactiveSessionIds.add(sessionId);
-  const activity = sessionActivities[sessionId];
-  const awaitingApproval =
-    runtimes.get(sessionId)?.pendingApproval.value ||
-    getDesktopAgentChat(sessionId)?.permissions.length;
-
-  if (
-    activity?.status === 'running' ||
-    (activity?.status === 'attention' && awaitingApproval)
-  ) {
-    activity.isBackground = true;
-    activity.updatedAt = Date.now();
+    if (
+      activity?.status === 'running' ||
+      (activity?.status === 'attention' && awaitingApproval)
+    ) {
+      activity.isBackground = true;
+      activity.updatedAt = Date.now();
+    }
   }
-};
 
-const markSessionActivityViewed = (sessionId: string): void => {
-  inactiveSessionIds.delete(sessionId);
-
-  const activity = sessionActivities[sessionId];
-  if (activity) activity.isBackground = false;
+  viewedSessionId.value = sessionId;
+  const viewed = sessionId && sessionActivities[sessionId];
+  if (viewed) viewed.isBackground = false;
 };
 
 const beginSessionActivity = (session: AiAssistantSession): void => {
@@ -1458,7 +1456,7 @@ const beginSessionActivity = (session: AiAssistantSession): void => {
     description: 'Выполняется…',
     status: 'running',
     updatedAt: Date.now(),
-    isBackground: inactiveSessionIds.has(session.id)
+    isBackground: viewedSessionId.value !== session.id
   };
 };
 
@@ -1493,7 +1491,6 @@ const requestMessageNavigation = (
 };
 
 const startNewSession = (kind: 'chat' | 'agent' = 'chat'): void => {
-  markSessionInactive(activeSessionId.value);
   const agent = kind === 'agent' && hasDesktopAgentTab.value;
   activeTab.value = agent ? 'agents' : 'chats';
   activeView.value = agent ? 'agents' : 'chat';
@@ -1513,10 +1510,6 @@ const selectSession = (sessionId: string): void => {
   const session = getSession(sessionId);
   if (!session) return;
 
-  if (activeSessionId.value !== sessionId) {
-    markSessionInactive(activeSessionId.value);
-  }
-
   activeTab.value =
     session.kind === 'agent'
       ? 'agents'
@@ -1525,7 +1518,6 @@ const selectSession = (sessionId: string): void => {
         : 'chats';
   activeView.value = session.kind === 'agent' ? 'agents' : 'chat';
   activeSessionId.value = sessionId;
-  markSessionActivityViewed(sessionId);
   const history =
     session.kind === 'agent'
       ? loadAgentSession(session).then(async (chat): Promise<void> => {
@@ -1553,14 +1545,12 @@ const selectTaskSession = (sessionId: string): void => {
 const setTab = (tab: AiAssistantTab): void => {
   if (tab === 'agents' && !hasDesktopAgentTab.value) return;
 
-  markSessionInactive(activeSessionId.value);
   activeSessionId.value = null;
   activeTab.value = tab;
   activeView.value = tab === 'chats' ? 'chat' : tab;
 };
 
 const showTasks = (): void => {
-  markSessionInactive(activeSessionId.value);
   activeSessionId.value = null;
   activeTab.value = 'tasks';
   activeView.value = 'tasks';
@@ -1568,7 +1558,6 @@ const showTasks = (): void => {
 
 /** Открывает чистую форму новой задачи без привязки к ранее выбранному чату. */
 const startNewTask = (): void => {
-  markSessionInactive(activeSessionId.value);
   activeTab.value = 'tasks';
   activeView.value = 'tasks';
   activeSessionId.value = null;
@@ -1609,7 +1598,6 @@ const createSession = (
       });
   }
   if (activate) activeSessionId.value = session.id;
-  inactiveSessionIds.delete(session.id);
   return session;
 };
 
@@ -1690,7 +1678,6 @@ const sendMessage = async (
 
   const isTaskRequest = activeView.value === 'tasks';
   if (isTaskRequest) {
-    markSessionInactive(activeSessionId.value);
     activeSessionId.value = null;
   }
 
@@ -1893,13 +1880,11 @@ const deleteSession = async (sessionId: string): Promise<void> => {
   runtimeWatchers.delete(sessionId);
   runtimes.delete(sessionId);
   delete sessionActivities[sessionId];
-  inactiveSessionIds.delete(sessionId);
   const index = persisted.sessions.indexOf(session);
   if (index >= 0) persisted.sessions.splice(index, 1);
 
   if (activeSessionId.value === sessionId)
     startNewSession(session.kind === 'agent' ? 'agent' : 'chat');
-  inactiveSessionIds.delete(sessionId);
 };
 
 const toggleTask = async (taskId: string): Promise<void> => {
@@ -2048,7 +2033,6 @@ const clearSession = async (sessionId: string): Promise<void> => {
       await persistDesktopAgentMessages(chat);
       chat.error = null;
       delete sessionActivities[sessionId];
-      inactiveSessionIds.delete(sessionId);
     } catch (error) {
       showErrorNotification(getAiErrorMessage(error));
     }
@@ -2063,7 +2047,6 @@ const clearSession = async (sessionId: string): Promise<void> => {
   }
   syncSession(sessionId, runtime);
   delete sessionActivities[sessionId];
-  inactiveSessionIds.delete(sessionId);
 };
 
 const clearAll = async (): Promise<void> => {
@@ -2176,7 +2159,7 @@ export const useAiAssistant = () => {
     toggleMessagePin,
     deleteMessages,
     editMessageAndResend,
-    markSessionInactive,
+    setViewedSession,
     toggleSessionPin,
     deleteSession,
     clearSession,
