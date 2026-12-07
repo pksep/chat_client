@@ -9,6 +9,9 @@ const TASK_SESSION_ID = 'collapsed-menu-task-chat';
 const TASK_DRAFT_SESSION_ID = 'collapsed-menu-task-draft';
 
 test.beforeEach(async ({ page }, testInfo) => {
+  await page.route(/\/chat-folders(?:\?.*)?$/, route =>
+    route.fulfill({ json: [] })
+  );
   await page.route('**/conversations', route =>
     route.fulfill({
       json: {
@@ -858,13 +861,16 @@ test('убирает просмотренную задачу из панели �
     await expect(page).toHaveURL(new RegExp(`/ai/${TASK_SESSION_ID}$`));
     await expect(activityPanel).toHaveCount(0);
     await expect(toggle).toHaveCount(1);
+    releaseTaskReply();
+    await expect(
+      page.getByTestId('AI-Assistant').getByText('Готово.', { exact: true })
+    ).toBeVisible();
     await page
       .getByRole('button', {
         name: 'Чат с ИИ: Второй рабочий чат',
         exact: true
       })
       .click();
-    releaseTaskReply();
     await toggle.click();
     await expect(activityPanel.locator('.ai-activity-panel__item')).toHaveCount(
       1
