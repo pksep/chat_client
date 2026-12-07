@@ -802,8 +802,7 @@ import { getAiErrorMessage } from '../../services/aiErrorMessages';
 import { fetchAiResponseCatalog } from '../../services/aiResponseModels';
 import {
   agentChoices,
-  answerDesktopAgentPermission,
-  cancelDesktopAgentPrompt
+  answerDesktopAgentPermission
 } from '../../composables/useDesktopAgentChats';
 import VoiceMessageIcon from './VoiceMessageIcon.vue';
 import ChatSummaryIcon from './ChatSummaryIcon.vue';
@@ -913,6 +912,7 @@ const {
   setAgentModel,
   setAssistantEffort,
   sendAgentMessage,
+  stopAgentResponse: stopDesktopAgentResponse,
   activeSessionId,
   activeSession,
   pendingMessageNavigation,
@@ -1181,9 +1181,7 @@ function answerAgentPermission(allow: boolean): void {
 }
 
 function stopAgentResponse(): void {
-  const chat = activeAgentChat.value;
-  if (chat)
-    void cancelDesktopAgentPrompt(chat).catch(reportComposerSettingsError);
+  void stopDesktopAgentResponse().catch(reportComposerSettingsError);
 }
 
 // Каждый план показан в своём сообщении один раз, в последней сохранённой версии.

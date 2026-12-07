@@ -76,6 +76,8 @@ import {
   type AiActionDecision
 } from './aiActionTasks';
 import { createMastraStreamLifecycle } from './mastraStreamLifecycle';
+import { handleDesktopWorkspaceEvent, type DesktopWorkspace } from './desktop-workspace';
+import { readAgentOutput } from './desktop-agent-output';
 
 type Message = AIMessage;
 
@@ -92,6 +94,8 @@ interface UseMastraOptions {
   responseMode?: Ref<'quick' | 'advanced'>;
   modelSelection?: Readonly<Ref<ResponseModelSelection | undefined>>;
   initializeServerHistory?: boolean;
+  localHistoryKey?: string;
+  desktopWorkspace?: () => DesktopWorkspace | undefined;
 }
 
 interface ToolApprovalRequestError extends Error {
@@ -118,6 +122,8 @@ const useMastra = (options?: UseMastraOptions | false) => {
       clearMessages: async () => {},
       deleteConversation: async () => {},
       dispose: () => {},
+      stopResponse: () => {},
+      waitForHistory: async () => {},
       toggleMessagePin: async () => {},
       deleteMessages: async () => {},
       editMessageAndResend: async () => {},
@@ -171,6 +177,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
       if (
         !message.content.trim() &&
         !message.outputAttachments?.length &&
+        !message.projectFiles?.length &&
         !message.actionTask &&
         !message.pendingToolApproval
       )
@@ -178,7 +185,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
       return [{ ...message, loading: false }];
     });
     return saveChatMessages(
-      id,
+      options.localHistoryKey ?? id,
       persistedHistory,
       conversationGeneration ?? 0,
       conversationProtocol
@@ -412,6 +419,8 @@ const useMastra = (options?: UseMastraOptions | false) => {
   ): RequestContext<unknown> => {
     const requestContext = new RequestContext<Record<string, unknown>>();
     requestContext.set('interactionMode', interactionMode);
+    const workspace = options.desktopWorkspace?.();
+    if (workspace) requestContext.set('desktopWorkspaceId', workspace.id);
     if (modelChoice.selection)
       requestContext.set('modelSelection', modelChoice.selection);
     requestContext.set(
@@ -492,6 +501,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
             ? { reason: 'Пользователь отменил действие в чате.' }
             : {}),
           requestContext: {
+            desktopWorkspaceId: options.desktopWorkspace?.()?.id,
             ...(voice ? { interactionMode: voice.interactionMode } : {}),
             approvalMode:
               !voice && options.approvalMode?.value === 'automatic'
@@ -565,7 +575,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
 
   const loadHistorySnapshot = (): Promise<void> => {
     if (historySnapshotLoaded || disposed || !chatId) return Promise.resolve();
-    historySnapshotPromise ??= getChatHistorySnapshot(chatId)
+    historySnapshotPromise ??= getChatHistorySnapshot(options.localHistoryKey ?? chatId)
       .then(
         ({
           messages: initialMessages,
@@ -1264,6 +1274,8 @@ const useMastra = (options?: UseMastraOptions | false) => {
       let lastToolError: string | null = null;
       let hasAnswerAfterToolError = false;
       let stoppedForApproval = false;
+      const workspace = options.desktopWorkspace?.();
+      const handledWorkspaceOperations = new Set<string>();
 
       try {
         await processMastraEventStream(
@@ -1271,6 +1283,28 @@ const useMastra = (options?: UseMastraOptions | false) => {
           async (event): Promise<void | false> => {
             const assistantMessageIndex = responseIndex();
             if (assistantMessageIndex < 0) return false;
+            if (workspace && event.type === 'data-desktop-workspace') {
+              preparationStatus.value = 'Работаю с выбранной папкой';
+              await handleDesktopWorkspaceEvent(event, workspace, handledWorkspaceOperations, run.controller.signal, async file => {
+                const localCopy = await readAgentOutput(workspace.id, file, workspace).catch(() => null);
+                const index = responseIndex();
+                if (index < 0) return;
+
+                const next = [...messages.value];
+                const message = next[index];
+                next[index] = {
+                  ...message,
+                  projectFiles: [...(message.projectFiles ?? []).filter(item => item.path !== file.path), file],
+                  localFiles: localCopy ? [
+                    ...(message.localFiles ?? []).filter(item => item.projectPath !== file.path),
+                    { file: localCopy, projectPath: file.path }
+                  ] : message.localFiles
+                };
+                messages.value = next;
+                await saveMessages(chatId!, next);
+              });
+              return;
+            }
             const task = actionTaskFromEvent(event);
             if (task) {
               flushUiUpdates();
@@ -1414,6 +1448,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
       if (
         completedMessage &&
         !completedMessage.content.trim() &&
+        !completedMessage.projectFiles?.length &&
         !completedMessage.outputAttachments?.length &&
         !completedMessage.actionTask &&
         !pendingApproval.value
@@ -1870,6 +1905,8 @@ const useMastra = (options?: UseMastraOptions | false) => {
     clearMessages,
     deleteConversation,
     dispose,
+    stopResponse: (): void => activeResponse?.controller.abort(),
+    waitForHistory: (): Promise<void> => initializationPromise,
     toggleMessagePin,
     deleteMessages,
     editMessageAndResend,
