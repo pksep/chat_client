@@ -35,9 +35,11 @@ const prepare = async (page: Page, id: string): Promise<void> => {
       'chat_auth_session',
       JSON.stringify({
         token: 'local-ui-test',
-        user: { id: 'local-ui-test-user', name: 'Тест' }
+        user: { id: 'local-ui-test-user', name: 'Тест' },
+        source: 'chat_credentials'
       })
     );
+    if (localStorage.getItem('sep:chat:ai-assistant:v1')) return;
     localStorage.setItem(
       'sep:chat:ai-assistant:v1',
       JSON.stringify({
@@ -62,10 +64,14 @@ const send = async (
   page: Page,
   prompt = 'Создай доску основная и колонку бэклог'
 ): Promise<void> => {
-  const editor = page.locator('.ai-assistant__editor [contenteditable="true"]:visible');
+  const composer = page.locator('.ai-assistant__editor:has([contenteditable])');
+  const editor = composer.locator('[contenteditable="true"]');
+  const submit = composer.locator('.toolbar-button.right:visible');
+  await expect(page.locator('#startup-shell')).toHaveCount(0, { timeout: 30_000 });
   await expect(editor).toBeVisible({ timeout: 30_000 });
   await editor.fill(prompt);
-  await editor.press('Enter');
+  await expect(submit).toBeEnabled();
+  await submit.click();
 };
 
 const cases = [
