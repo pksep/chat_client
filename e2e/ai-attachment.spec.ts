@@ -1,5 +1,7 @@
 import { expect, test } from './fixtures/ai-history';
 
+test.use({ dismissDesktopInstall: true });
+
 const SESSION_ID = 'ai-attachment-check';
 
 test.setTimeout(90_000);

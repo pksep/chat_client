@@ -1,6 +1,8 @@
 import { expect, test, type Page } from './fixtures/ai-history';
 import type { AiActionTask } from '../src/services/aiActionTasks';
 
+test.use({ dismissDesktopInstall: true });
+
 test.setTimeout(90_000);
 async function prepare(page: Page, sessionId: string): Promise<void> {
   await page.addInitScript(id => {

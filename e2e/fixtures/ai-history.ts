@@ -3,13 +3,17 @@ export * from '@playwright/test';
 
 // Общая граница серверной истории для UI-регрессий. Тесты протокола могут
 // перекрыть этот маршрут своим ответом; настоящие бизнес-сервисы не вызываются.
-export const test = base.extend<{ aiHistory: void }>({
+export const test = base.extend<{ aiHistory: void; dismissDesktopInstall: boolean }>({
+  dismissDesktopInstall: [false, { option: true }],
   aiHistory: [
-    async ({ page }, use) => {
-      await page.addLocatorHandler(
-        page.getByRole('button', { name: 'Закрыть окно установки' }),
-        button => button.click()
-      );
+    async ({ page, dismissDesktopInstall }, use) => {
+      if (dismissDesktopInstall) {
+        await page.addLocatorHandler(
+          page.getByRole('button', { name: 'Закрыть окно установки' }),
+          button => button.click()
+        );
+      }
+
       await page.route('**/users/me/access', async route => {
         const userId = await page.evaluate(
           () =>

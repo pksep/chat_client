@@ -1,5 +1,7 @@
 import { expect, test, type Page } from './fixtures/ai-history';
 
+test.use({ dismissDesktopInstall: true });
+
 test.setTimeout(90_000);
 const unconfirmed =
   'Не удалось получить итоговый ответ. Перед повтором нужно проверить, какие действия уже выполнены.';
@@ -8,7 +10,10 @@ const error = {
   payload: { toolName: 'board_projects_get', error: {} }
 };
 
-const prepare = async (page: Page, id: string) => {
+const prepare = async (page: Page, id: string): Promise<void> => {
+  await page.route('http://127.0.0.1:65530/auth/session', route =>
+    route.fulfill({ json: { id: 'local-ui-test-user', name: 'Тест' } })
+  );
   await page.addInitScript(sessionId => {
     const url = 'http://127.0.0.1:65530';
     const config = {
@@ -57,8 +62,6 @@ const send = async (
   page: Page,
   prompt = 'Создай доску основная и колонку бэклог'
 ): Promise<void> => {
-  const stay = page.getByRole('button', { name: 'Остаться в браузере' });
-  if (await stay.isVisible().catch(() => false)) await stay.click();
   const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
   await expect(editor).toBeVisible({ timeout: 30_000 });
   await editor.locator('[contenteditable="true"]').click();

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from './fixtures/ai-history';
 
+test.use({ dismissDesktopInstall: true });
+
 test.setTimeout(90_000);
 
 const prepareAiSession = async (
