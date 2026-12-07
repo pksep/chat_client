@@ -567,18 +567,37 @@ function currentHistoryScope(): string | undefined {
   return ownerId && api ? JSON.stringify([api, ownerId]) : undefined;
 }
 
-let directoryRequest: AbortController | undefined;
+let directoryRequest: {
+  scope: string;
+  controller: AbortController;
+  promise: Promise<void>;
+} | undefined;
 
-async function refreshConversationDirectory(): Promise<void> {
-  directoryRequest?.abort();
+function refreshConversationDirectory(): Promise<void> {
   const scope = currentHistoryScope();
   const ownerId = getAuthUser()?.id ?? getChatAuthSession()?.user?.id;
-  if (!scope || !ownerId || !useChatAccess().access.value.ai) return;
+  if (!scope || !ownerId || !useChatAccess().access.value.ai) {
+    directoryRequest?.controller.abort();
+    directoryRequest = undefined;
+
+    return Promise.resolve();
+  }
+  if (directoryRequest?.scope === scope) return directoryRequest.promise;
+
+  directoryRequest?.controller.abort();
   const controller = new AbortController();
-  directoryRequest = controller;
+  const promise = loadConversationDirectory(ownerId, scope, controller.signal).finally(() => {
+    if (directoryRequest?.controller === controller) directoryRequest = undefined;
+  });
+  directoryRequest = { scope, controller, promise };
+
+  return promise;
+}
+
+async function loadConversationDirectory(ownerId: string, scope: string, signal: AbortSignal): Promise<void> {
   try {
-    const rows = await fetchAiConversationDirectory(ownerId, controller.signal);
-    if (controller.signal.aborted || currentHistoryScope() !== scope) return;
+    const rows = await fetchAiConversationDirectory(ownerId, signal);
+    if (signal.aborted || currentHistoryScope() !== scope) return;
 
     for (const row of rows.sort((a, b) => a.updatedAt - b.updatedAt)) {
       if (row.kind !== 'chat') continue;
@@ -613,8 +632,6 @@ async function refreshConversationDirectory(): Promise<void> {
     persist();
   } catch {
     // При недоступном сервере список уже открытых диалогов доступен локально.
-  } finally {
-    if (directoryRequest === controller) directoryRequest = undefined;
   }
 }
 

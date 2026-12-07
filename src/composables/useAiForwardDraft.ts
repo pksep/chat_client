@@ -145,6 +145,9 @@ export async function openForwardOrigin(
   }
 
   const assistant = useAiAssistant();
+  if (!assistant.sessions.value.some(session => session.id === origin.threadId))
+    await assistant.refreshConversationDirectory();
+
   if (
     !assistant.sessions.value.some(session => session.id === origin.threadId)
   ) {

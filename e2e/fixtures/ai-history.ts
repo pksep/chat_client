@@ -8,10 +8,12 @@ export const test = base.extend<{ aiHistory: void; dismissDesktopInstall: boolea
   aiHistory: [
     async ({ page, dismissDesktopInstall }, use) => {
       if (dismissDesktopInstall) {
-        await page.addLocatorHandler(
-          page.getByRole('button', { name: 'Закрыть окно установки' }),
-          button => button.click()
-        );
+        await page.addInitScript(() => {
+          const showModal = HTMLDialogElement.prototype.showModal;
+          HTMLDialogElement.prototype.showModal = function (): void {
+            if (!this.classList.contains('desktop-install-prompt')) showModal.call(this);
+          };
+        });
       }
 
       await page.route('**/users/me/access', async route => {

@@ -8,17 +8,6 @@ test.setTimeout(90_000);
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(sessionId => {
-    // Закрываем предложение установки сразу при открытии, до ввода в редактор.
-    new MutationObserver(() => {
-      document
-        .querySelector<HTMLDialogElement>('dialog.desktop-install-prompt[open]')
-        ?.close();
-    }).observe(document, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['open']
-    });
-
     Object.defineProperty(navigator, 'standalone', {
       configurable: true,
       value: true

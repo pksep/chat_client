@@ -62,11 +62,10 @@ const send = async (
   page: Page,
   prompt = 'Создай доску основная и колонку бэклог'
 ): Promise<void> => {
-  const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
+  const editor = page.locator('.ai-assistant__editor [contenteditable="true"]:visible');
   await expect(editor).toBeVisible({ timeout: 30_000 });
-  await editor.locator('[contenteditable="true"]').click();
-  await page.keyboard.insertText(prompt);
-  await editor.locator('.toolbar-button.right:visible').click();
+  await editor.fill(prompt);
+  await editor.press('Enter');
 };
 
 const cases = [

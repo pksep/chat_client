@@ -1,6 +1,8 @@
 <template>
   <section
     ref="assistantRoot"
+    :inert="isResolvingChatLink"
+    :aria-busy="isResolvingChatLink || undefined"
     :class="[
       'ai-assistant',
       {
@@ -831,6 +833,7 @@ import { stripHtml } from '../../utils/stripHtml';
 import { copyMessageSelection } from '../../utils/copyMessageSelection';
 import type { IMedia, ITopic } from '../interfaces/interfaces';
 import type { AiAssistantSession } from '../../composables/useAiAssistant';
+import { requireAiAccess } from '../../composables/useChatAccess';
 import ConfirmModal from '../UI/ConfirmModal.vue';
 import EditIcon from '../UI/EditIcon.vue';
 import ForwardIcon from '../UI/ForwardIcon.vue';
@@ -877,6 +880,7 @@ const getMessageHtml = (text: string): string =>
 
 const {
   sessions,
+  refreshConversationDirectory,
   hasDesktopAgentTab,
   activeView,
   activeAgentChat,
@@ -2402,13 +2406,37 @@ watch(
   { immediate: true, flush: 'post' }
 );
 
+const isResolvingChatLink = ref(false);
+
 watch(
-  () => [route.value.type, route.value.id] as const,
-  ([routeType, sessionId]) => {
+  [
+    () => route.value.type,
+    () => route.value.id,
+    getCurrentUserId,
+    () => getConfig().CHAT_API_DOMAIN
+  ],
+  async ([routeType, sessionId], _, onCleanup): Promise<void> => {
     if (routeType !== RouteTypes.AI || !sessionId) return;
 
-    const session = sessions.value.find(item => item.id === sessionId);
-    if (session) {
+    let active = true;
+    onCleanup(() => {
+      active = false;
+      isResolvingChatLink.value = false;
+    });
+
+    if (!sessions.value.some(item => item.id === sessionId)) {
+      isResolvingChatLink.value = true;
+      try {
+        await requireAiAccess();
+        if (active) await refreshConversationDirectory();
+      } catch (error) {
+        if (active) showErrorNotification(getAiErrorMessage(error));
+      }
+      if (!active) return;
+      isResolvingChatLink.value = false;
+    }
+
+    if (sessions.value.some(item => item.id === sessionId)) {
       selectSession(sessionId);
       void scrollOpenedChatToBottom();
       return;
@@ -2434,7 +2462,7 @@ watch(
 );
 
 watch([activeSessionId, activeView], ([sessionId, view]) => {
-  if (route.value.type !== RouteTypes.AI) return;
+  if (route.value.type !== RouteTypes.AI || isResolvingChatLink.value) return;
   navigateToAI(view !== 'tasks' ? sessionId : null);
 });
 

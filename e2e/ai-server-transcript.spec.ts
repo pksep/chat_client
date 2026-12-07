@@ -609,10 +609,6 @@ test('цитата сохраняется после отправки, пере�
 }, testInfo) => {
   const id = `qa-server-quote-${Date.now()}`;
   await seed(page, id);
-  const closeInstallPrompt = async (): Promise<void> => {
-    if (testInfo.project.name === 'chromium-desktop')
-      await page.locator('.desktop-install-prompt__close').click();
-  };
   const quote = { role: 'assistant', content: 'Фрагмент для ответа' };
   let generation = 0,
     currentText = '',
@@ -677,7 +673,6 @@ test('цитата сохраняется после отправки, пере�
   });
   await page.goto(`/ai/${id}`);
   await expect(answer(page, quote.content)).toBeVisible({ timeout: 30_000 });
-  await closeInstallPrompt();
   await expect(page.locator('#startup-shell')).toHaveCount(0, {
     timeout: 30_000
   });
@@ -695,7 +690,6 @@ test('цитата сохраняется после отправки, пере�
   await expect.poll(() => runs).toBe(1);
   await page.reload();
   await expect(reference).toContainText(quote.content, { timeout: 30_000 });
-  await closeInstallPrompt();
   await expect(answer(page, 'Ответ с цитатой')).not.toContainText(
     'Контекст ответа:'
   );

@@ -7,12 +7,19 @@ test('На другом устройстве видны обычные чаты 
   await page.route(api + '/config', route => route.fulfill({
     contentType: 'text/plain', body: 'VITE_CHAT_API_DOMAIN=' + api + '\nVITE_MASTRA_URL=' + ai
   }));
-  await page.route('**/conversations', route => route.fulfill({ json: {
-    ownerId, organizationId: 'company', next: null, items: [
-      { kind: 'chat', threadId: 'c', title: 'Поставка втулок', updatedAt: 1, muted: false, deleted: false },
-      { kind: 'agent', threadId: 'a', title: 'Чертежи втулок', updatedAt: 2, muted: false, deleted: false }
-    ]
-  } }));
+  let releaseDirectory!: () => void;
+  const directoryReady = new Promise<void>(resolve => {
+    releaseDirectory = resolve;
+  });
+  await page.route('**/conversations', async route => {
+    await directoryReady;
+    await route.fulfill({ json: {
+      ownerId, organizationId: 'company', next: null, items: [
+        { kind: 'chat', threadId: 'c', title: 'Поставка втулок', updatedAt: 1, muted: false, deleted: false },
+        { kind: 'agent', threadId: 'a', title: 'Чертежи втулок', updatedAt: 2, muted: false, deleted: false }
+      ]
+    } });
+  });
   const archiveRequests: string[] = [];
   page.on('request', request => {
     if (new URL(request.url()).pathname.includes('/agent-history/')) archiveRequests.push(request.url());
@@ -47,17 +54,26 @@ test('На другом устройстве видны обычные чаты 
     sessionStorage.setItem('menu-collapse', 'false');
   }, { api, ai, ownerId });
 
-  await page.goto('/ai?organization=' + encodeURIComponent(api), { waitUntil: 'domcontentloaded' });
+  const readingDirectory = page.waitForRequest('**/conversations');
+  await page.goto('/ai/c?organization=' + encodeURIComponent(api), { waitUntil: 'domcontentloaded' });
+  const assistant = page.getByTestId('AI-Assistant');
+  try {
+    await readingDirectory;
+    await expect(assistant).toHaveAttribute('aria-busy', 'true');
+    await expect(page).toHaveURL(/\/ai\/c\?/);
+  } finally {
+    releaseDirectory();
+  }
   await page.addLocatorHandler(page.getByRole('button', { name: 'Закрыть окно установки' }), async button => {
     await button.click();
   });
   const menu = page.getByTestId('AI-MenuPanel');
-  await page.getByRole('navigation').getByRole('button', { name: 'ИИ', exact: true }).click();
+  await expect(assistant.getByText('Чертёж проверен', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/ai\/c\?/);
   await expect(menu.getByText('Поставка втулок', { exact: true })).toBeVisible({ timeout: 45_000 });
   await expect(menu.getByRole('tab', { name: 'Агенты', exact: true })).toHaveCount(0);
   await expect(menu.getByText('Чертежи втулок', { exact: true })).toHaveCount(0);
   await menu.getByText('Поставка втулок', { exact: true }).click();
-  const assistant = page.getByTestId('AI-Assistant');
   await expect(assistant.getByText('Чертёж проверен', { exact: true })).toBeVisible();
   await page.reload();
   await assistant.getByRole('button', { name: /Переслано от СЭПи/ }).click();
