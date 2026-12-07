@@ -39,12 +39,20 @@
         <div v-if="activeView === 'chat'" class="ai-assistant__suggestions">
           <button
             type="button"
-            class="ai-assistant__suggestion ai-assistant__suggestion--voice"
-            @click="openVoiceMode"
+            class="ai-assistant__suggestion ai-assistant__suggestion--photo"
+            @click="photoSearchInput?.click()"
           >
-            <VoiceMessageIcon />
-            Голосовой режим
+            <Icon :name="IconNameEnum.camera" :width="18" :height="18" />
+            Поиск по фотографии
           </button>
+          <input
+            :key="composerKey"
+            ref="photoSearchInput"
+            type="file"
+            :accept="photoSearchTypes.join(',')"
+            hidden
+            @change="preparePhotoSearch"
+          />
           <button
             type="button"
             class="ai-assistant__suggestion ai-assistant__suggestion--tasks"
@@ -763,7 +771,6 @@ import {
   answerDesktopAgentPermission,
   cancelDesktopAgentPrompt
 } from '../../composables/useDesktopAgentChats';
-import VoiceMessageIcon from './VoiceMessageIcon.vue';
 import ChatSummaryIcon from './ChatSummaryIcon.vue';
 import TasksSuggestionIcon from './TasksSuggestionIcon.vue';
 import PermissionHandIcon from './PermissionHandIcon.vue';
@@ -891,7 +898,6 @@ const {
   isVoiceModalVisible,
   permissionMode,
   responseMode,
-  startVoiceCall,
   hideVoiceCall,
   stopVoiceCall,
   startNewSession,
@@ -1169,6 +1175,46 @@ const queueComposerFiles = async (
   }
 };
 
+const photoSearchInput = ref<HTMLInputElement | null>(null);
+const photoSearchTypes = ['image/jpeg', 'image/png', 'image/webp'];
+const photoSearchPrompt =
+  'Найди деталь по этой фотографии через фотопоиск ERP. Покажи найденные карточки со ссылками.';
+
+async function preparePhotoSearch(event: Event): Promise<void> {
+  const input = event.currentTarget;
+  if (!(input instanceof HTMLInputElement) || input !== photoSearchInput.value) {
+    return;
+  }
+
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+
+  if (!photoSearchTypes.includes(file.type)) {
+    showErrorNotification(
+      'Для поиска выберите фотографию в формате JPEG, PNG или WebP.'
+    );
+    return;
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    showErrorNotification('Для поиска выберите фотографию размером до 10 МБ.');
+    return;
+  }
+
+  try {
+    validateAiAttachments([file]);
+    if (!stripHtml(draft.value).includes(photoSearchPrompt)) {
+      appendToDraft(photoSearchPrompt);
+    }
+    await nextTick();
+    if (input === photoSearchInput.value) {
+      await contentEditorRef.value?.queueAttachFiles([file], true);
+    }
+  } catch (error) {
+    showErrorNotification(error);
+  }
+}
+
 useIosPwaFilePicker(composerHost, queueComposerFiles, validateAiAttachments);
 const scrollRef = ref<HTMLElement | null>(null);
 const isShowScrollToBottomButton = ref(false);
@@ -1337,11 +1383,6 @@ const voiceQueueNotice = ref('');
 const voiceAssistantExpression = ref<AiAvatarExpression>('standard');
 let voiceConversation: VoiceConversation | undefined;
 const voiceActionFeedback = new VoiceActionFeedback();
-
-/** Открывает голосовой режим непосредственно из пользовательского клика. */
-const openVoiceMode = (): void => {
-  startVoiceCall();
-};
 
 /** Сворачивает окно, сохраняя активный голосовой разговор. */
 const hideVoiceMode = (): void => {

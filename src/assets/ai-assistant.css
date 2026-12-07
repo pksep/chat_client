@@ -636,7 +636,7 @@
   box-shadow: 0 4px 12px rgb(83 119 187 / 8%);
 }
 
-.ai-assistant__suggestion--voice,
+.ai-assistant__suggestion--photo,
 .ai-assistant__suggestions--agent > .ai-assistant__suggestion:first-child {
   grid-column: 1 / -1;
   justify-self: center;
@@ -658,7 +658,7 @@
   flex: 0 0 16px;
 }
 
-.ai-assistant__suggestion--voice > svg {
+.ai-assistant__suggestion--photo > svg {
   width: 18px;
   height: 18px;
   flex-basis: 18px;
@@ -2002,7 +2002,7 @@
     line-height: 20px;
   }
 
-  .ai-assistant__suggestion--voice {
+  .ai-assistant__suggestion--photo {
     grid-column: 1;
     grid-row: 1;
   }

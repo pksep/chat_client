@@ -1,9 +1,9 @@
 import { expect, test } from './fixtures/ai-history';
 
-const AI_SESSION_ID = 'ai-minimized-call';
+test.use({ dismissDesktopInstall: true });
 
 test.beforeEach(async ({ page }) => {
-  await page.addInitScript(sessionId => {
+  await page.addInitScript(() => {
     const organizationUrl = 'http://127.0.0.1:65530';
     const config = {
       CHAT_MASTRA_URL: 'http://127.0.0.1:4111',
@@ -24,34 +24,37 @@ test.beforeEach(async ({ page }) => {
         user: { id: 'local-ui-test-user', name: 'Тест' }
       })
     );
-    localStorage.setItem(
-      'sep:chat:ai-assistant:v1',
-      JSON.stringify({
-        sessions: [
-          {
-            id: sessionId,
-            title: 'Разговор с ИИ',
-            description: 'Тест свёрнутого звонка',
-            time: '10:00',
-            messages: []
-          }
-        ],
-        tasks: [],
-        permissionMode: 'ask'
-      })
-    );
     Object.defineProperty(navigator, 'mediaDevices', {
       configurable: true,
       value: {
         getUserMedia: () => new Promise<MediaStream>(() => undefined)
       }
     });
-  }, AI_SESSION_ID);
+  });
 });
 
 test('показывает обычный чат при свёрнутом голосовом разговоре с ИИ', async ({
   page
 }, testInfo) => {
+  await page.route('**/api/agents/generalAgent/stream*', route =>
+    route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'data: {"type":"text-delta","payload":{"text":"Готово"}}\n\ndata: {"type":"finish"}\n\n'
+    })
+  );
+  await page.route('**/conversations/*/info*', route =>
+    route.fulfill({
+      json: {
+        threadId: new URL(route.request().url()).pathname.split('/').at(-2),
+        title: 'Разговор с ИИ',
+        ownerId: 'local-ui-test-user',
+        organizationId: 'company',
+        generation: 0,
+        deleted: false,
+        muted: false
+      }
+    })
+  );
   await page.goto('/ai?agentPreview=1');
 
   if (testInfo.project.name === 'chromium-mobile') {
@@ -68,12 +71,19 @@ test('показывает обычный чат при свёрнутом го�
   await expect(
     page.getByTestId('ChatContainer-ChatContainer-Header-Header-CallIcon')
   ).toHaveCount(0);
-  await assistant.getByRole('button', { name: 'Голосовой режим' }).click();
+  const composer = assistant.locator('.ai-assistant__editor:visible');
+  await composer.locator('.ProseMirror').fill('Начать разговор');
+  await composer.locator('.toolbar-button.right:visible').click();
+  await expect(assistant.locator('.ai-assistant__answer')).toContainText(
+    'Готово'
+  );
+  await page.getByRole('button', { name: 'Информация об ИИ-чате' }).click();
+  await page.getByRole('button', { name: 'Звонок', exact: true }).click();
   const voiceDialog = page.getByRole('dialog', { name: 'Голосовой режим' });
   await expect(voiceDialog).toBeVisible();
   await voiceDialog
     .getByRole('button', { name: 'Свернуть разговор' })
-    .click({ force: true });
+    .click();
   await expect(voiceDialog).toBeHidden();
   await expect(page.locator('.chat__header-active-call')).toBeVisible();
 
@@ -94,9 +104,9 @@ test('показывает обычный чат при свёрнутом го�
     page.locator('.ai-assistant__permission-control:visible')
   ).toHaveCount(0);
 
-  await page.locator('.chat__header-active-call').click({ force: true });
+  await page.locator('.chat__header-active-call').click();
   await expect(voiceDialog).toBeVisible();
   await voiceDialog
     .getByRole('button', { name: 'Закрыть голосовой режим' })
-    .click({ force: true });
+    .click();
 });

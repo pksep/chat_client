@@ -1,4 +1,4 @@
-import { expect, test, type Page } from './fixtures/ai-history';
+import { expect, test, type FileChooser, type Page } from './fixtures/ai-history';
 import { stickerPreviewBytes as png } from './fixtures/sticker-catalog';
 import { desktopApi as api, openDesktopAi } from './fixtures/desktop-ai';
 
@@ -47,6 +47,99 @@ async function expectPngPreview(page: Page): Promise<void> {
   );
   expect(Buffer.from(bytes)).toEqual(png);
 }
+
+async function mockChatImageUpload(page: Page): Promise<string> {
+  const uploadUrl = api + '/media/encrypted-upload/ai-attachments/photo.png';
+  const reference = {
+    name: 'фото.png',
+    size: png.length,
+    contentType: 'image/png',
+    transferToken: 'x'.repeat(64),
+    expiresAt: Date.now() + 60_000
+  };
+  await page.route('**/media/ai-attachments/upload-target', route =>
+    route.fulfill({ json: { uploadUrl, attachmentToken: 'test-stage' } })
+  );
+  await page.route(uploadUrl, route =>
+    route.fulfill({ status: 200, body: '' })
+  );
+  await page.route('**/media/ai-attachments/complete', route =>
+    route.fulfill({ json: reference })
+  );
+  await page.route('**/media/ai-attachments/content', route =>
+    route.fulfill({ contentType: 'image/png', body: png })
+  );
+  await page.route('**/api/agents/generalAgent/stream*', route =>
+    route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'data: {"type":"finish"}\n\n'
+    })
+  );
+
+  return uploadUrl;
+}
+
+test('Быстрый фотопоиск отправляет выбранное фото и запрос в ERP', async ({
+  page
+}) => {
+  const quickSearch = page.getByRole('button', {
+    name: 'Поиск по фотографии',
+    exact: true
+  });
+  const editor = page.locator('.ai-assistant__editor .ProseMirror:visible');
+  const preview = page.locator('dialog.attach-modal-container[open]');
+  await expect(
+    page.getByRole('button', { name: 'Голосовой режим', exact: true })
+  ).toHaveCount(0);
+  for (const width of [1100, 390]) {
+    await page.setViewportSize({ width, height: 830 });
+    await expect(quickSearch).toBeInViewport();
+    const top = await quickSearch.boundingBox();
+    const tasks = await page
+      .getByRole('button', { name: 'Мои задачи на сегодня' })
+      .boundingBox();
+    expect(top!.y + top!.height).toBeLessThanOrEqual(tasks!.y);
+  }
+  await editor.fill('Нужен артикул');
+  const choose = async (
+    files: Parameters<FileChooser['setFiles']>[0]
+  ): Promise<void> => {
+    const picker = page.waitForEvent('filechooser');
+    await quickSearch.click();
+    await (await picker).setFiles(files);
+  };
+  await choose([]);
+  await expect(editor).toHaveText('Нужен артикул');
+  await choose({
+    name: 'текст.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('abc')
+  });
+  await expect(preview).toHaveCount(0);
+  await expect(editor).toHaveText('Нужен артикул');
+  await choose({ name: 'фото.png', mimeType: 'image/png', buffer: png });
+  await expectPngPreview(page);
+  const uploadUrl = await mockChatImageUpload(page);
+  const upload = page.waitForRequest(uploadUrl);
+  const stream = page.waitForRequest('**/api/agents/generalAgent/stream*');
+  await preview.locator('.attach-modal button.right').click();
+  expect((await upload).postDataBuffer()).toEqual(png);
+  const body = (await stream).postDataJSON();
+  expect(body.requestContext.attachments).toMatchObject([
+    {
+      name: 'фото.png',
+      contentType: 'image/png',
+      transferToken: 'x'.repeat(64)
+    }
+  ]);
+  expect(JSON.stringify(body.messages)).toContain(
+    'Найди деталь по этой фотографии через фотопоиск ERP'
+  );
+  expect(JSON.stringify(body.messages)).toContain('Нужен артикул');
+  await expect(
+    page.locator('.ai-assistant__message--user').last()
+  ).toContainText('по этой фотографии');
+});
 
 for (const tab of ['Чаты', 'Агенты']) {
   test(`Перетаскивание в зоны файла и фото, ${tab}`, async ({ page }) => {
@@ -121,33 +214,7 @@ for (const tab of ['Чаты', 'Агенты']) {
     ).setFiles({ name: 'фото.png', mimeType: 'image/png', buffer: png });
     await expectPngPreview(page);
     if (tab === 'Чаты') {
-      const uploadUrl =
-        api + '/media/encrypted-upload/ai-attachments/photo.png';
-      const reference = {
-        name: 'фото.png',
-        size: png.length,
-        contentType: 'image/png',
-        transferToken: 'x'.repeat(64),
-        expiresAt: Date.now() + 60_000
-      };
-      await page.route('**/media/ai-attachments/upload-target', route =>
-        route.fulfill({ json: { uploadUrl, attachmentToken: 'test-stage' } })
-      );
-      await page.route(uploadUrl, route =>
-        route.fulfill({ status: 200, body: '' })
-      );
-      await page.route('**/media/ai-attachments/complete', route =>
-        route.fulfill({ json: reference })
-      );
-      await page.route('**/media/ai-attachments/content', route =>
-        route.fulfill({ contentType: 'image/png', body: png })
-      );
-      await page.route('**/api/agents/generalAgent/stream*', route =>
-        route.fulfill({
-          contentType: 'text/event-stream',
-          body: 'data: {"type":"finish"}\n\n'
-        })
-      );
+      const uploadUrl = await mockChatImageUpload(page);
       const upload = page.waitForRequest(uploadUrl);
       const prompt = page.waitForRequest('**/api/agents/generalAgent/stream*');
       await page.locator('.attach-modal button.right').click();
@@ -156,9 +223,9 @@ for (const tab of ['Чаты', 'Агенты']) {
         (await prompt).postDataJSON().requestContext.attachments
       ).toMatchObject([
         {
-          name: reference.name,
-          contentType: reference.contentType,
-          transferToken: reference.transferToken
+          name: 'фото.png',
+          contentType: 'image/png',
+          transferToken: 'x'.repeat(64)
         }
       ]);
     } else {

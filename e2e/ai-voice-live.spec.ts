@@ -67,6 +67,19 @@ test('голос проходит через SpeechKit, обычный аген�
     { token: credentials.accessToken, user: credentials.user, organization }
   );
 
+  await page.goto(
+    `${baseUrl}/ai?organization=${encodeURIComponent(organization)}`
+  );
+  const composer = page.locator('.ai-assistant__editor:visible');
+  await composer
+    .locator('.ProseMirror')
+    .fill('Проверка голосового звонка. Ответь «Готово».');
+  await composer.locator('.toolbar-button.right:visible').click();
+  await expect(page.locator('.ai-assistant__answer').last()).toContainText(
+    /готово/i,
+    { timeout: 60_000 }
+  );
+
   const metrics = {
     modelStatus: 0,
     modelRequests: 0,
@@ -102,12 +115,8 @@ test('голос проходит через SpeechKit, обычный аген�
     }
   });
 
-  await page.goto(
-    `${baseUrl}/ai?organization=${encodeURIComponent(organization)}`
-  );
-  await page
-    .getByRole('button', { name: 'Голосовой режим', exact: true })
-    .click({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'Информация об ИИ-чате' }).click();
+  await page.getByRole('button', { name: 'Звонок', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Голосовой режим' });
   await expect(dialog).toBeVisible();
   await expect.poll(() => metrics.modelRequests, { timeout: 40_000 }).toBe(1);
