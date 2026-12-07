@@ -1121,11 +1121,6 @@
   box-sizing: border-box;
 }
 
-.ai-assistant__selected-messages .selected-messages-content {
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  gap: 8px;
-}
-
 .ai-assistant__approval button {
   height: 30px;
   padding: 5px 9px;

@@ -4,42 +4,13 @@
     class="selected-messages"
     :data-testid="`${props.dataTestid}-SelectedMessages`"
   >
-    <div
-      class="selected-messages-content"
-      :data-testid="`${props.dataTestid}-SelectedMessages-Container`"
-    >
-      <Button
-        class="selected-messages-content__action selected-messages-content__action--danger"
-        aria-label="Удалить"
-        :style="{ visibility: isDeletableMessages ? 'visible' : 'hidden' }"
-        :type="ButtonTypeEnum.outline"
-        :size="SizesEnum.small"
-        :data-testid="`${props.dataTestid}-SelectedMessages-DeleteButton`"
-        @click="openDeleteConfirm"
-      >
-        <Icon :name="IconNameEnum.deleteSmall" :width="16" :height="16" />
-        <span class="selected-messages-content__action__title">Удалить</span>
-      </Button>
-
-      <div
-        class="selected-messages-content__title"
-        :data-testid="`${props.dataTestid}-SelectedMessages-Title`"
-      >
-        Выбрано {{ selectedMessageCount }} сообщения
-      </div>
-
-      <Button
-        class="selected-messages-content__action"
-        aria-label="Переслать"
-        :type="ButtonTypeEnum.outline"
-        :size="SizesEnum.small"
-        :data-testid="`${props.dataTestid}-SelectedMessages-ForwardButton`"
-        @click="forwardModalOpen = true"
-      >
-        <ForwardIcon :width="16" :height="16" />
-        <span class="selected-messages-content__action__title">Переслать</span>
-      </Button>
-    </div>
+    <SelectedMessagesActions
+      :count="selectedMessageCount"
+      :can-delete="isDeletableMessages"
+      :data-testid="props.dataTestid"
+      @delete="openDeleteConfirm"
+      @forward="forwardModalOpen = true"
+    />
   </div>
 
   <ConfirmModal
@@ -61,16 +32,9 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue';
-import {
-  Button,
-  ButtonTypeEnum,
-  Icon,
-  IconNameEnum,
-  SizesEnum
-} from '@pksep/yui';
 import ConfirmModal from '../UI/ConfirmModal.vue';
 import ForwardModal from '../Messages/ForwardModal.vue';
-import ForwardIcon from '../UI/ForwardIcon.vue';
+import SelectedMessagesActions from './SelectedMessagesActions.vue';
 import { useUrlWatcher } from '../../composables/navigation';
 import { getAuthUser } from '../../composables/useAuth';
 import { deleteMessageChat } from '../../services/useChat';

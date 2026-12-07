@@ -1,84 +1,11 @@
 import { expect, test, type Page } from './fixtures/ai-history';
 import { stickerPreviewBytes as png } from './fixtures/sticker-catalog';
-
-const api = 'http://127.0.0.1:65530';
+import { desktopApi as api, openDesktopAi } from './fixtures/desktop-ai';
 
 test.beforeEach(async ({ page, isMobile }) => {
   test.skip(isMobile, 'Проверка настольного раздела ИИ');
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.route(api + '/config', route =>
-    route.fulfill({
-      contentType: 'text/plain',
-      body: `VITE_CHAT_API_DOMAIN=${api}\nVITE_MASTRA_URL=http://127.0.0.1:4111`
-    })
-  );
-  await page.route(api + '/auth/session', route =>
-    route.fulfill({
-      json: { id: 'local-ui-test-user', name: 'Тест' }
-    })
-  );
-  await page.addInitScript(url => {
-    localStorage.setItem('chat_runtime_last_organization', url);
-    localStorage.setItem(
-      'chat_runtime_organizations',
-      JSON.stringify([
-        {
-          url,
-          config: {
-            CHAT_API_DOMAIN: url,
-            CHAT_MASTRA_URL: 'http://127.0.0.1:4111'
-          }
-        }
-      ])
-    );
-    localStorage.setItem(
-      'chat_auth_session',
-      JSON.stringify({
-        token: 'qa-only-token',
-        source: 'chat_credentials',
-        user: { id: 'local-ui-test-user', name: 'Тест' }
-      })
-    );
-    sessionStorage.setItem('menu-collapse', 'false');
-    Object.defineProperties(window, {
-      isTauri: { value: true },
-      __TAURI_INTERNALS__: {
-        value: {
-          metadata: {
-            currentWindow: { label: 'main' },
-            currentWebview: { label: 'main' }
-          },
-          transformCallback: (): number => 0,
-          unregisterCallback: (): void => {},
-          invoke: async (
-            command: string,
-            args: { attachments?: unknown } = {}
-          ): Promise<unknown> => {
-            if (command === 'get_telemetry_os') return 'windows';
-            if (command === 'desktop_agent_models') return { models: [] };
-            if (command === 'desktop_agent_pick_directory')
-              return {
-                directory: 'C:/Projects/Example',
-                sessionId: 'image-test',
-                configOptions: []
-              };
-            if (command === 'desktop_agent_prompt') {
-              sessionStorage.setItem(
-                'test-agent-images',
-                JSON.stringify(args.attachments)
-              );
-              return { stopReason: 'end_turn', responseText: 'Получено' };
-            }
-            return null;
-          }
-        }
-      }
-    });
-  }, api);
-  await page.goto('/ai?organization=' + encodeURIComponent(api));
-  await expect(page.locator('.ai-assistant__editor .ProseMirror')).toBeVisible({
-    timeout: 30_000
-  });
+  await openDesktopAi(page);
 });
 
 async function pasteHtml(

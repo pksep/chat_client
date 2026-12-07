@@ -355,41 +355,13 @@
       v-if="isSelectionMode"
       class="selected-messages ai-assistant__selected-messages"
     >
-      <div class="selected-messages-content">
-        <Button
-          v-if="canDeleteSelectedMessages"
-          class="selected-messages-content__action selected-messages-content__action--danger"
-          :type="ButtonTypeEnum.outline"
-          :size="SizesEnum.small"
-          @click="requestDeleteSelectedMessages"
-        >
-          <Icon :name="IconNameEnum.deleteSmall" :width="16" :height="16" />
-          <span class="selected-messages-content__action__title">Удалить</span>
-        </Button>
-        <div class="selected-messages-content__title">
-          Выбрано: {{ selectedMessages.length }}
-        </div>
-        <Button
-          class="selected-messages-content__action"
-          :type="ButtonTypeEnum.outline"
-          :size="SizesEnum.small"
-          @click="openSelectedMessagesForward"
-        >
-          <ForwardIcon :width="16" :height="16" />
-          <span class="selected-messages-content__action__title"
-            >Переслать</span
-          >
-        </Button>
-        <Button
-          class="selected-messages-content__action"
-          :type="ButtonTypeEnum.outline"
-          :size="SizesEnum.small"
-          aria-label="Отменить выбор"
-          @click="clearMessageSelection"
-        >
-          <Icon :name="IconNameEnum.crossLarge" />
-        </Button>
-      </div>
+      <SelectedMessagesActions
+        :count="selectedMessages.length"
+        :can-delete="canDeleteSelectedMessages"
+        data-testid="AI-Assistant"
+        @delete="requestDeleteSelectedMessages"
+        @forward="openSelectedMessagesForward"
+      />
     </div>
 
     <div
@@ -764,6 +736,7 @@ import {
   ref,
   watch
 } from 'vue';
+import { onKeyStroke } from '@vueuse/core';
 import {
   Button,
   ButtonTypeEnum,
@@ -839,6 +812,7 @@ import EditIcon from '../UI/EditIcon.vue';
 import ForwardIcon from '../UI/ForwardIcon.vue';
 import ReplyIcon from '../UI/ReplyIcon.vue';
 import ForwardModal from '../Messages/ForwardModal.vue';
+import SelectedMessagesActions from '../Header/SelectedMessagesActions.vue';
 import MessageBubbleFiles from '../Messages/MessageBubbleFiles.vue';
 import AiAgentPhotos from './AiAgentPhotos.vue';
 import { revealAgentFile } from '../../services/desktop-agent-output';
@@ -1290,6 +1264,7 @@ const restoreComposerFiles = async (key: string) => {
 };
 const forwardModalOpen = ref(false);
 const forwardMessages = ref<AiAssistantMessage[]>([]);
+let forwardTopicRequest: AbortController | undefined;
 const pendingDeleteMessageIds = ref<string[]>([]);
 const activeForwardDraft = computed(() =>
   pendingAiForwardDraft.value?.sessionId === activeSessionId.value
@@ -1950,6 +1925,22 @@ const clearMessageSelection = (): void => {
   focusComposer();
 };
 
+onKeyStroke('Escape', event => {
+  if (
+    event.defaultPrevented ||
+    route.value.type !== RouteTypes.AI ||
+    !isSelectionMode.value ||
+    forwardModalOpen.value ||
+    pendingDeleteMessageIds.value.length ||
+    contextMessage.value ||
+    document.querySelector('dialog[open]')
+  ) {
+    return;
+  }
+
+  clearMessageSelection();
+});
+
 useBackButtonHandler(
   () => route.value.type === RouteTypes.AI,
   () => {
@@ -2022,6 +2013,7 @@ const openSelectedMessagesForward = (): void => {
 
 /** Закрывает выбор получателя и очищает подготовленную пересылку. */
 const closeForwardModal = (): void => {
+  forwardTopicRequest?.abort();
   forwardModalOpen.value = false;
   forwardMessages.value = [];
   focusComposer();
@@ -2048,12 +2040,19 @@ const handleForwardTopic = async (topic: ITopic): Promise<void> => {
     clearMessageSelection();
     return;
   }
+  forwardTopicRequest?.abort();
+  const request = new AbortController();
+  forwardTopicRequest = request;
   try {
     const { fetchAiConversationInfo } = await import(
       '../../services/aiConversationInfo'
     );
-    const info = await fetchAiConversationInfo(threadId);
-    if (!forwardModalOpen.value || activeSessionId.value !== threadId) return;
+    const info = await fetchAiConversationInfo(
+      threadId,
+      undefined,
+      request.signal
+    );
+    if (request.signal.aborted || activeSessionId.value !== threadId) return;
     openMessageDraft(topic, formatForwardDraft(messages), {
       threadId: info.threadId,
       ownerId: info.ownerId,
@@ -2061,10 +2060,13 @@ const handleForwardTopic = async (topic: ITopic): Promise<void> => {
       title: info.title || activeSession.value?.title || 'СЭПи'
     });
   } catch {
+    if (request.signal.aborted) return;
     showErrorNotification(
       'Не удалось проверить исходный ИИ-диалог. Повторите пересылку позже.'
     );
     return;
+  } finally {
+    if (forwardTopicRequest === request) forwardTopicRequest = undefined;
   }
   closeForwardModal();
   clearMessageSelection();
@@ -2489,6 +2491,7 @@ watch(
       void restoreComposerFiles(key);
     }
     isUploadingAttachments.value = composerSubmissions.has(key);
+    if (forwardModalOpen.value) closeForwardModal();
     closeMessageContextMenu();
     closePinnedMessageUnpinModal();
     clearMessageHighlight();
@@ -2566,6 +2569,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  forwardTopicRequest?.abort();
   isAssistantMounted = false;
   window.removeEventListener('focus', refreshResponseModelNames);
   document.removeEventListener('change', handleComposerFileChange, true);

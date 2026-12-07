@@ -1110,7 +1110,7 @@ const handleForwardMessage = (topic: ITopic) => {
   if (isSelectionContextMenu.value) {
     openForwardDraft(topic, selectedMessages.value);
     clearSelectedMessages();
-    closePopoverState();
+    handleCloseForwardModal();
     return;
   }
 
@@ -1122,7 +1122,7 @@ const handleForwardMessage = (topic: ITopic) => {
     message,
     topic
   });
-  closePopoverState();
+  handleCloseForwardModal();
 };
 
 const handleForwardMessageToAi = (session: AiAssistantSession): void => {
@@ -1137,7 +1137,7 @@ const handleForwardMessageToAi = (session: AiAssistantSession): void => {
   }
 
   if (isSelectionContextMenu.value) clearSelectedMessages();
-  closePopoverState();
+  handleCloseForwardModal();
 };
 
 const handleSelectMessage = () => {
