@@ -129,14 +129,8 @@ test('раздел агентов доступен только в настол�
   }
 });
 
-async function dismissDesktopInstallPrompt(page: Page, isMobile = false): Promise<void> {
-  if (!isMobile)
-    await page.getByRole('button', { name: 'Закрыть окно установки' }).click();
-}
-
 test('показывает провайдера тегом и ищет модель по названию и провайдеру', async ({
-  page,
-  isMobile
+  page
 }): Promise<void> => {
   await prepareAiSession(page);
   await page.route('**/response-models', route =>
@@ -166,7 +160,6 @@ test('показывает провайдера тегом и ищет моде�
   );
 
   await page.goto('/ai' + organizationQuery);
-  await dismissDesktopInstallPrompt(page, isMobile);
   const trigger = page.locator('.ai-composer-settings__trigger:visible');
   const badge = '.ai-composer-settings__provider';
   await expect(trigger).toHaveAttribute('title', 'Sol (Preview)', {
@@ -209,10 +202,45 @@ test('показывает провайдера тегом и ищет моде�
   await expect(selected.locator(':scope > svg')).toHaveCount(0);
 });
 
+test('первый запрос сводки дожидается выбора доступной модели', async ({ page }) => {
+  await prepareAiSession(page);
+  let releaseCatalog!: () => void;
+  const catalogReady = new Promise<void>(resolve => { releaseCatalog = resolve; });
+  const calls: string[] = [];
+  await page.route('**/response-models', async route => {
+    await catalogReady;
+    await route.fulfill({ json: {
+      defaults: { quick: 'unavailable', advanced: 'unavailable' },
+      models: [{ id: 'available', name: 'Доступная модель', efforts: [] }]
+    } });
+  });
+  await page.route('**/api/agents/generalAgent/stream*', async route => {
+    calls.push(route.request().postDataJSON().requestContext.modelSelection?.id);
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'data: {"type":"text-delta","payload":{"text":"Сегодня сообщений нет."}}\n\ndata: {"type":"finish"}\n\n'
+    });
+  });
+  const requested = page.waitForRequest('**/response-models');
+  await page.goto('/ai' + organizationQuery);
+  await requested;
+  const editor = page.locator('.ai-assistant__editor .ProseMirror:visible');
+  await editor.fill('Дай сводку по чатам за сегодня');
+  try {
+    await editor.press('Enter');
+    await expect(page.getByTestId('AI-Assistant').locator('.ai-assistant__message--user')).toContainText('Дай сводку');
+    expect(calls).toEqual([]);
+  } finally {
+    releaseCatalog();
+  }
+
+  await expect(page.getByText('Сегодня сообщений нет.', { exact: true }).first()).toBeVisible();
+  expect(calls).toEqual(['available']);
+});
+
 for (const theme of ['theme-light', 'theme-dark']) {
   test(`сохраняет модель и уровень для следующего сообщения (${theme})`, async ({
-    page,
-    isMobile
+    page
   }, testInfo) => {
     const requests: Array<Record<string, unknown>> = [];
     await prepareAiSession(page);
@@ -240,7 +268,6 @@ for (const theme of ['theme-light', 'theme-dark']) {
     });
 
     await page.goto('/ai' + organizationQuery);
-    await dismissDesktopInstallPrompt(page, isMobile);
 
     const trigger = page.locator('.ai-composer-settings__trigger:visible');
     const selectModel = async (name: string): Promise<void> => {
@@ -320,7 +347,6 @@ for (const theme of ['theme-light', 'theme-dark']) {
     await expect(page.locator('.ai-assistant__thinking')).toHaveCount(0);
 
     await page.reload();
-    await dismissDesktopInstallPrompt(page, isMobile);
     await expect(trigger).toContainText('Модель А', { timeout: 30_000 });
     await selectModel('Модель Б');
     await expect(trigger).toContainText('Лёгкий');

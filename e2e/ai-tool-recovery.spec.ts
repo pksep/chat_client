@@ -39,6 +39,7 @@ const prepare = async (page: Page, id: string) => {
         sessions: [
           {
             id: sessionId,
+            historyScope: JSON.stringify([url, 'local-ui-test-user']),
             title: 'Проверка результата',
             description: 'Тест',
             time: '10:00',
@@ -52,17 +53,29 @@ const prepare = async (page: Page, id: string) => {
   }, id);
 };
 
-const send = async (page: Page) => {
+const send = async (
+  page: Page,
+  prompt = 'Создай доску основная и колонку бэклог'
+): Promise<void> => {
   const stay = page.getByRole('button', { name: 'Остаться в браузере' });
   if (await stay.isVisible().catch(() => false)) await stay.click();
-  const editor = page.locator('.ai-assistant__editor');
+  const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
   await expect(editor).toBeVisible({ timeout: 30_000 });
   await editor.locator('[contenteditable="true"]').click();
-  await page.keyboard.insertText('Создай доску основная и колонку бэклог');
+  await page.keyboard.insertText(prompt);
   await editor.locator('.toolbar-button.right:visible').click();
 };
 
 const cases = [
+  {
+    name: 'при сбое чтения переписки сообщает, почему сводка недоступна',
+    prompt: 'Дай сводку по чатам за сегодня',
+    events: [
+      { type: 'tool-error', payload: { toolName: 'chat_messages_list', error: 'Invalid tool input' } },
+      { type: 'finish' }
+    ],
+    expected: 'Не удалось прочитать переписку за выбранный период. Полная сводка недоступна.'
+  },
   {
     name: 'не считает структурированную ошибку инструмента успешным результатом',
     events: [
@@ -153,7 +166,7 @@ for (const scenario of cases) {
       })
     );
     await page.goto(`/ai/${id}`);
-    await send(page);
+    await send(page, scenario.prompt);
     const message = page.locator(
       '.ai-assistant__message--assistant .message-content__html'
     );

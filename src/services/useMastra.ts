@@ -90,7 +90,7 @@ interface UseMastraOptions {
   baseUrl?: string;
   approvalMode?: Ref<'ask' | 'automatic'>;
   responseMode?: Ref<'quick' | 'advanced'>;
-  modelSelection?: Readonly<Ref<ResponseModelSelection | undefined>>;
+  resolveMessageModel?: () => Promise<ResponseModelSelection | undefined>;
   initializeServerHistory?: boolean;
 }
 
@@ -797,13 +797,16 @@ const useMastra = (options?: UseMastraOptions | false) => {
     voice?: VoiceReplyOptions,
     localMessageId?: string
   ): Promise<void> => {
-    const modelChoice: MessageModelChoice = {
-      mode: options.responseMode?.value ?? 'quick',
-      selection: options.modelSelection?.value
-    };
-
     await requireAiAccess();
     if (disposed || !input.trim()) return;
+
+    const selection = await options.resolveMessageModel?.();
+    if (disposed || abortSignal?.aborted) return;
+
+    const modelChoice: MessageModelChoice = {
+      mode: options.responseMode?.value ?? 'quick',
+      selection
+    };
 
     lastError.value = null;
 

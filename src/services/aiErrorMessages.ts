@@ -6,7 +6,7 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null;
 
-const isSafeMessage = (value: unknown): value is string =>
+export const isSafeAiErrorMessage = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.length > 0 &&
   value.length <= 700 &&
@@ -26,7 +26,7 @@ export const getAiErrorMessage = (
   if (
     typeof body?.code === 'string' &&
     /^(AI_|DAILY_USAGE_)/u.test(body.code) &&
-    isSafeMessage(body.userMessage)
+    isSafeAiErrorMessage(body.userMessage)
   )
     return body.userMessage;
   const rawMessage =
@@ -63,7 +63,7 @@ export const getAiErrorMessage = (
     return 'Запрос слишком большой. Можно прикрепить до 10 файлов, каждый размером до 50 МБ.';
   if (/V2 models/iu.test(rawMessage))
     return 'Эта версия модели не поддерживается. Выберите другую модель.';
-  if (isSafeMessage(rawMessage)) return rawMessage;
+  if (isSafeAiErrorMessage(rawMessage)) return rawMessage;
   if (status === 400 || status === 422)
     return 'Не удалось принять запрос. Проверьте текст и вложения; если ошибка повторяется, обратитесь в поддержку.';
   if (

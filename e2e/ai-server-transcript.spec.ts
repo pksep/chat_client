@@ -37,6 +37,7 @@ const seed = async (page: Page, id: string | null): Promise<void> => {
           sessions: [
             {
               id: sessionId,
+              historyScope: JSON.stringify([url, 'local-ui-test-user']),
               title: 'Серверная переписка',
               description: 'Тест',
               time: '10:00',
@@ -274,7 +275,7 @@ test('смешанная история сохраняет порядок пос
   }, id);
   await page.reload();
   await expect(answer(page, 'Старый ответ')).toBeVisible({ timeout: 30_000 });
-  const editor = page.locator('.ai-assistant__editor');
+  const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
   await editor.locator('[contenteditable="true"]').fill('Новый вопрос');
   await editor.locator('.toolbar-button.right:visible').click();
   const texts = page.locator(
@@ -333,7 +334,7 @@ test('неполный серверный ответ сохраняет запр
   await expect(page.locator('#startup-shell')).toHaveCount(0, {
     timeout: 30_000
   });
-  const editor = page.locator('.ai-assistant__editor');
+  const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
   await editor.locator('[contenteditable="true"]').fill(input);
   await editor.locator('.toolbar-button.right:visible').click();
 
@@ -408,7 +409,7 @@ test('ошибки трёх запросов остаются после сво�
   await expect(page.locator('#startup-shell')).toHaveCount(0, {
     timeout: 30_000
   });
-  const editor = page.locator('.ai-assistant__editor');
+  const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
   const bubbles = page.locator('.ai-assistant__message');
   const questions = ['Первый вопрос', 'Второй вопрос', 'Третий вопрос'];
 
@@ -578,7 +579,7 @@ for (const localProtocol of [0, 1] as const) {
       quote.content
     );
     expect(await readCache()).toEqual(before);
-    const editor = page.locator('.ai-assistant__editor');
+    const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
     await editor
       .locator('[contenteditable="true"]')
       .fill('Запрос при отказе истории');
@@ -682,7 +683,7 @@ test('цитата сохраняется после отправки, пере�
     .locator('.ai-assistant__message--assistant')
     .click({ button: 'right' });
   await page.getByRole('button', { name: 'Ответить', exact: true }).click();
-  const editor = page.locator('.ai-assistant__editor');
+  const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
   await editor.locator('[contenteditable="true"]').fill('Ответ с цитатой');
   await editor.locator('.toolbar-button.right:visible').click();
   const reference = page.locator(
@@ -822,7 +823,7 @@ for (const failSave of [false, true]) {
     await page
       .getByRole('button', { name: 'Редактировать', exact: true })
       .click();
-    const editor = page.locator('.ai-assistant__editor');
+    const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
     await editor
       .locator('[contenteditable="true"]')
       .fill('Исправленный вопрос');

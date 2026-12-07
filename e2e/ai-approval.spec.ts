@@ -37,6 +37,7 @@ const prepareAiSession = async (
         sessions: [
           {
             id,
+            historyScope: JSON.stringify([organizationUrl, 'local-ui-test-user']),
             title: 'Проверка подтверждения',
             description: 'Тест',
             time: '10:00',
@@ -72,7 +73,7 @@ const sendEditorMessage = async (page: Page, text: string): Promise<void> => {
     await stayInBrowser.click();
   }
 
-  const editor = page.locator('.ai-assistant__editor');
+  const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
   await expect(editor).toBeVisible({ timeout: 30_000 });
   await editor.locator('[contenteditable="true"]').click();
   await page.keyboard.insertText(text);

@@ -1,3 +1,5 @@
+import { isSafeAiErrorMessage } from './aiErrorMessages';
+
 export type MastraStreamEvent = {
   type?: string;
   runId?: string;
@@ -72,16 +74,22 @@ export const getMastraToolError = (event: MastraStreamEvent): string | null => {
 
   if (!failed) return null;
 
-  return (
+  const error =
     asErrorText(resultError) ||
     asErrorText(resultError?.error) ||
     asErrorText(payload.errorText) ||
     asErrorText(payload.error) ||
     asErrorText(invocation.errorText) ||
     asErrorText(invocation.error) ||
-    asErrorText(payload.message) ||
-    AI_TOOL_RESULT_UNCONFIRMED
-  );
+    asErrorText(payload.message);
+
+  if (
+    (payload.toolName ?? invocation.toolName) === 'chat_messages_list' &&
+    !isSafeAiErrorMessage(error)
+  )
+    return 'Не удалось прочитать переписку за выбранный период. Полная сводка недоступна.';
+
+  return error || AI_TOOL_RESULT_UNCONFIRMED;
 };
 
 export const processMastraEventStream = async (

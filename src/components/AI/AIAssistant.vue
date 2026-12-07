@@ -783,7 +783,6 @@ import AiAnswerMarkdown from './AiAnswerMarkdown.vue';
 import AgentWorkTimeline from './AgentWorkTimeline.vue';
 import type { AgentWorkEntry } from '../../types/agent-work';
 import { getAiErrorMessage } from '../../services/aiErrorMessages';
-import { fetchAiResponseCatalog } from '../../services/aiResponseModels';
 import {
   agentChoices,
   answerDesktopAgentPermission,
@@ -891,6 +890,9 @@ const {
   isChoosingAgentDirectory,
   chooseAgentDirectory,
   setAssistantModel,
+  catalogLoading,
+  catalogError,
+  refreshResponseCatalog,
   responseCatalog,
   activeResponseModel,
   modelSelection,
@@ -960,39 +962,17 @@ const applyAgentShortcut = (prompt: string): void => {
   focusComposer();
 };
 
-const catalogLoading = ref(false);
-const catalogError = ref('');
-let catalogRequest: AbortController | undefined;
-
-async function refreshResponseModelNames(): Promise<void> {
-  if (activeView.value === 'agents' || catalogRequest) return;
-
-  const request = new AbortController();
-  catalogRequest = request;
-  catalogLoading.value = true;
-  catalogError.value = '';
-  try {
-    const catalog = await fetchAiResponseCatalog(request.signal);
-    if (!request.signal.aborted) responseCatalog.value = catalog;
-  } catch {
-    if (!request.signal.aborted)
-      catalogError.value = 'Не удалось загрузить список моделей.';
-  } finally {
-    if (catalogRequest === request) {
-      catalogLoading.value = false;
-      catalogRequest = undefined;
-    }
-  }
+function refreshResponseModelNames(): void {
+  if (activeView.value !== 'agents') void refreshResponseCatalog();
 }
 
 watch(
-  [getCurrentUserId, () => getConfig().CHAT_MASTRA_URL],
-  () => {
-    catalogRequest?.abort();
-    catalogRequest = undefined;
-    responseCatalog.value = undefined;
-    void refreshResponseModelNames();
-  },
+  [
+    getCurrentUserId,
+    () => getConfig().CHAT_API_DOMAIN,
+    () => getConfig().CHAT_MASTRA_URL
+  ],
+  refreshResponseModelNames,
   { immediate: true }
 );
 watch(
@@ -2560,7 +2540,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   isAssistantMounted = false;
   window.removeEventListener('focus', refreshResponseModelNames);
-  catalogRequest?.abort();
   document.removeEventListener('change', handleComposerFileChange, true);
   document.removeEventListener('paste', handleImagePaste, true);
   clipboardLifetime.abort();

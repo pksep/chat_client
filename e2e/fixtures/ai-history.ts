@@ -6,6 +6,10 @@ export * from '@playwright/test';
 export const test = base.extend<{ aiHistory: void }>({
   aiHistory: [
     async ({ page }, use) => {
+      await page.addLocatorHandler(
+        page.getByRole('button', { name: 'Закрыть окно установки' }),
+        button => button.click()
+      );
       await page.route('**/users/me/access', async route => {
         const userId = await page.evaluate(
           () =>

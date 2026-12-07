@@ -48,6 +48,7 @@ test.beforeEach(async ({ page }) => {
           sessions: [
             {
               id: sessionId,
+              historyScope: JSON.stringify([organizationUrl, 'local-ui-test-user']),
               title: 'Проверка вложения',
               description: 'Тест',
               time: '10:00',

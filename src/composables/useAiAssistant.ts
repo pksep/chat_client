@@ -3,9 +3,10 @@ import { requireAiAccess, useChatAccess } from './useChatAccess';
 import { getChatAuthSession } from '../utils/stored-chat-session';
 import { getAuthUser } from './useAuth';
 import type { VoiceReplyOptions } from '../services/voiceReply';
-import type {
-  ResponseCatalog,
-  ResponseModelSelection
+import {
+  fetchAiResponseCatalog,
+  type ResponseCatalog,
+  type ResponseModelSelection
 } from '../services/aiResponseModels';
 import {
   computed,
@@ -296,6 +297,49 @@ const voiceCallStartedAt = ref<number | null>(null);
 const permissionMode = ref<AiPermissionMode>(initialState.permissionMode);
 const responseMode = ref<AiResponseMode>(initialState.responseMode);
 const responseCatalog = ref<ResponseCatalog>();
+const catalogLoading = ref(false);
+const catalogError = ref('');
+let catalogRequest: { controller: AbortController; promise: Promise<void> } | undefined;
+
+function resetResponseCatalog(): void {
+  catalogRequest?.controller.abort();
+  catalogRequest = undefined;
+  responseCatalog.value = undefined;
+  catalogLoading.value = false;
+  catalogError.value = '';
+}
+
+function refreshResponseCatalog(): Promise<void> {
+  if (catalogRequest) return catalogRequest.promise;
+
+  const controller = new AbortController();
+  catalogLoading.value = true;
+  catalogError.value = '';
+
+  const promise = fetchAiResponseCatalog(controller.signal)
+    .then(catalog => {
+      if (!controller.signal.aborted) responseCatalog.value = catalog;
+    })
+    .catch(() => {
+      if (!controller.signal.aborted) catalogError.value = 'Не удалось загрузить список моделей.';
+    })
+    .finally(() => {
+      if (catalogRequest?.controller === controller) {
+        catalogRequest = undefined;
+        catalogLoading.value = false;
+      }
+    });
+  catalogRequest = { controller, promise };
+
+  return promise;
+}
+
+watch(
+  [currentHistoryScope, () => getConfig().CHAT_MASTRA_URL],
+  resetResponseCatalog,
+  { flush: 'sync' }
+);
+
 const chatModel = ref(initialState.chatModel ?? '');
 const chatEfforts = ref<Record<string, string>>(initialState.chatEfforts ?? {});
 const activeResponseModel = computed(() => {
@@ -321,6 +365,17 @@ const modelSelection = computed<ResponseModelSelection | undefined>(() => {
     : model.defaultEffort;
   return { id: model.id, ...(effort ? { effort } : {}) };
 });
+
+async function resolveMessageModel(): Promise<ResponseModelSelection | undefined> {
+  const scope = currentHistoryScope();
+  const baseUrl = getConfig().CHAT_MASTRA_URL;
+  if (!responseCatalog.value) await refreshResponseCatalog();
+  if (scope !== currentHistoryScope() || baseUrl !== getConfig().CHAT_MASTRA_URL)
+    throw new Error('Сеанс чата изменился. Откройте диалог ещё раз.');
+
+  return modelSelection.value;
+}
+
 const agentModel = ref(initialState.agentModel ?? '');
 const agentModelCatalog = ref<DesktopAgentModel[]>([]);
 const agentModelsLoading = ref(false);
@@ -838,7 +893,7 @@ const ensureRuntime = async (sessionId: string): Promise<MastraRuntime> => {
           getSession(sessionId)?.initializeServerHistory === true,
         approvalMode: permissionMode,
         responseMode,
-        modelSelection
+        resolveMessageModel
       }) as MastraRuntime;
       runtimes.set(sessionId, runtime);
 
@@ -2058,6 +2113,9 @@ export const useAiAssistant = () => {
     isChoosingAgentDirectory,
     chooseAgentDirectory,
     setAssistantModel,
+    catalogLoading,
+    catalogError,
+    refreshResponseCatalog,
     responseCatalog,
     activeResponseModel,
     modelSelection,
