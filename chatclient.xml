@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<fb version="0.19.6" size="480153">
+<fb version="0.19.6" size="487152">
   <f>
     <added t="I">8</added>
     <cycles t="I">1</cycles>
     <deleted t="I">8</deleted>
     <inserted t="I">8</inserted>
-    <seconds t="F">281.358423956</seconds>
+    <seconds t="F">317.508132419</seconds>
     <version t="S">0.60.0</version>
     <what t="S">judges-summary</what>
-    <when t="T">2026-12-08T08:38:42Z</when>
+    <when t="T">2026-12-08T20:56:14Z</when>
   </f>
   <f>
     <_id t="I">1</_id>
@@ -31661,16 +31661,382 @@ The average monthly turnover (1.0 developers) is staying still.</text>
     <when t="T">2026-12-07T23:21:21Z</when>
   </f>
   <f>
-    <_id t="I">1706</_id>
-    <_job t="I">48020642627</_job>
-    <_time t="T">2026-12-08T08:34:07Z</_time>
+    <_id t="I">1707</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:02Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <commits t="I">347</commits>
+    <contributors>
+      <v t="I">49451722</v>
+      <v t="I">93074025</v>
+      <v t="I">32174276</v>
+    </contributors>
+    <details t="S">A new release "v1.65.1" has been published in pksep/chat_client by @github-actions[bot].</details>
+    <event_id t="I">22679590530</event_id>
+    <event_type t="S">ReleaseEvent</event_type>
+    <hoc t="I">18901</hoc>
+    <is_human t="I">0</is_human>
+    <last_commit t="S">d1c45ffca403994ac38f0a4758a9f8927f97e522</last_commit>
+    <release t="I">473692807</release>
+    <repository t="I">1053332035</repository>
+    <tag t="S">v1.65.1</tag>
+    <what t="S">release-published</what>
+    <when t="T">2026-12-08T12:20:37Z</when>
+    <where t="S">github</where>
+    <who t="I">41898282</who>
+  </f>
+  <f>
+    <_id t="I">1708</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:09Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">chat-574</branch>
+    <details t="S">The pull request pksep/chat_client#534 has been opened by @ekn1000.</details>
+    <event_id t="I">22665587222</event_id>
+    <event_type t="S">PullRequestEvent</event_type>
+    <is_human t="I">1</is_human>
+    <issue t="I">534</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-12-08T09:56:55Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1709</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:09Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">codex/manager-refresh-recovery-20261208</branch>
+    <details t="S">The pull request pksep/chat_client#533 has been opened by @denis112345.</details>
+    <event_id t="I">22659111200</event_id>
+    <event_type t="S">PullRequestEvent</event_type>
+    <is_human t="I">1</is_human>
+    <issue t="I">533</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-12-08T08:50:03Z</when>
+    <where t="S">github</where>
+    <who t="I">40199504</who>
+  </f>
+  <f>
+    <_id t="I">1711</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:20Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">codex/manager-refresh-recovery-20261208</branch>
+    <comments t="I">2</comments>
+    <comments_appreciated t="I">0</comments_appreciated>
+    <comments_by_author t="I">0</comments_by_author>
+    <comments_by_reviewers t="I">2</comments_by_reviewers>
+    <comments_resolved t="I">0</comments_resolved>
+    <comments_to_code t="I">0</comments_to_code>
+    <details t="S">Apparently, pksep/chat_client#533 has been "pull-was-merged".</details>
+    <failed_builds t="I">0</failed_builds>
+    <files t="I">4</files>
+    <hoc t="I">430</hoc>
+    <is_human t="I">1</is_human>
+    <issue t="I">533</issue>
+    <repository t="I">1053332035</repository>
+    <succeeded_builds t="I">0</succeeded_builds>
+    <suggestions t="I">0</suggestions>
+    <what t="S">pull-was-merged</what>
+    <when t="T">2026-12-08T09:08:46Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1712</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:26Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">chat-574</branch>
+    <comments t="I">2</comments>
+    <comments_appreciated t="I">0</comments_appreciated>
+    <comments_by_author t="I">0</comments_by_author>
+    <comments_by_reviewers t="I">2</comments_by_reviewers>
+    <comments_resolved t="I">0</comments_resolved>
+    <comments_to_code t="I">0</comments_to_code>
+    <details t="S">Apparently, pksep/chat_client#534 has been "pull-was-merged".</details>
+    <failed_builds t="I">0</failed_builds>
+    <files t="I">10</files>
+    <hoc t="I">754</hoc>
+    <is_human t="I">1</is_human>
+    <issue t="I">534</issue>
+    <repository t="I">1053332035</repository>
+    <succeeded_builds t="I">0</succeeded_builds>
+    <suggestions t="I">0</suggestions>
+    <what t="S">pull-was-merged</what>
+    <when t="T">2026-12-08T10:55:53Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1713</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:29Z</_time>
     <_version t="S">0.19.6/0.60.0/0.17.11</_version>
     <earliest_issue_was_found t="I">1</earliest_issue_was_found>
-    <events_were_scanned t="I">22648082710</events_were_scanned>
+    <events_were_scanned t="I">28322843089</events_were_scanned>
     <latest_issue_was_found t="I">72</latest_issue_was_found>
-    <min_pull_was_found t="I">484</min_pull_was_found>
+    <min_pull_was_found t="I">533</min_pull_was_found>
     <repository t="I">1053332035</repository>
     <what t="S">iterate</what>
     <where t="S">github</where>
+  </f>
+  <f>
+    <_id t="I">1714</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:31Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">codex/error-notification-telemetry</branch>
+    <details t="S">The missing pull pksep/chat_client#485 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">485</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-06T09:25:17Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1715</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:32Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">chat-552</branch>
+    <details t="S">The missing pull pksep/chat_client#486 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">486</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-06T10:16:35Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1716</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:32Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">chat-553</branch>
+    <details t="S">The missing pull pksep/chat_client#487 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">487</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-06T11:11:58Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1717</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:33Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">codex/web-daily-update-and-header</branch>
+    <details t="S">The missing pull pksep/chat_client#488 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">488</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-06T12:37:12Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1718</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:34Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">codex/fix-single-emoji-dark-theme</branch>
+    <details t="S">The missing pull pksep/chat_client#489 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">489</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-06T12:58:52Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1719</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:35Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">codex/restore-call-topic-actions</branch>
+    <details t="S">The missing pull pksep/chat_client#490 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">490</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-09T07:36:39Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1720</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:35Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">codex/smooth-message-navigation-and-menu</branch>
+    <details t="S">The missing pull pksep/chat_client#491 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">491</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-09T13:01:23Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1721</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:36Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">chat-554</branch>
+    <details t="S">The missing pull pksep/chat_client#492 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">492</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-09T13:26:21Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1722</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:36Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">CHAT-555</branch>
+    <details t="S">The missing pull pksep/chat_client#493 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">493</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-11T10:46:42Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1723</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:37Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">codex/chat-refresh-and-profile</branch>
+    <details t="S">The missing pull pksep/chat_client#494 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">494</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-12T14:30:09Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1724</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:38Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">codex/folders-and-sticker-first-open</branch>
+    <details t="S">The missing pull pksep/chat_client#495 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">495</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-13T13:08:11Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1725</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:38Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">codex/tauri-desktop-release</branch>
+    <details t="S">The missing pull pksep/chat_client#496 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">496</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-16T14:16:40Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1726</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:39Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">fix/android-manual-apk-app-links-20261118</branch>
+    <details t="S">The missing pull pksep/chat_client#497 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">497</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-18T09:58:11Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1727</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:40Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">feat/profile-android-download-20261118</branch>
+    <details t="S">The missing pull pksep/chat_client#498 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">498</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-18T10:34:03Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1728</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:40Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">fix/call-link-handoff-20261120</branch>
+    <details t="S">The missing pull pksep/chat_client#499 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">499</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-20T07:11:46Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
+  </f>
+  <f>
+    <_id t="I">1729</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:41Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">ai-response-layout</branch>
+    <details t="S">The missing pull pksep/chat_client#500 has been opened by @sertimberrners-lee.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">500</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-20T11:15:45Z</when>
+    <where t="S">github</where>
+    <who t="I">49451722</who>
+  </f>
+  <f>
+    <_id t="I">1730</_id>
+    <_job t="I">48158235121</_job>
+    <_time t="T">2026-12-08T20:51:41Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <branch t="S">chat-559</branch>
+    <details t="S">The missing pull pksep/chat_client#501 has been opened by @ekn1000.</details>
+    <is_human t="I">1</is_human>
+    <issue t="I">501</issue>
+    <repository t="I">1053332035</repository>
+    <what t="S">pull-was-opened</what>
+    <when t="T">2026-11-23T13:05:35Z</when>
+    <where t="S">github</where>
+    <who t="I">93074025</who>
   </f>
 </fb>
