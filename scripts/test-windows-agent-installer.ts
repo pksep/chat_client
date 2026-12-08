@@ -6,10 +6,8 @@ import {
   mkdir,
   mkdtemp,
   open,
-  readFile,
   rm,
-  rmdir,
-  writeFile
+  rmdir
 } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -53,8 +51,6 @@ const target = path.join(installed, 'sep-pi-agent.exe');
 const other = path.join(unrelated, 'sep-pi-agent.exe');
 await copyFile(helper, target);
 await copyFile(helper, other);
-const replacement = path.join(root, 'replacement.txt');
-await writeFile(replacement, 'QA new agent payload');
 const baselineHook = path.resolve(
   'test/fixtures/windows-agent-lock-baseline.nsh'
 );
@@ -67,7 +63,6 @@ const compile = async (hook: string, name: string) => {
     `/DQA_HOOK=${hook}`,
     `/DQA_OUTPUT=${output}`,
     `/DQA_INSTALL=${installed}`,
-    `/DQA_REPLACEMENT=${replacement}`,
     path.resolve('test/fixtures/windows-agent-lock.nsi')
   ]);
   return output;
@@ -101,17 +96,11 @@ try {
     'Тестовый агент должен удерживать установленный exe'
   );
   await run(baseline, ['/S']);
-  assert.notEqual(
-    (await readFile(target)).toString(),
-    'QA new agent payload',
-    'Старый установщик должен воспроизвести блокировку файла'
-  );
+  assert(existsSync(target), 'Старый установщик должен оставить занятый файл');
   assert.equal(processes[0].exitCode, null);
-  console.log(
-    'PASS: baseline installer cannot replace running sep-pi-agent.exe'
-  );
+  console.log('PASS: baseline installer leaves the locked executable');
   await run(fixed, ['/S']);
-  assert.equal((await readFile(target)).toString(), 'QA new agent payload');
+  assert(!existsSync(target), 'Установщик должен удалить прежний бинарник');
   assert.equal(
     processes[1].exitCode,
     null,
@@ -119,7 +108,7 @@ try {
   );
   assert(await locked(other));
   console.log(
-    'PASS: new installer releases only its own installed agent and writes replacement'
+    'PASS: new installer removes only its own retired agent'
   );
 } finally {
   for (const child of processes) {
@@ -132,7 +121,6 @@ try {
     other,
     helper,
     path.join(root, 'helper.pdb'),
-    replacement,
     baseline,
     fixed
   ]) {

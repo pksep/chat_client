@@ -54,7 +54,6 @@ import { desktopBrowserPlatform } from '../utils/desktop-app-downloads';
 import {
   agentChoices,
   connectDesktopAgentChat,
-  cancelDesktopAgentPrompt,
   discardDesktopAgentChat,
   desktopAgentStorageKey,
   fetchDesktopAgentModels,
@@ -62,8 +61,6 @@ import {
   loadDesktopAgentChat,
   persistDesktopAgentMessages,
   syncDesktopAgentArchive,
-  resetDesktopAgentContext,
-  sendDesktopAgentPrompt,
   setDesktopAgentOption,
   type AgentOption,
   type AgentProject,
@@ -896,8 +893,6 @@ const ensureRuntime = async (sessionId: string): Promise<MastraRuntime> => {
           if (project) {
             project.messages = runtime.messages.value;
             project.running = runtime.messages.value.some(message => message.loading && !message.actionTask);
-            project.toolTitle = runtime.preparationStatus.value;
-            project.error = runtime.lastError.value;
           }
           syncSession(sessionId, runtime);
         },
@@ -1035,33 +1030,9 @@ function syncAgentChat(chat: DesktopAgentChat): void {
         ]
   );
 
-  let activity = sessionActivities[chat.id];
-  if (!activity && chat.error) {
-    beginSessionActivity(session);
-    activity = sessionActivities[chat.id];
-  }
-
-  const progress = chat.permissions.length
-    ? ACTIVITY_CONFIRMATION_REQUIRED
-    : chat.toolTitle || 'Подготавливаю ответ';
-
-  if (activity) {
-    activity.title = session.title;
-    if (chat.error) setActivityStatus(activity, 'error', chat.error);
-    else if (chat.running) {
-      setActivityStatus(
-        activity,
-        chat.permissions.length ? 'attention' : 'running',
-        progress
-      );
-    }
-  }
-
   const last = session.messages.findLast(message => message.text.trim());
   session.project = chat.project ?? undefined;
-  session.description = shorten(
-    chat.error || (chat.running ? progress : last?.text || 'Новый чат')
-  );
+  session.description = shorten(last?.text || 'Новый чат');
   session.time = last?.time ?? session.time;
 }
 
@@ -1070,14 +1041,7 @@ function observeAgentChat(chat: DesktopAgentChat): void {
   observedAgentChats.set(
     chat.id,
     watch(
-      () => [
-        chat.messages,
-        chat.project,
-        chat.running,
-        chat.toolTitle,
-        chat.permissions.length,
-        chat.error
-      ],
+      () => [chat.messages, chat.project],
       (): void => syncAgentChat(chat),
       { deep: true, immediate: true }
     )
@@ -1129,7 +1093,7 @@ async function chooseAgentDirectory(
     const current = previous ? await loadAgentSession(previous) : undefined;
     if (current?.messages.some(message => message.pendingToolApproval))
       throw new Error('Подтвердите или отклоните действие перед сменой папки.');
-    // Текущий процесс держит папку и модель до конца запроса.
+    // Папка активного запроса остаётся доступной до завершения работы.
     reuseChat = Boolean(current && !current.running && !current.busy);
     chat =
       reuseChat && current
@@ -1140,7 +1104,6 @@ async function chooseAgentDirectory(
     const project = await connectDesktopAgentChat(
       chat,
       preferredAgentModel.value,
-      () => permissionMode.value === 'automatic',
       { previousDirectory: current?.project?.directory }
     );
     if (!project) return;
@@ -1174,7 +1137,7 @@ async function chooseAgentDirectory(
       observeAgentChat(chat);
     }
     await applyAgentPreference(chat);
-    if (chat.project?.workspaceId) await (await ensureRuntime(chat.id)).waitForHistory();
+    await (await ensureRuntime(chat.id)).waitForHistory();
 
     return chat;
   } finally {
@@ -1272,74 +1235,38 @@ async function sendAgentMessage(
     const connection = await connectDesktopAgentChat(
       chat,
       preferredAgentModel.value,
-      (): boolean => permissionMode.value === 'automatic',
       { savedProject: chat.project }
     );
     if (!connection || !chat.connected || activeSessionId.value !== chat.id) return null;
   }
 
-  if (chat.project?.workspaceId) {
-    await applyAgentPreference(chat);
-    const runtime = await ensureRuntime(chat.id);
-    const modelInput = buildVisibleInput(text, []);
-    if (!modelInput && files.length === 0) return null;
-
-    const attachments = files.length ? await stageAiAttachments(files) : [];
-    if (activeSessionId.value !== chat.id) return null;
-    const message = buildVisibleInput(text, attachments);
-    beginSessionActivity(session);
-    chat.startedAt = Date.now();
-    try {
-      if (editId) {
-        const index = getRuntimeMessageIndex(chat.id, editId, runtime);
-        if (index >= 0) await runtime.editMessageAndResend(index, message, attachments, replyTo, onAccepted);
-        return null;
-      }
-
-      const decision = approvalDecisionFromMessage(message);
-      const result = decision && runtime.pendingApproval.value
-        ? await runtime.resolveToolApproval(decision, undefined, undefined, onAccepted)
-        : await runtime.sendMessage(message, undefined, undefined, attachments, replyTo, undefined, onAccepted);
-      return result.responseText;
-    } finally {
-      chat.startedAt = null;
-      syncSession(chat.id, runtime);
-      void syncDesktopAgentArchive(chat);
-    }
-  }
-
-  let previousMessages: AIMessage[] | undefined;
-  if (editId) {
-    const index = chat.messages.findIndex(
-      message => message.id === editId && message.role === 'user'
-    );
-    if (index < 0) return null;
-    previousMessages = chat.messages.slice(0, index);
-    await resetDesktopAgentContext(chat);
-  }
-
   await applyAgentPreference(chat);
-  if (activeSessionId.value !== chat.id) return null;
+  const runtime = await ensureRuntime(chat.id);
+  const modelInput = buildVisibleInput(text, []);
+  if (!modelInput && files.length === 0) return null;
 
-  const result = await sendDesktopAgentPrompt(
-    chat,
-    text,
-    files,
-    replyTo,
-    (): void => {
-      beginSessionActivity(session);
-      onAccepted?.();
-    },
-    previousMessages
-  );
-  const activity = sessionActivities[chat.id];
-  if (result.accepted && activity) {
-    if (chat.error) setActivityStatus(activity, 'error', chat.error);
-    else if (result.cancelled)
-      setActivityStatus(activity, 'attention', 'Ответ остановлен');
-    else setActivityStatus(activity, 'success', 'Ответ готов');
+  const attachments = files.length ? await stageAiAttachments(files) : [];
+  if (activeSessionId.value !== chat.id) return null;
+  const message = buildVisibleInput(text, attachments);
+  beginSessionActivity(session);
+  chat.startedAt = Date.now();
+  try {
+    if (editId) {
+      const index = getRuntimeMessageIndex(chat.id, editId, runtime);
+      if (index >= 0) await runtime.editMessageAndResend(index, message, attachments, replyTo, onAccepted);
+      return null;
+    }
+
+    const decision = approvalDecisionFromMessage(message);
+    const result = decision && runtime.pendingApproval.value
+      ? await runtime.resolveToolApproval(decision, undefined, undefined, onAccepted)
+      : await runtime.sendMessage(message, undefined, undefined, attachments, replyTo, undefined, onAccepted);
+    return result.responseText;
+  } finally {
+    chat.startedAt = null;
+    syncSession(chat.id, runtime);
+    void syncDesktopAgentArchive(chat);
   }
-  return result.responseText;
 }
 
 const activeTask = computed(
@@ -1373,11 +1300,8 @@ const activeTitle = computed((): string => {
 });
 
 const isThinking = computed(() => {
-  if (activeView.value === 'agents' && !activeAgentChat.value?.project?.workspaceId) {
-    return !!(
-      activeAgentChat.value?.running || activeAgentChat.value?.loadingHistory
-    );
-  }
+  if (activeAgentChat.value?.loadingHistory) return true;
+
   const runtime = activeRuntime.value;
   return Boolean(
     (activeSessionId.value && pendingMessages.has(activeSessionId.value)) ||
@@ -1390,31 +1314,21 @@ const isThinking = computed(() => {
 });
 
 const preparationStatus = computed(() => {
-  if (activeView.value === 'agents' && !activeAgentChat.value?.project?.workspaceId) {
-    return activeAgentChat.value?.loadingHistory
-      ? 'Загружаю историю'
-      : activeAgentChat.value?.toolTitle || 'Подготавливаю ответ';
-  }
-  return activeRuntime.value?.isInitializing.value ||
+  return activeAgentChat.value?.loadingHistory ||
+    activeRuntime.value?.isInitializing.value ||
     pendingVisibleMessage.value
     ? 'Загружаю историю'
     : activeRuntime.value?.preparationStatus.value || 'Подготавливаю ответ';
 });
 
-async function stopAgentResponse(): Promise<void> {
+function stopAgentResponse(): void {
   const chat = activeAgentChat.value;
-  if (!chat) return;
-  if (chat.project?.workspaceId) runtimes.get(chat.id)?.stopResponse();
-  else await cancelDesktopAgentPrompt(chat);
+  if (chat) runtimes.get(chat.id)?.stopResponse();
 }
 const conversationError = computed((): string | null => {
-  const isAgent = activeView.value === 'agents';
-  const messages = isAgent
-    ? activeAgentChat.value?.messages
-    : activeRuntime.value?.messages.value;
-  const error = isAgent
-    ? activeAgentChat.value?.error
-    : activeRuntime.value?.lastError.value;
+  const runtime = activeRuntime.value;
+  const messages = runtime?.messages.value;
+  const error = runtime?.lastError.value;
   if (!error) return null;
 
   const lastMessage = messages?.at(-1);
@@ -1446,9 +1360,7 @@ const markSessionInactive = (sessionId: string | null): void => {
 
   inactiveSessionIds.add(sessionId);
   const activity = sessionActivities[sessionId];
-  const awaitingApproval =
-    runtimes.get(sessionId)?.pendingApproval.value ||
-    getDesktopAgentChat(sessionId)?.permissions.length;
+  const awaitingApproval = runtimes.get(sessionId)?.pendingApproval.value;
 
   if (
     activity?.status === 'running' ||
@@ -1818,8 +1730,6 @@ const deleteMessages = async (messageIds: string[]): Promise<void> => {
   if (!sessionId || isThinking.value || messageIds.length === 0) return;
   if (activeSession.value?.kind === 'agent' && !activeSession.value.project?.workspaceId) {
     const chat = await loadAgentSession(activeSession.value);
-    await resetDesktopAgentContext(chat);
-    await applyAgentPreference(chat);
     chat.messages = chat.messages.filter(
       message => !message.id || !messageIds.includes(message.id)
     );
@@ -2066,11 +1976,8 @@ const clearSession = async (sessionId: string): Promise<void> => {
       const chat = await loadAgentSession(session);
       if (chat.busy || chat.running)
         throw new Error('Дождитесь завершения операции.');
-      await resetDesktopAgentContext(chat);
-      await applyAgentPreference(chat);
       chat.messages = [];
       await persistDesktopAgentMessages(chat);
-      chat.error = null;
       delete sessionActivities[sessionId];
       inactiveSessionIds.delete(sessionId);
     } catch (error) {

@@ -50,25 +50,10 @@ test.beforeEach(async ({ page, isMobile }) => {
           },
           transformCallback: (): number => 0,
           unregisterCallback: (): void => {},
-          invoke: async (
-            command: string,
-            args: { attachments?: unknown } = {}
-          ): Promise<unknown> => {
+          invoke: async (command: string): Promise<unknown> => {
             if (command === 'get_telemetry_os') return 'windows';
-            if (command === 'desktop_agent_models') return { models: [] };
-            if (command === 'desktop_agent_pick_directory')
-              return {
-                directory: 'C:/Projects/Example',
-                sessionId: 'image-test',
-                configOptions: []
-              };
-            if (command === 'desktop_agent_prompt') {
-              sessionStorage.setItem(
-                'test-agent-images',
-                JSON.stringify(args.attachments)
-              );
-              return { stopReason: 'end_turn', responseText: 'Получено' };
-            }
+            if (command === 'desktop_workspace_pick')
+              return 'C:/Projects/Example';
             return null;
           }
         }
@@ -80,6 +65,52 @@ test.beforeEach(async ({ page, isMobile }) => {
     timeout: 30_000
   });
 });
+
+async function stagePhoto(
+  page: Page,
+  bytes: Buffer,
+  name: string
+): Promise<{
+  uploadUrl: string;
+  reference: { name: string; contentType: string; transferToken: string };
+}> {
+  const uploadUrl = api + '/media/encrypted-upload/ai-attachments/photo.png';
+  const reference = {
+    name,
+    size: bytes.length,
+    contentType: 'image/png',
+    transferToken: 'x'.repeat(64),
+    expiresAt: Date.now() + 60_000
+  };
+
+  await page.route('**/media/ai-attachments/upload-target', route =>
+    route.fulfill({ json: { uploadUrl, attachmentToken: 'test-stage' } })
+  );
+  await page.route(uploadUrl, route =>
+    route.fulfill({ status: 200, body: '' })
+  );
+  await page.route('**/media/ai-attachments/complete', route =>
+    route.fulfill({ json: reference })
+  );
+  await page.route('**/media/ai-attachments/content', route =>
+    route.fulfill({ contentType: 'image/png', body: bytes })
+  );
+  await page.route('**/api/agents/generalAgent/stream*', route =>
+    route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'data: {"type":"text-delta","payload":{"text":"Получено"}}\n\ndata: {"type":"finish"}\n\n'
+    })
+  );
+
+  return {
+    uploadUrl,
+    reference: {
+      name,
+      contentType: reference.contentType,
+      transferToken: reference.transferToken
+    }
+  };
+}
 
 async function pasteHtml(
   page: Page,
@@ -193,63 +224,16 @@ for (const tab of ['Чаты', 'Агенты']) {
       await choosing
     ).setFiles({ name: 'фото.png', mimeType: 'image/png', buffer: png });
     await expectPngPreview(page);
-    if (tab === 'Чаты') {
-      const uploadUrl =
-        api + '/media/encrypted-upload/ai-attachments/photo.png';
-      const reference = {
-        name: 'фото.png',
-        size: png.length,
-        contentType: 'image/png',
-        transferToken: 'x'.repeat(64),
-        expiresAt: Date.now() + 60_000
-      };
-      await page.route('**/media/ai-attachments/upload-target', route =>
-        route.fulfill({ json: { uploadUrl, attachmentToken: 'test-stage' } })
-      );
-      await page.route(uploadUrl, route =>
-        route.fulfill({ status: 200, body: '' })
-      );
-      await page.route('**/media/ai-attachments/complete', route =>
-        route.fulfill({ json: reference })
-      );
-      await page.route('**/media/ai-attachments/content', route =>
-        route.fulfill({ contentType: 'image/png', body: png })
-      );
-      await page.route('**/api/agents/generalAgent/stream*', route =>
-        route.fulfill({
-          contentType: 'text/event-stream',
-          body: 'data: {"type":"finish"}\n\n'
-        })
-      );
-      const upload = page.waitForRequest(uploadUrl);
-      const prompt = page.waitForRequest('**/api/agents/generalAgent/stream*');
-      await page.locator('.attach-modal button.right').click();
-      expect((await upload).postDataBuffer()).toEqual(png);
-      expect(
-        (await prompt).postDataJSON().requestContext.attachments
-      ).toMatchObject([
-        {
-          name: reference.name,
-          contentType: reference.contentType,
-          transferToken: reference.transferToken
-        }
-      ]);
-    } else {
-      await page.locator('.attach-modal button.right').click();
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            JSON.parse(sessionStorage.getItem('test-agent-images') || '[]')
-          )
-        )
-        .toEqual([
-          {
-            name: 'фото.png',
-            mimeType: 'image/png',
-            blob: png.toString('base64')
-          }
-        ]);
-    }
+    const { uploadUrl, reference } = await stagePhoto(page, png, 'фото.png');
+    const upload = page.waitForRequest(uploadUrl);
+    const prompt = page.waitForRequest('**/api/agents/generalAgent/stream*');
+    await page.locator('.attach-modal button.right').click();
+    expect((await upload).postDataBuffer()).toEqual(png);
+    const context = (await prompt).postDataJSON().requestContext;
+    expect(context.attachments).toMatchObject([reference]);
+    if (tab === 'Агенты')
+      expect(context.desktopWorkspaceId).toMatch(/^[0-9a-f-]{36}$/);
+
     const sentImage = page
       .locator(
         '.ai-assistant__message--user .message-content__media-item img, .ai-assistant__message--user [data-testid^="AI-Input-"] img'
@@ -318,13 +302,11 @@ test('Отправленное фото целиком видно в сообщ�
       .locator('.attach-file-popover .popover-yui-kit__content:visible')
       .getByText('Фото или видео', { exact: true })
       .click();
+    const bytes = Buffer.from(data, 'base64');
+    await stagePhoto(page, bytes, 'Края.png');
     await (
       await chooser
-    ).setFiles({
-      name: 'Края.png',
-      mimeType: 'image/png',
-      buffer: Buffer.from(data, 'base64')
-    });
+    ).setFiles({ name: 'Края.png', mimeType: 'image/png', buffer: bytes });
     await page.locator('.attach-modal button.right').click();
     const row = page.locator('.ai-assistant__message--user').last();
     const image = row.locator('.message-content__media img');

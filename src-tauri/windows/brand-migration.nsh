@@ -154,6 +154,7 @@ FunctionEnd
     SetErrorLevel 5
     Abort
   ${EndIf}
+  Delete /REBOOTOK "$INSTDIR\sep-pi-agent.exe"
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL

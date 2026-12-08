@@ -10,7 +10,6 @@ export interface ResponseModelSelection {
 }
 
 const catalogSchema = z.object({
-  desktopWorkspace: z.boolean().optional(),
   models: z
     .array(
       z.object({

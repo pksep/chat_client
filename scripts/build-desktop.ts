@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { writeDesktopConfig } from './desktop-release';
-import { buildPiSidecar, piAgentBundlePath } from './build-pi-sidecar';
 import { linuxNssAppImageFiles } from '../.github/scripts/linux-nss-runtime.mjs';
 
 const version = process.env.DESKTOP_VERSION;
@@ -21,9 +20,7 @@ if (
 }
 const config = '.codex/desktop-release.config.json';
 await writeDesktopConfig(config, version);
-buildPiSidecar(args);
 const value = JSON.parse(await readFile(config, 'utf8'));
-value.bundle.externalBin = [piAgentBundlePath];
 if (process.platform === 'linux') {
   value.bundle.linux ??= {};
   value.bundle.linux.appimage ??= {};

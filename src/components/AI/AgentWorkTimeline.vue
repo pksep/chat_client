@@ -47,12 +47,12 @@
               v-for="note in row.earlier"
               :key="note.id"
               class="agent-work__paragraph"
-              :content="translations.get(note.text) ?? ''"
+              :content="note.text"
             />
           </template>
           <AiAnswerMarkdown
             class="agent-work__paragraph"
-            :content="translations.get(row.entry.text) ?? ''"
+            :content="row.entry.text"
           />
         </template>
       </li>
@@ -63,13 +63,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { AgentWorkEntry } from '../../types/agent-work';
-import { useRussianAgentNotes } from '../../composables/useRussianAgentNotes';
 import AiAnswerMarkdown from './AiAnswerMarkdown.vue';
 
 const props = defineProps<{
   entries?: AgentWorkEntry[];
   summaries?: string[];
-  threadId?: string | null;
   duration: string;
   live?: boolean;
 }>();
@@ -135,26 +133,6 @@ const rows = computed<Row[]>(() => {
   return result;
 });
 
-const visibleNotes = computed<string[]>(() =>
-  expanded.value
-    ? rows.value.flatMap(row => {
-        if (row.entry.kind === 'action') return [];
-        return showEarlier.value
-          ? [...row.earlier.map(entry => entry.text), row.entry.text]
-          : [row.entry.text];
-      })
-    : []
-);
-const localized = useRussianAgentNotes(
-  () => props.threadId,
-  () => visibleNotes.value
-);
-const translations = computed(
-  () =>
-    new Map(
-      visibleNotes.value.map((text, index) => [text, localized.value[index]])
-    )
-);
 </script>
 
 <style scoped>
