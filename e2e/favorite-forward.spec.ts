@@ -29,6 +29,63 @@ const cases = [
   }
 ];
 
+test('получатель видит копии по порядку, даже если между ними пришло обычное сообщение', async ({
+  page
+}) => {
+  await openFixture(page, { count: 0 });
+  await openTopic(page, 0);
+  await expect(page.locator('.chat__input .ProseMirror')).toBeVisible();
+
+  const topicId = 'performance-0';
+  const orders = [2, null, 0, 3, 1];
+  const incoming = makeMessages(topicId, orders.length).map(
+    (message, index) => {
+      const order = orders[index];
+      return {
+        ...message,
+        id: `recipient-${order ?? 'regular'}`,
+        status: 'DELIVERED',
+        ex:
+          order === null
+            ? {}
+            : {
+                clientId: `sender-copy-${order}`,
+                forwardBatchId: 'sender-forward-batch',
+                forwardBatchOrder: order
+              }
+      };
+    }
+  );
+
+  await page.evaluate(
+    ({ topicId, incoming }) => {
+      const app = (window as any).topicPerformance;
+      for (const data of incoming) {
+        app.emitChatEvent({
+          type: 'changeMessage',
+          payload: { type: 'NEW', topicId, data }
+        });
+      }
+    },
+    { topicId, incoming }
+  );
+
+  const rows = page.locator('[data-message-id^="recipient-"]');
+  await expect
+    .poll(() =>
+      rows.evaluateAll(items =>
+        items.map(item => item.getAttribute('data-message-id'))
+      )
+    )
+    .toEqual([
+      'recipient-0',
+      'recipient-regular',
+      'recipient-1',
+      'recipient-2',
+      'recipient-3'
+    ]);
+});
+
 for (const { title, offline, reconnect, comment } of cases) {
   test(title, async ({ page }) => {
     await openFixture(page, { count: 0 });
