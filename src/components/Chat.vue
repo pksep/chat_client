@@ -21,13 +21,7 @@
       @forward-message="handlePinnedForwardMessage"
       @open-sticker-pack="messageListRef?.openStickerPack?.($event)"
     />
-    <div
-      v-if="chatAccess.ai && (isAiRoute || isAiVoiceCallActive)"
-      v-show="isAiRoute"
-      style="display: contents"
-    >
-      <AIAssistant ref="aiAssistantRef" />
-    </div>
+    <AIAssistant v-if="chatAccess.ai && isAiRoute" ref="aiAssistantRef" />
 
     <template v-if="!isAiRoute && isMobile">
       <div
@@ -130,7 +124,6 @@ import type {
 } from './interfaces/interfaces';
 import ShareSelectionOverlay from './ShareSelectionOverlay.vue';
 import { hasKnownTopicMessagesState } from '../services/useMessages';
-import { useAiAssistant } from '../composables/useAiAssistant';
 import { useChatAccess } from '../composables/useChatAccess';
 import UnselectedTopicIcon from './UI/Icons/UnselectedTopicIcon.vue';
 import { loadMessageList } from '../utils/load-message-list';
@@ -183,7 +176,6 @@ watch(() => route.value.id, closePinnedMessagesView);
 watch(() => authUser.value?.id, closePinnedMessagesView);
 onBeforeUnmount(closePinnedMessagesView);
 const { setActiveSection } = useChatMenu();
-const { isVoiceModeOpen: isAiVoiceCallActive } = useAiAssistant();
 const { access: chatAccess, ready: isChatAccessReady } = useChatAccess();
 const activeChatRouteKey = computed(() =>
   route.value.type === RouteTypes.AI ? RouteTypes.AI : route.value.id

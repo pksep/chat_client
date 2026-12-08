@@ -37,14 +37,6 @@
         <div v-if="activeView === 'chat'" class="ai-assistant__suggestions">
           <button
             type="button"
-            class="ai-assistant__suggestion ai-assistant__suggestion--voice"
-            @click="openVoiceMode"
-          >
-            <VoiceMessageIcon />
-            Голосовой режим
-          </button>
-          <button
-            type="button"
             class="ai-assistant__suggestion ai-assistant__suggestion--tasks"
             @click="handleSuggestion('tasks')"
           >
@@ -661,79 +653,6 @@
         :validate-selection="validateAiAttachments"
       />
     </div>
-
-    <div
-      v-if="isVoiceModeOpen && isVoiceModalVisible"
-      class="ai-assistant__voice-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Голосовой режим"
-    >
-      <button
-        type="button"
-        class="ai-assistant__voice-minimize call-modal__control-button call-modal__control-button--action call-modal__control-button--chevron-down"
-        aria-label="Свернуть разговор"
-        title="Свернуть разговор"
-        @click="hideVoiceMode"
-      >
-        <Icon :name="IconNameEnum.chevronDown" />
-      </button>
-      <div
-        :class="[
-          'ai-assistant__voice-visual',
-          `ai-assistant__voice-visual--${voiceAssistantState}`
-        ]"
-      >
-        <div class="ai-assistant__voice-orb" aria-hidden="true">
-          <span class="ai-assistant__voice-orb-core"></span>
-        </div>
-        <AiAvatar
-          class="ai-assistant__voice-avatar"
-          :expression="voiceAssistantExpression"
-        />
-      </div>
-      <p
-        v-if="voiceQueueNotice"
-        class="ai-assistant__voice-notice"
-        role="status"
-        aria-live="polite"
-      >
-        {{ voiceQueueNotice }}
-      </p>
-      <div
-        class="ai-assistant__voice-actions call-modal__control-button-wrapper call-modal__control-button-wrapper--call-controls"
-      >
-        <button
-          v-if="!isVoiceMuted"
-          type="button"
-          class="call-modal__control-button"
-          aria-label="Выключить микрофон"
-          title="Выключить микрофон"
-          @click="toggleVoiceMicrophone"
-        >
-          <MicIcon />
-        </button>
-        <button
-          v-else
-          type="button"
-          class="call-modal__control-button call-modal__control-button__inactive"
-          aria-label="Включить микрофон"
-          title="Включить микрофон"
-          @click="toggleVoiceMicrophone"
-        >
-          <MicDisableIcon />
-        </button>
-        <button
-          type="button"
-          class="call-modal__control-button call-modal__control-button--leave"
-          aria-label="Закрыть голосовой режим"
-          title="Завершить разговор"
-          @click="closeVoiceMode"
-        >
-          <LeaveIcon />
-        </button>
-      </div>
-    </div>
   </section>
 
   <ForwardModal
@@ -804,7 +723,6 @@ import {
   agentChoices,
   answerDesktopAgentPermission
 } from '../../composables/useDesktopAgentChats';
-import VoiceMessageIcon from './VoiceMessageIcon.vue';
 import ChatSummaryIcon from './ChatSummaryIcon.vue';
 import TasksSuggestionIcon from './TasksSuggestionIcon.vue';
 import PermissionHandIcon from './PermissionHandIcon.vue';
@@ -835,13 +753,11 @@ import { stageAiAttachments } from '../../services/aiAttachments';
 import { readAiClipboardImage } from '../../services/aiClipboardImage';
 import { validateAiAttachments } from '../../services/aiAttachmentLimits';
 import { MediaType } from '@pksep/zod-shared-chat';
-import { VoiceConversation } from '../../services/voiceConversation';
 import {
   getCurrentUserId,
   getHasWebsocketConnection
 } from '../../services/useChat';
 import { getConfig } from '../../services/useConfig';
-import { VoiceActionFeedback } from '../../services/aiActionTaskPresentation';
 import { stripHtml } from '../../utils/stripHtml';
 import { copyMessageSelection } from '../../utils/copyMessageSelection';
 import type { IMedia, ITopic } from '../interfaces/interfaces';
@@ -858,9 +774,6 @@ import PinnedMessageBanner from '../Messages/PinnedMessageBanner.vue';
 import { useMessageMedia } from '../Messages/composables/useMessageMedia';
 import { downloadNativeFile } from '../../services/useNativeFile';
 import { triggerBrowserDownload } from '../../utils/media-download';
-import LeaveIcon from '../CallModal/UI/LeaveIcon.vue';
-import MicDisableIcon from '../CallModal/UI/MicDisableIcon.vue';
-import MicIcon from '../CallModal/UI/MicIcon.vue';
 
 interface IContentEditorSendPayload {
   content?: string;
@@ -922,13 +835,8 @@ const {
   conversationError,
   taskBusy,
   resolveActionTask,
-  isVoiceModeOpen,
-  isVoiceModalVisible,
   permissionMode,
   responseMode,
-  startVoiceCall,
-  hideVoiceCall,
-  stopVoiceCall,
   startNewSession,
   selectSession,
   sendMessage,
@@ -1231,7 +1139,6 @@ const highlightedMessageId = ref<string | null>(null);
 const currentPinnedMessageId = ref<string | null>(null);
 const isPinnedMessageUnpinModalOpen = ref(false);
 const isNearBottom = ref(true);
-const isVoiceMuted = ref(false);
 const isPermissionMenuOpen = ref(false);
 const composerSettingsRef = ref<InstanceType<typeof AiComposerSettings> | null>(
   null
@@ -1271,10 +1178,6 @@ const {
 } = useComposerDictation({
   context: () => [activeView.value, composerKey.value],
   mode: () => responseMode.value,
-  blockedReason: () =>
-    isVoiceModeOpen.value
-      ? 'Завершите голосовой разговор для диктовки'
-      : undefined,
   onText: text => {
     appendToDraft(text);
     focusComposer();
@@ -1382,121 +1285,6 @@ const handleOutputAttachmentClick = async (
   );
 };
 
-type VoiceAssistantState =
-  | 'idle'
-  | 'listening'
-  | 'thinking'
-  | 'speaking'
-  | 'error';
-type AiAvatarExpression = 'standard' | 'thinking' | 'sad' | 'happy' | 'love';
-
-const voiceAssistantState = ref<VoiceAssistantState>('idle');
-const voiceQueueNotice = ref('');
-const voiceAssistantExpression = ref<AiAvatarExpression>('standard');
-let voiceConversation: VoiceConversation | undefined;
-const voiceActionFeedback = new VoiceActionFeedback();
-
-/** Открывает голосовой режим непосредственно из пользовательского клика. */
-const openVoiceMode = (): void => {
-  startVoiceCall();
-};
-
-/** Сворачивает окно, сохраняя активный голосовой разговор. */
-const hideVoiceMode = (): void => {
-  hideVoiceCall();
-  focusComposer();
-};
-
-useBackButtonHandler(
-  () => isVoiceModeOpen.value && isVoiceModalVisible.value,
-  hideVoiceMode,
-  BackButtonPriority.overlay
-);
-
-/** Закрывает голосовой режим и освобождает микрофон и воспроизведение. */
-const closeVoiceMode = (): void => {
-  voiceConversation?.stop();
-  voiceConversation = undefined;
-  stopVoiceCall();
-  setVoicePresentation('idle');
-  focusComposer();
-};
-
-const toggleVoiceMicrophone = (): void => {
-  isVoiceMuted.value = !isVoiceMuted.value;
-  voiceConversation?.mute(isVoiceMuted.value);
-};
-
-const startVoiceConversation = async (): Promise<void> => {
-  voiceConversation?.stop();
-  const conversation = new VoiceConversation({
-    send: async (text, options): Promise<string | null> => {
-      return sendMessage(text, [], undefined, undefined, undefined, options);
-    },
-    isBusy: (): boolean => isThinking.value,
-    notice: (text): void => {
-      voiceQueueNotice.value = text;
-    },
-    state: setVoicePresentation,
-    error: (error): void => showErrorNotification(getVoiceErrorMessage(error)),
-    ended: (): void => {
-      if (voiceConversation === conversation) closeVoiceMode();
-    }
-  });
-  voiceConversation = conversation;
-
-  try {
-    await conversation.start();
-  } catch (error) {
-    if (voiceConversation !== conversation) return;
-    closeVoiceMode();
-    showErrorNotification(getVoiceErrorMessage(error));
-  }
-};
-
-/** Переключает анимацию и выражение лица без технического текста в окне. */
-const setVoicePresentation = (
-  state: VoiceAssistantState,
-  responseText = ''
-): void => {
-  voiceAssistantState.value = state;
-  if (state === 'thinking') {
-    voiceAssistantExpression.value = 'thinking';
-  } else if (state === 'error') {
-    voiceAssistantExpression.value = 'sad';
-  } else if (state === 'speaking') {
-    voiceAssistantExpression.value = getResponseExpression(responseText);
-  } else {
-    voiceAssistantExpression.value = 'standard';
-  }
-};
-
-/** Выбирает спокойную эмоцию по смыслу уже сформированного ответа. */
-const getResponseExpression = (text: string): AiAvatarExpression => {
-  if (/не удалось|ошибк|не могу|недоступ/i.test(text)) return 'sad';
-  if (/спасибо|рад(?:а)? помочь|добро пожаловать|привет/i.test(text)) {
-    return 'love';
-  }
-  if (/готово|выполнено|создан|добавлен|изменен|обновлен/i.test(text)) {
-    return 'happy';
-  }
-  return 'happy';
-};
-
-/** Возвращает короткое понятное объяснение проблем с голосовым режимом. */
-const getVoiceErrorMessage = (error: unknown): string => {
-  if (error instanceof DOMException && error.name === 'NotAllowedError') {
-    return 'Разрешите доступ к микрофону в настройках браузера.';
-  }
-  if (error instanceof DOMException && error.name === 'NotFoundError') {
-    return 'Микрофон не найден.';
-  }
-  if (error instanceof Error && /[А-Яа-яЁё]/.test(error.message)) {
-    return error.message;
-  }
-  return 'Не удалось обработать голос. Попробуйте ещё раз.';
-};
-
 type AIMessageMenuAction =
   | 'reply'
   | 'forward'
@@ -1567,8 +1355,7 @@ const focusComposer = (): void => {
         route.value.type !== RouteTypes.AI ||
         isSelectionMode.value ||
         forwardModalOpen.value ||
-        pendingDeleteMessageIds.value.length > 0 ||
-        (isVoiceModeOpen.value && isVoiceModalVisible.value)
+        pendingDeleteMessageIds.value.length > 0
       ) {
         return;
       }
@@ -2135,17 +1922,12 @@ const handleApproval = async (
   try {
     const task = visibleActionTasks.value.get(messageId);
     if (task?.status === 'waiting_approval') {
-      if (voiceConversation) voiceActionFeedback.track(task.id);
       await resolveActionTask(
         task.id,
         state === 'approved' ? 'approve' : 'cancel'
       );
     } else {
-      if (voiceConversation)
-        await voiceConversation.respond(options =>
-          updateApproval(messageId, state, options)
-        );
-      else await updateApproval(messageId, state);
+      await updateApproval(messageId, state);
     }
   } finally {
     focusComposer();
@@ -2522,36 +2304,6 @@ watch(
   }
 );
 
-// Первый голосовой запрос создаёт диалог из пустого экрана; остальные переходы завершают звонок.
-watch(
-  activeSessionId,
-  (id, previous) => {
-    if (previous && id !== previous && isVoiceModeOpen.value) closeVoiceMode();
-  },
-  { flush: 'sync' }
-);
-
-watch(isVoiceModeOpen, (isOpen, wasOpen) => {
-  if (!isOpen) {
-    voiceActionFeedback.clear();
-    voiceConversation?.stop();
-    voiceConversation = undefined;
-    return;
-  }
-  if (wasOpen) return;
-
-  isVoiceMuted.value = false;
-  void startVoiceConversation();
-});
-
-watch(visibleActionTasks, tasks => {
-  const conversation = voiceConversation;
-  if (!conversation) return;
-  const replies = voiceActionFeedback.update(tasks.values());
-  if (replies.length)
-    void conversation.respond(async (): Promise<string> => replies.join(' '));
-});
-
 watch(
   () => activeSearchTarget.value?.requestId,
   async () => {
@@ -2582,7 +2334,6 @@ onBeforeUnmount(() => {
     composerFocusFrame = null;
   }
   clearMessageHighlight();
-  closeVoiceMode();
   markSessionInactive(activeSessionId.value);
 });
 

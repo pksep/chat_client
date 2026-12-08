@@ -23,7 +23,7 @@
         <SkeletonBlock class="ai-info__skeleton-name" />
         <div class="ai-info__actions">
           <SkeletonBlock
-            v-for="index in 3"
+            v-for="index in 2"
             :key="index"
             class="ai-info__skeleton-action"
           />
@@ -77,14 +77,6 @@
             :type="ButtonTypeEnum.secondary"
             :size="SizesEnum.large"
             class="menu-info__secondary-button ai-info__action"
-            :data-testid="`${props.dataTestid}-Call`"
-            @click="call"
-            ><CallIcon /><span>Звонок</span></Button
-          >
-          <Button
-            :type="ButtonTypeEnum.secondary"
-            :size="SizesEnum.large"
-            class="menu-info__secondary-button ai-info__action"
             :data-testid="`${props.dataTestid}-OpenChat`"
             @click="openChat"
             ><MessageIcon /><span>Перейти в чат</span></Button
@@ -114,7 +106,6 @@ import {
 import AiAvatar from './AiAvatar.vue';
 import ProfileAttachmentsPanel from '../ProfileAttachmentsPanel.vue';
 import SkeletonBlock from '../UI/SkeletonBlock.vue';
-import CallIcon from '../CallModal/UI/CallIcon.vue';
 import MessageIcon from '../UI/MessageIcon.vue';
 import MuteIcon from '../UI/MuteIcon.vue';
 import UnmuteIcon from '../UI/UnmuteIcon.vue';
@@ -319,12 +310,6 @@ function openChat(): void {
   assistant.selectSession(threadId.value);
   navigateToAI(threadId.value);
   close();
-}
-
-function call(): void {
-  if (!threadId.value) return;
-  openChat();
-  assistant.startVoiceCall();
 }
 
 onBeforeUnmount((): void => {

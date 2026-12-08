@@ -1,5 +1,3 @@
-import { notifyVoiceReply, type VoiceReplyOptions } from './voiceReply';
-import { actionTaskVoiceReply } from './aiActionTaskPresentation';
 import type { ResponseModelSelection } from './aiResponseModels';
 import type { AiSubmissionResult } from './aiSubmission';
 import {
@@ -414,20 +412,16 @@ const useMastra = (options?: UseMastraOptions | false) => {
     attachments: AiMessageAttachment[] = getActiveAttachments(),
     forceStrictApproval = false,
     explicitRequestId?: string,
-    presentation?: AiMessagePresentation,
-    interactionMode: 'text' | 'voice' = 'text'
+    presentation?: AiMessagePresentation
   ): RequestContext<unknown> => {
     const requestContext = new RequestContext<Record<string, unknown>>();
-    requestContext.set('interactionMode', interactionMode);
     const workspace = options.desktopWorkspace?.();
     if (workspace) requestContext.set('desktopWorkspaceId', workspace.id);
     if (modelChoice.selection)
       requestContext.set('modelSelection', modelChoice.selection);
     requestContext.set(
       'approvalMode',
-      interactionMode !== 'voice' &&
-        !forceStrictApproval &&
-        options.approvalMode?.value === 'automatic'
+      !forceStrictApproval && options.approvalMode?.value === 'automatic'
         ? 'automatic'
         : 'strict'
     );
@@ -476,8 +470,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
     decision: Exclude<ApprovalDecision, null>,
     token: string,
     abortSignal?: AbortSignal,
-    attachments: AiMessageAttachment[] = getActiveAttachments(),
-    voice?: VoiceReplyOptions
+    attachments: AiMessageAttachment[] = getActiveAttachments()
   ): Promise<Response> => {
     validateAiAttachments(attachments);
     const normalizedBaseUrl = baseUrl.replace(/\/+$/, '');
@@ -502,9 +495,8 @@ const useMastra = (options?: UseMastraOptions | false) => {
             : {}),
           requestContext: {
             desktopWorkspaceId: options.desktopWorkspace?.()?.id,
-            ...(voice ? { interactionMode: voice.interactionMode } : {}),
             approvalMode:
-              !voice && options.approvalMode?.value === 'automatic'
+              options.approvalMode?.value === 'automatic'
                 ? 'automatic'
                 : 'strict',
             responseMode: modelChoice.mode,
@@ -804,7 +796,6 @@ const useMastra = (options?: UseMastraOptions | false) => {
     modelInput?: string,
     preparedInput?: { requestId: string; generation: number },
     submission?: AiSubmissionObserver,
-    voice?: VoiceReplyOptions,
     localMessageId?: string
   ): Promise<void> => {
     const modelChoice: MessageModelChoice = {
@@ -894,7 +885,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
         message => message.actionTask?.status === 'waiting_approval'
       )?.actionTask;
     const planDecision =
-      pendingPlan && !voice ? approvalDecisionFromMessage(input) : null;
+      pendingPlan ? approvalDecisionFromMessage(input) : null;
     if (pendingPlan && planDecision) {
       submission?.accept();
       await resolveActionTask(
@@ -919,7 +910,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
     if (lastMessage?.role === 'assistant' && lastMessage?.loading) return;
 
     const inferredApprovalDecision =
-      !preparedInput && !voice && pendingApproval.value
+      !preparedInput && pendingApproval.value
         ? approvalDecisionFromMessage(input)
         : null;
     const effectiveApprovalDecision =
@@ -1168,8 +1159,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
             approvalDecision,
             token,
             run.controller.signal,
-            requestAttachments,
-            voice
+            requestAttachments
           );
           streamReceived = Boolean(stream);
           if (!isCurrentResponse()) {
@@ -1255,8 +1245,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
                       ? { replyTo: currentUser.replyTo }
                       : {})
                   }
-                : undefined,
-              voice?.interactionMode
+                : undefined
             )
           }
         );
@@ -1310,7 +1299,6 @@ const useMastra = (options?: UseMastraOptions | false) => {
               flushUiUpdates();
               // План принадлежит исходному запросу, а не текущей позиции в списке.
               if (task.requestId !== run.requestId) return;
-              notifyVoiceReply(voice);
               await applyActionTask(task, run.messageId, false);
               scheduleStreamSave();
               if (isCurrentResponse()) pollActionTasks();
@@ -1404,7 +1392,6 @@ const useMastra = (options?: UseMastraOptions | false) => {
                 scheduleStreamSave();
               }
 
-              notifyVoiceReply(voice);
               stoppedForApproval = true;
               return false;
             }
@@ -1416,7 +1403,6 @@ const useMastra = (options?: UseMastraOptions | false) => {
                 !messages.value[assistantMessageIndex].actionTask
               ) {
                 bufferTextUpdate(event.payload.text);
-                notifyVoiceReply(voice, event.payload.text);
               }
             } else if (event.type === 'finish') {
               // SDK закрывает body сразу после finish; дочитывание до EOF не
@@ -1457,7 +1443,6 @@ const useMastra = (options?: UseMastraOptions | false) => {
       }
     } catch (error: unknown) {
       if (!isCurrentResponse()) return;
-      notifyVoiceReply(voice);
       const errorMessage = getAiErrorMessage(error);
 
       lastError.value = errorMessage;
@@ -1498,9 +1483,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
       }
       const responseText = lastError.value
         ? null
-        : (voice && finalMessage?.actionTask
-            ? actionTaskVoiceReply(finalMessage.actionTask)
-            : finalMessage?.content) ?? null;
+        : finalMessage?.content ?? null;
       if (streamReceived) {
         try {
           onFinish?.();
@@ -1543,7 +1526,6 @@ const useMastra = (options?: UseMastraOptions | false) => {
     replyTo?: AIMessageReference,
     modelInput?: string,
     onAccepted?: () => void,
-    voice?: VoiceReplyOptions,
     localMessageId?: string
   ): Promise<AiSubmissionResult> =>
     observeAiSubmission(
@@ -1559,7 +1541,6 @@ const useMastra = (options?: UseMastraOptions | false) => {
           modelInput,
           undefined,
           submission,
-          voice,
           localMessageId
         ),
       onAccepted
@@ -1569,8 +1550,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
     decision: Exclude<ApprovalDecision, null>,
     onFinish?: () => void,
     abortSignal?: AbortSignal,
-    onAccepted?: () => void,
-    voice?: VoiceReplyOptions
+    onAccepted?: () => void
   ): Promise<AiSubmissionResult> => {
     if (!pendingApproval.value) return { accepted: false, responseText: null };
 
@@ -1588,8 +1568,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
           undefined,
           undefined,
           undefined,
-          submission,
-          voice
+          submission
         ),
       onAccepted
     );

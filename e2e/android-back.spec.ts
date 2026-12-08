@@ -534,24 +534,3 @@ test('Назад с ввода пароля возвращает к выбору
     '1'
   );
 });
-
-test('Назад сворачивает голосовой режим ИИ', async ({ page, isMobile }) => {
-  test.skip(!isMobile, 'Мобильный голосовой режим');
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'mediaDevices', {
-      configurable: true,
-      value: { getUserMedia: () => new Promise<MediaStream>(() => {}) }
-    });
-  });
-  await rootFixture(page);
-  await page.goto('/ai');
-  await page
-    .getByTestId('ChatContainer-ChatContainer-Header-Header-CallIcon')
-    .click();
-  const voice = page.getByRole('dialog', { name: 'Голосовой режим' });
-  await expect(voice).toBeVisible();
-  await androidBack(page);
-  await expect(voice).toHaveCount(0);
-  await expect(page.locator('.chat__header-active-call')).toBeVisible();
-  await noExit(page);
-});

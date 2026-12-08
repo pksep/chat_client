@@ -2,7 +2,6 @@ import { chatAssistantId } from '../services/ai-agent-route';
 import { requireAiAccess, useChatAccess } from './useChatAccess';
 import { getChatAuthSession } from '../utils/stored-chat-session';
 import { getAuthUser } from './useAuth';
-import type { VoiceReplyOptions } from '../services/voiceReply';
 import type {
   ResponseCatalog,
   ResponseModelSelection
@@ -188,15 +187,13 @@ interface MastraRuntime {
     replyTo?: AIMessageReference,
     modelInput?: string,
     onAccepted?: () => void,
-    voice?: VoiceReplyOptions,
     localMessageId?: string
   ) => Promise<AiSubmissionResult>;
   resolveToolApproval: (
     decision: 'approve' | 'decline',
     onFinish?: () => void,
     abortSignal?: AbortSignal,
-    onAccepted?: () => void,
-    voice?: VoiceReplyOptions
+    onAccepted?: () => void
   ) => Promise<AiSubmissionResult>;
   clearMessages: () => Promise<void>;
   deleteConversation: () => Promise<void>;
@@ -296,9 +293,6 @@ const hasDesktopAgentTab = computed(
 const activeTab = ref<AiAssistantTab>('chats');
 const activeView = ref<AiAssistantView>('chat');
 const activeSessionId = ref<string | null>(null);
-const isVoiceModeOpen = ref(false);
-const isVoiceModalVisible = ref(false);
-const voiceCallStartedAt = ref<number | null>(null);
 const permissionMode = ref<AiPermissionMode>(initialState.permissionMode);
 const responseMode = ref<AiResponseMode>(initialState.responseMode);
 const responseCatalog = ref<ResponseCatalog>();
@@ -388,37 +382,6 @@ const persist = (): void => {
   }
 };
 
-/** Начинает голосовой разговор или возвращает уже активный разговор на экран. */
-const startVoiceCall = (): void => {
-  if (!useChatAccess().access.value.ai) return;
-  if (activeView.value === 'agents' && !activeAgentChat.value?.connected) {
-    showErrorNotification('Сначала подключите папку проекта.');
-    return;
-  }
-  if (!isVoiceModeOpen.value) {
-    voiceCallStartedAt.value = Date.now();
-  }
-  isVoiceModeOpen.value = true;
-  isVoiceModalVisible.value = true;
-};
-
-/** Сворачивает окно, не прерывая запись, ответы и отсчёт времени. */
-const hideVoiceCall = (): void => {
-  if (isVoiceModeOpen.value) isVoiceModalVisible.value = false;
-};
-
-/** Возвращает активный голосовой разговор на экран. */
-const showVoiceCall = (): void => {
-  if (isVoiceModeOpen.value) isVoiceModalVisible.value = true;
-};
-
-/** Завершает голосовой разговор и сбрасывает его длительность. */
-const stopVoiceCall = (): void => {
-  isVoiceModeOpen.value = false;
-  isVoiceModalVisible.value = false;
-  voiceCallStartedAt.value = null;
-};
-
 watch(
   () => useChatAccess().access.value.ai,
   allowed => {
@@ -426,7 +389,6 @@ watch(
       void refreshAutomations();
       return;
     }
-    stopVoiceCall();
     for (const runtime of runtimes.values()) runtime.dispose();
     for (const stop of runtimeWatchers.values()) stop();
     runtimes.clear();
@@ -1704,8 +1666,7 @@ const sendMessage = async (
   attachments: AiAttachmentReference[] = [],
   replyTo?: AIMessageReference,
   modelInput?: string,
-  onAccepted?: () => void,
-  voice?: VoiceReplyOptions
+  onAccepted?: () => void
 ): Promise<string | null> => {
   const submittedView = activeView.value;
   if (submittedView === 'agents') {
@@ -1726,9 +1687,7 @@ const sendMessage = async (
       activeView.value !== submittedView
     )
       return null;
-    const approvalDecision = voice
-      ? null
-      : approvalDecisionFromMessage(visibleInput);
+    const approvalDecision = approvalDecisionFromMessage(visibleInput);
     if (approvalDecision && runtime.pendingApproval.value) {
       if (isThinking.value) return null;
 
@@ -1788,7 +1747,6 @@ const sendMessage = async (
       replyTo,
       modelInput,
       onAccepted,
-      voice,
       localMessageId
     );
     return result.responseText;
@@ -1812,8 +1770,7 @@ const sendSuggestedPrompt = async (
 
 const updateApproval = async (
   messageId: string,
-  state: 'approved' | 'rejected',
-  voice?: VoiceReplyOptions
+  state: 'approved' | 'rejected'
 ): Promise<string | null> => {
   const sessionId = activeSessionId.value;
   if (!sessionId) return null;
@@ -1824,11 +1781,7 @@ const updateApproval = async (
   approvalStates[messageId] = state;
   syncSession(sessionId, runtime);
   const result = await runtime.resolveToolApproval(
-    state === 'approved' ? 'approve' : 'decline',
-    undefined,
-    undefined,
-    undefined,
-    voice
+    state === 'approved' ? 'approve' : 'decline'
   );
   const project = getDesktopAgentChat(sessionId);
   if (project?.project?.workspaceId) void syncDesktopAgentArchive(project);
@@ -2217,15 +2170,8 @@ export const useAiAssistant = () => {
     taskBusy,
     resolveActionTask,
     backgroundActivities,
-    isVoiceModeOpen,
-    isVoiceModalVisible,
-    voiceCallStartedAt,
     permissionMode,
     responseMode,
-    startVoiceCall,
-    hideVoiceCall,
-    showVoiceCall,
-    stopVoiceCall,
     startNewSession,
     startNewTask,
     selectSession,

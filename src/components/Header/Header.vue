@@ -705,10 +705,6 @@ const {
   startNewTask: startNewAiTask,
   toggleTask: toggleAiTask,
   deleteTask: deleteAiTask,
-  isVoiceModeOpen: isAiVoiceCallActive,
-  isVoiceModalVisible: isAiVoiceCallModalVisible,
-  voiceCallStartedAt: aiVoiceCallStartedAt,
-  showVoiceCall: showAiVoiceCall,
   deleteSession: deleteAiAssistantSession
 } = useAiAssistant();
 
@@ -992,7 +988,7 @@ const showHeaderCallAction = computed(() => {
 const hasInvitedCall = computed(
   () => !!currentInvitedCall.value?.isJoinAvailable
 );
-const showRegularCallBanner = computed(
+const showHeaderCallBanner = computed(
   () =>
     (isCallActive.value &&
       (isTauri() ||
@@ -1001,21 +997,11 @@ const showRegularCallBanner = computed(
     !!currentHeaderCallEntry.value ||
     hasInvitedCall.value
 );
-const showAiVoiceCallBanner = computed(
-  () =>
-    isAiVoiceCallActive.value &&
-    (!isAiVoiceCallModalVisible.value || route.value.type !== RouteTypes.AI) &&
-    !showRegularCallBanner.value
-);
-const showHeaderCallBanner = computed(
-  () => showRegularCallBanner.value || showAiVoiceCallBanner.value
-);
 const isHeaderCallJoining = ref(false);
 let headerCallRequestId = 0;
 const isDesktopHeaderCallPending = computed(
   () =>
     isTauri() &&
-    !showAiVoiceCallBanner.value &&
     (isHeaderCallJoining.value ||
       desktopCallWindowOpening.value ||
       (isCallActive.value && !desktopCallWindowReady.value))
@@ -1107,13 +1093,6 @@ const formatElapsedCallTime = (durationMs: number): string => {
 };
 
 const headerCallTimeLabel = computed(() => {
-  if (showAiVoiceCallBanner.value) {
-    const startedAt = aiVoiceCallStartedAt.value;
-    return typeof startedAt === 'number'
-      ? formatElapsedCallTime(currentTime.value - startedAt)
-      : '';
-  }
-
   if (isCallActive.value && !isAnyCallDialing.value) {
     return activeCallFormattedTime.value;
   }
@@ -1175,10 +1154,6 @@ const headerCallLabel = computed(() => {
 });
 
 const resolvedHeaderCallLabel = computed(() => {
-  if (showAiVoiceCallBanner.value) {
-    return 'Разговор с СЭПи';
-  }
-
   if (isTauri() && isCallActive.value && lastDirectCallLabel.value)
     return lastDirectCallLabel.value;
 
@@ -1459,7 +1434,7 @@ const handleCall = async () => {
 
 const handleHeaderCallClick = async () => {
   if (isDesktopHeaderCallPending.value) return;
-  const desktop = isTauri() && !showAiVoiceCallBanner.value;
+  const desktop = isTauri();
   const preparation =
     desktop && !isCallActive.value ? beginDesktopCallPreparation() : null;
   const requestId = ++headerCallRequestId;
@@ -1470,12 +1445,6 @@ const handleHeaderCallClick = async () => {
   preparation?.signal.addEventListener('abort', clearJoining, { once: true });
   if (desktop) isHeaderCallJoining.value = true;
   try {
-    if (showAiVoiceCallBanner.value) {
-      navigateToAI(aiAssistantSessionId.value);
-      showAiVoiceCall();
-      return;
-    }
-
     if (hasInvitedCall.value && !isCallActive.value) {
       const didJoin = await joinInviteGroupCall({
         signal: preparation?.signal
