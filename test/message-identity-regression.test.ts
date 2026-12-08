@@ -14,7 +14,8 @@ import {
 } from '../src/utils/topic-last-message';
 import {
   createOutgoingSendGate,
-  OUTGOING_ACK_WAIT_MS
+  OUTGOING_ACK_WAIT_MS,
+  outgoingSendKey
 } from '../src/utils/outgoing-send-gate';
 
 const pending = {
@@ -170,5 +171,30 @@ describe('ожидание подтверждения отправки', () => {
     expect(gate.delay('one')).toBe(0);
     expect(await gate.send('one', async () => true)).toBe(true);
     expect(await gate.send('two', async () => true)).toBe(true);
+  });
+  test('пересылка ждёт подтверждения только в пределах того же подключения', async () => {
+    const gate = createOutgoingSendGate();
+    const clientId = 'forward-client-id';
+    const previous = outgoingSendKey('self', 'topic', clientId, 'old-socket');
+    const reconnected = outgoingSendKey(
+      'self',
+      'topic',
+      clientId,
+      'new-socket'
+    );
+    let sent = 0;
+    const send = async () => {
+      sent += 1;
+      return true;
+    };
+
+    await gate.send(previous, send);
+    await gate.send(previous, send);
+    expect(sent).toBe(1);
+    expect(gate.delay(previous)).toBeGreaterThan(0);
+    expect(gate.delay(reconnected)).toBe(0);
+    await gate.send(reconnected, send);
+    await gate.send(reconnected, send);
+    expect(sent).toBe(2);
   });
 });

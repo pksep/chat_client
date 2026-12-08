@@ -57,5 +57,11 @@ export const outgoingSendGate = createOutgoingSendGate();
 export const outgoingSendKey = (
   userId: string,
   topicId: string,
-  clientId: string
-) => JSON.stringify([userId, topicId, clientId]);
+  clientId: string,
+  connectionId?: string
+) =>
+  JSON.stringify(
+    connectionId
+      ? [userId, topicId, clientId, connectionId]
+      : [userId, topicId, clientId]
+  );

@@ -242,7 +242,7 @@ for (const withMetadata of [false, true]) {
     await openFixture(page);
     const result = await page.evaluate(
       async ({ rows, withMetadata }) => {
-        const { compareMessages } = await import('/src/utils/messageOrder.ts');
+        const { sortMessages } = await import('/src/utils/messageOrder.ts');
         const { compareMessagesBefore } = await import(
           '/e2e/fixtures/message-order-reference.ts'
         );
@@ -272,9 +272,8 @@ for (const withMetadata of [false, true]) {
             : (['before', 'after'] as const)) {
             const input = shuffled.map(row => ({ ...row }));
             const start = performance.now();
-            input.sort(
-              kind === 'before' ? compareMessagesBefore : compareMessages
-            );
+            if (kind === 'before') input.sort(compareMessagesBefore);
+            else sortMessages(input);
             sample[kind] = performance.now() - start;
             outputs[kind] = input.map(row => row.id);
           }

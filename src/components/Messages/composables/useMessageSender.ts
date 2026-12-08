@@ -7,13 +7,11 @@ import {
 } from 'vue';
 import {
   getChatSDK,
+  getOutgoingChatSendKey,
   sendMessageChat,
   uploadFile
 } from '../../../services/useChat';
-import {
-  outgoingSendGate,
-  outgoingSendKey
-} from '../../../utils/outgoing-send-gate';
+import { outgoingSendGate } from '../../../utils/outgoing-send-gate';
 import { useManagerInquiries } from '../../../composables/useManagerInquiries';
 import {
   managerSendError,
@@ -251,6 +249,20 @@ const createMessageEx = (
     { ...payload, linkPreview: { ...preview, wideImage: undefined } },
     existingEx
   );
+};
+
+const getPendingForwardCopySourceId = (
+  message: IMessage
+): string | undefined => {
+  const { clientId, pendingForwardSourceMessageId } = parseMessageEx(
+    message.ex
+  );
+  if (
+    message.id === clientId &&
+    typeof pendingForwardSourceMessageId === 'string'
+  ) {
+    return pendingForwardSourceMessageId;
+  }
 };
 
 const createReplyQuoteEx = (
@@ -645,6 +657,34 @@ export function useMessageSender(
 
   const isSendAvailable = (): boolean => getHasWebsocketConnection();
 
+  const sendPendingForwardCopy = async (
+    message: IMessage,
+    forwardMessageId: string
+  ): Promise<boolean> => {
+    if (message.senderUserId !== authUser.value?.id || !isSendAvailable()) {
+      return false;
+    }
+
+    const { clientId, forwardBatchId, forwardBatchOrder } = parseMessageEx(
+      message.ex
+    );
+    if (message.status !== MessageStatus.Wait) {
+      changeMessageStatusLocally(
+        message.topicId,
+        message.id,
+        MessageStatus.Wait
+      );
+    }
+    // Сервер копирует текст и вложения по идентификатору исходного сообщения.
+    return sendMessageChat({
+      topicId: message.topicId,
+      text: '',
+      forwardMessageId,
+      retryOnReconnect: true,
+      ex: createMessageEx({ clientId, forwardBatchId, forwardBatchOrder })
+    });
+  };
+
   const buildMediaPayload = (media: IMedia): IMedia =>
     ({
       path: media.path,
@@ -896,6 +936,11 @@ export function useMessageSender(
       return true;
     }
 
+    const forwardCopySourceId = getPendingForwardCopySourceId(message);
+    if (forwardCopySourceId) {
+      return sendPendingForwardCopy(message, forwardCopySourceId);
+    }
+
     if (parseMessageEx(message.ex)?.nativeUpload === true) {
       if (activeNativeUploadMessages.has(messageId)) return false;
       const native = await getNativeMessageUpload(messageId);
@@ -1073,7 +1118,11 @@ export function useMessageSender(
     const delayMs = Math.max(
       retryDelayMs,
       outgoingSendGate.delay(
-        outgoingSendKey(authUser.value?.id || '', topicId, messageId)
+        getOutgoingChatSendKey(
+          topicId,
+          messageId,
+          Boolean(message && getPendingForwardCopySourceId(message))
+        )
       )
     );
 
@@ -1675,7 +1724,6 @@ export function useMessageSender(
     };
     const forwardMessages = state.forwardMessages;
     const hasForwardMessages = forwardMessages.length > 0;
-    const hasMultipleForwardMessages = forwardMessages.length > 1;
     const hasAttachments = queuedFiles.length > 0;
 
     const isTextEmpty = stripHtml(normalizedText).length === 0;
@@ -1718,9 +1766,6 @@ export function useMessageSender(
     }
 
     const parts = textToSend ? splitHtmlByLength(textToSend) : [];
-    const needsForwardBatch =
-      hasMultipleForwardMessages || (hasForwardMessages && parts.length > 0);
-    const forwardBatchId = needsForwardBatch ? generateUUID() : null;
     const callTopicPromptText = stripHtml(textToSend)
       .replace(/\u00a0/g, ' ')
       .trim();
@@ -1864,6 +1909,25 @@ export function useMessageSender(
       }
     });
 
+    const recordSendResult = () => {
+      recordTelemetryEvent({
+        category: 'chat',
+        name:
+          queuedMessageCount > 0
+            ? 'chat.message_send.queued_retry'
+            : 'chat.message_send.success',
+        level: queuedMessageCount > 0 ? 'warn' : 'info',
+        traceId: chatSendTraceId,
+        entityType: 'message',
+        payload: {
+          topicId,
+          sentMessageCount,
+          queuedMessageCount,
+          elapsedMs: Date.now() - chatSendStartedAt
+        }
+      });
+    };
+
     try {
       if (hasAttachments) {
         recordTelemetryEvent({
@@ -1892,108 +1956,121 @@ export function useMessageSender(
       }
 
       onMessageSubmitted?.(topicId);
-      if (parts.length === 0 && hasForwardMessages) {
-        for (const [index, forwardMessage] of forwardMessages.entries()) {
-          const ex = createMessageEx(
-            {
-              clientId: generateUUID(),
-              ...replyQuoteEx,
-              ...(forwardBatchId
-                ? {
-                    forwardBatchId,
-                    forwardBatchOrder: index
-                  }
-                : {})
-            },
-            undefined
-          );
-
-          const didSend = await sendMessageChat({
-            topicId,
-            text: '',
-            replyMessageId,
-            forwardMessageId: forwardMessage.id,
-            ex
-          });
-
-          if (!didSend) {
-            queuedMessageCount += 1;
-            queuePendingTextMessage({
-              topicId,
-              text: '',
-              replyMessageId,
-              forwardMessageIds: [forwardMessage.id],
-              ex
-            });
-          } else {
-            sentMessageCount += 1;
-          }
-        }
-      }
-
-      if (hasForwardMessages && parts.length > 0) {
+      if (hasForwardMessages) {
         const sendPlan = buildForwardMessageSendPlan(
           forwardMessages.map(message => message.id),
           parts
         );
+        const forwardBatchId = sendPlan.length > 1 ? generateUUID() : undefined;
+        if (forwardBatchId && parts.length > 0) {
+          registerPendingOutgoingForwardBatch(
+            topicId,
+            sendPlan.map(({ forwardBatchOrder }) => ({
+              forwardBatchId,
+              forwardBatchOrder
+            }))
+          );
+        }
 
-        registerPendingOutgoingForwardBatch(
-          topicId,
-          sendPlan.map(item => ({
-            forwardBatchId: forwardBatchId as string,
-            forwardBatchOrder: item.forwardBatchOrder
-          }))
-        );
+        const createdAt = new Date();
+        const outgoingMessages = sendPlan.map(item => {
+          const clientId = generateUUID();
+          const original = forwardMessages[item.forwardBatchOrder];
+          const { type, call, kind, sticker, linkPreview } = parseMessageEx(
+            original?.ex
+          );
+          const message: IMessage = {
+            id: clientId,
+            status: MessageStatus.Wait,
+            createdAt,
+            deletedAt: null,
+            updatedAt: null,
+            isEdit: false,
+            isPin: false,
+            isSystem: false,
+            replyMessageId: original ? undefined : replyMessageId,
+            replyMessage: original ? undefined : state.replyMessage,
+            senderUserId: authUser.value.id,
+            senderUser: authUser.value,
+            text: original?.text ?? item.text,
+            topicId,
+            taggedUserIds: original ? undefined : taggedUserIds,
+            forwardUser: original?.senderUser,
+            media:
+              original?.media?.map(media => ({
+                ...media,
+                id: generateUUID(),
+                isLoading: false,
+                uploadError: false
+              })) ?? [],
+            ex: createMessageEx({
+              clientId,
+              ...(original
+                ? {
+                    type,
+                    call,
+                    kind,
+                    sticker,
+                    linkPreview,
+                    pendingForwardSourceMessageId: original.id
+                  }
+                : { ...replyQuoteEx, ...getPreviewEx(item.text) }),
+              forwardBatchId,
+              forwardBatchOrder: forwardBatchId
+                ? item.forwardBatchOrder
+                : undefined
+            })
+          };
+          addMessageToLocal(topicId, message);
+          void registerPendingUploadMessage(topicId, clientId, {
+            replyMessageId: message.replyMessageId,
+            forwardMessageIds: item.forwardMessageId
+              ? [item.forwardMessageId]
+              : [],
+            message
+          });
+          return { ...item, message };
+        });
+        clearSellectedMessage();
+        state.hideUnreadMarker = true;
+        void nextTick(scrollToBottom);
 
-        for (const item of sendPlan) {
+        for (const {
+          forwardMessageId,
+          forwardBatchOrder,
+          message
+        } of outgoingMessages) {
           if (
-            item.kind === 'text' &&
-            item.forwardBatchOrder === forwardMessages.length
+            forwardBatchOrder === forwardMessages.length &&
+            isSendAvailable()
           ) {
             await new Promise(resolve =>
               setTimeout(resolve, FORWARD_TEXT_SEND_DELAY_MS)
             );
           }
 
-          const ex = createMessageEx({
-            clientId: generateUUID(),
-            ...replyQuoteEx,
-            ...getPreviewEx(item.text),
-            forwardBatchId: forwardBatchId as string,
-            forwardBatchOrder: item.forwardBatchOrder
-          });
-
-          const didSend = await sendMessageChat({
-            topicId,
-            text: item.text,
-            replyMessageId,
-            forwardMessageId: item.forwardMessageId,
-            taggedUserIds: item.kind === 'text' ? taggedUserIds : undefined,
-            ex
-          });
+          const didSend = forwardMessageId
+            ? await sendPendingForwardCopy(message, forwardMessageId)
+            : isSendAvailable() &&
+              (await sendMessageChat({
+                topicId,
+                text: message.text,
+                replyMessageId,
+                taggedUserIds,
+                ex: message.ex
+              }));
 
           if (!didSend) {
             queuedMessageCount += 1;
-            queuePendingTextMessage({
-              topicId,
-              text: item.text,
-              replyMessageId,
-              forwardMessageIds: item.forwardMessageId
-                ? [item.forwardMessageId]
-                : [],
-              taggedUserIds: item.kind === 'text' ? taggedUserIds : undefined,
-              ex
+            schedulePendingMessageAutoRetry(topicId, message.id, {
+              reset: true
             });
           } else {
             sentMessageCount += 1;
           }
         }
 
-        state.hideUnreadMarker = true;
-
-        await nextTick();
-        scrollToBottom();
-        clearSellectedMessage();
+        recordSendResult();
         return;
       }
 
@@ -2092,22 +2169,7 @@ export function useMessageSender(
         scrollToBottom();
       }
 
-      recordTelemetryEvent({
-        category: 'chat',
-        name:
-          queuedMessageCount > 0
-            ? 'chat.message_send.queued_retry'
-            : 'chat.message_send.success',
-        level: queuedMessageCount > 0 ? 'warn' : 'info',
-        traceId: chatSendTraceId,
-        entityType: 'message',
-        payload: {
-          topicId,
-          sentMessageCount,
-          queuedMessageCount,
-          elapsedMs: Date.now() - chatSendStartedAt
-        }
-      });
+      recordSendResult();
     } catch (error: any) {
       recordTelemetryEvent({
         category: 'chat',
@@ -2126,7 +2188,7 @@ export function useMessageSender(
       console.error('[ChatSDK] Failed to send message:', error);
     }
 
-    clearSellectedMessage();
+    if (!hasForwardMessages) clearSellectedMessage();
   };
 
   const handleAttachFileChunk = async (
@@ -2669,6 +2731,19 @@ export function useMessageSender(
     clearBackgroundInterruptedUpload(topicId, messageId);
 
     const message = getMessageById(topicId, messageId);
+
+    const forwardCopySourceId =
+      message && getPendingForwardCopySourceId(message);
+    if (message && forwardCopySourceId) {
+      const didSend = await sendPendingForwardCopy(
+        message,
+        forwardCopySourceId
+      );
+      if (!didSend) {
+        schedulePendingMessageAutoRetry(topicId, messageId, { reset: true });
+      }
+      return;
+    }
 
     if (message && parseMessageEx(message.ex)?.nativeUpload === true) {
       const native = await getNativeMessageUpload(messageId);

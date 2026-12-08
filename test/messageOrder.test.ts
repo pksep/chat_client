@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import type { IMessage } from '../src/components/interfaces/interfaces';
-import { compareMessages } from '../src/utils/messageOrder';
+import { compareMessages, sortMessages } from '../src/utils/messageOrder';
 import { compareMessagesBefore } from '../e2e/fixtures/message-order-reference';
 
 const createMessage = (id: string, createdAt: string, ex: unknown): IMessage =>
@@ -10,7 +10,7 @@ const createMessage = (id: string, createdAt: string, ex: unknown): IMessage =>
     ex
   }) as unknown as IMessage;
 
-describe('compareMessages', () => {
+describe('Порядок сообщений', () => {
   test('сохраняет прежний порядок дат, одинакового времени, JSONB и некорректных метаданных', () => {
     const metadata = [
       undefined,
@@ -21,10 +21,7 @@ describe('compareMessages', () => {
       '[]',
       42,
       { clientId: 'local' },
-      JSON.stringify({ clientId: 'local' }),
-      ...Array.from({ length: 5 }, (_, forwardBatchOrder) =>
-        JSON.stringify({ forwardBatchId: 'batch', forwardBatchOrder })
-      )
+      JSON.stringify({ clientId: 'local' })
     ];
     const rows = Array.from({ length: 180 }, (_, index) => ({
       id: index % 9 ? `id-${index % 23}` : '',
@@ -55,14 +52,16 @@ describe('compareMessages', () => {
       '2026-09-01T00:00:00Z',
       JSON.stringify({ forwardBatchId: 'batch', forwardBatchOrder: 1 })
     );
-    expect(compareMessages(left, right)).toBe(-1);
+    const sortPair = () =>
+      sortMessages([left, right]).map(message => message.id);
+    expect(sortPair()).toEqual(['a', 'b']);
     left.ex = JSON.stringify({ forwardBatchId: 'batch', forwardBatchOrder: 2 });
-    expect(compareMessages(left, right)).toBe(1);
+    expect(sortPair()).toEqual(['b', 'a']);
     const jsonb = { forwardBatchId: 'batch', forwardBatchOrder: 3 };
     left.ex = jsonb as unknown as string;
-    expect(compareMessages(left, right)).toBe(2);
+    expect(sortPair()).toEqual(['b', 'a']);
     jsonb.forwardBatchOrder = -1;
-    expect(compareMessages(left, right)).toBe(-2);
+    expect(sortPair()).toEqual(['a', 'b']);
     left.ex = right.ex = '';
     left.createdAt = new Date('2026-09-01T00:00:00Z');
     expect(compareMessages(left, right)).toBeLessThan(0);
@@ -107,7 +106,7 @@ describe('compareMessages', () => {
       })
     ];
 
-    expect(messages.sort(compareMessages).map(message => message.id)).toEqual([
+    expect(sortMessages(messages).map(message => message.id)).toEqual([
       'first',
       'second',
       'third'
@@ -134,7 +133,7 @@ describe('compareMessages', () => {
       )
     ];
 
-    expect(messages.sort(compareMessages).map(message => message.id)).toEqual([
+    expect(sortMessages(messages).map(message => message.id)).toEqual([
       'first',
       'second'
     ]);

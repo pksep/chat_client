@@ -2946,6 +2946,7 @@ const sendMessageChatOnce = async (params: {
   medias?: IMedia[];
   ex?: string;
   editLinkPreview?: import('../utils/message-links').MessageLinkPreview | null;
+  retryOnReconnect?: boolean;
 }): Promise<boolean> => {
   const sdk = getChatSDK();
 
@@ -3002,6 +3003,18 @@ const sendMessageChatOnce = async (params: {
   }
 };
 
+export const getOutgoingChatSendKey = (
+  topicId: string,
+  clientId: string,
+  retryOnReconnect = false
+): string =>
+  outgoingSendKey(
+    authedUser.value?.id || '',
+    topicId,
+    clientId,
+    retryOnReconnect ? getChatSDK()?.getConnectedSocketId() : undefined
+  );
+
 export const sendMessageChat = (
   params: Parameters<typeof sendMessageChatOnce>[0]
 ): Promise<boolean> => {
@@ -3010,7 +3023,7 @@ export const sendMessageChat = (
     return sendMessageChatOnce(params);
   }
   return outgoingSendGate.send(
-    outgoingSendKey(authedUser.value?.id || '', params.topicId, clientId),
+    getOutgoingChatSendKey(params.topicId, clientId, params.retryOnReconnect),
     () => sendMessageChatOnce(params)
   );
 };
