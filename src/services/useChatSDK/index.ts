@@ -1489,6 +1489,10 @@ export class ChatSDK {
     return !!this.socket?.connected;
   }
 
+  getConnectedSocketId(): string | undefined {
+    return this.socket?.connected ? this.socket.id : undefined;
+  }
+
   reconnectIfNeeded(): void {
     if (!this.socket || isChatSessionEnding() || this.authRecoveryInFlight) {
       return;
