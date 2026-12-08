@@ -34,7 +34,7 @@
     "generate:ios-splash": "bun scripts/generate-ios-splash.ts",
     "tauri": "tauri",
     "tauri:serve": "node ./scripts/ensure-tauri-dev-server.mjs",
-    "tauri:dev": "bun scripts/dev-desktop.ts",
+    "tauri:dev": "tauri dev",
     "tauri:build": "bun scripts/build-desktop.ts"
   },
   "exports": {
@@ -93,8 +93,6 @@
     "@babel/eslint-parser": "^7.28.0",
     "@babel/plugin-transform-private-methods": "^7.27.1",
     "@capacitor/cli": "^8.0.1",
-    "@earendil-works/pi-ai": "1.6.0",
-    "@earendil-works/pi-coding-agent": "1.6.0",
     "@playwright/experimental-ct-vue": "^1.56.1",
     "@playwright/test": "^1.56.1",
     "@rushstack/eslint-patch": "^1.12.0",

@@ -172,7 +172,6 @@
                     ? formatAgentDuration(message.durationMs)
                     : ''
                 "
-                :thread-id="activeSessionId"
               />
               <AiAnswerMarkdown
                 :content="message.text"
@@ -301,35 +300,15 @@
           <AgentWorkTimeline
             v-if="activeAgentChat?.startedAt != null"
             :key="activeAgentChat.id + ':' + activeAgentChat.startedAt"
-            :entries="liveWorkEntries"
             :duration="formatAgentDuration(agentElapsedMs)"
-            :thread-id="activeSessionId"
             live
           />
-          <span
-            v-if="
-              agentPermission ||
-              liveWorkEntries.at(-1)?.text !== preparationStatus
-            "
-            class="ai-assistant__current-stage"
-          >
-            {{
-              agentPermission ? 'Требуется подтверждение' : preparationStatus
-            }}
-            <span
-              v-if="!agentPermission"
-              class="ai-assistant__thinking-dots"
-              aria-hidden="true"
+          <span class="ai-assistant__current-stage">
+            {{ preparationStatus }}
+            <span class="ai-assistant__thinking-dots" aria-hidden="true"
               >•••</span
             >
           </span>
-          <small
-            v-if="agentProgressDetail"
-            class="ai-assistant__progress-detail"
-            aria-hidden="true"
-          >
-            {{ agentProgressDetail }}
-          </small>
         </div>
       </div>
     </div>
@@ -409,43 +388,6 @@
         }
       ]"
     >
-      <p
-        v-if="activeAgentChat?.pendingDirectory"
-        class="ai-assistant__thinking"
-        role="status"
-      >
-        Подключаю папку проекта…
-      </p>
-      <section
-        v-if="agentPermission"
-        class="ai-assistant__agent-approval"
-        aria-label="Запрос разрешения"
-      >
-        <strong>{{
-          agentPermission.toolCall.title || 'Действие агента'
-        }}</strong>
-        <small v-if="agentPermissionPath">{{ agentPermissionPath }}</small>
-        <details v-if="agentPermissionDiff?.newText != null">
-          <summary>Показать изменения</summary>
-          <pre>{{ agentPermissionDiff.newText }}</pre>
-        </details>
-        <div class="ai-assistant__approval">
-          <button
-            type="button"
-            class="ai-assistant__approval-reject"
-            @click="answerAgentPermission(false)"
-          >
-            Отклонить
-          </button>
-          <button
-            type="button"
-            class="ai-assistant__approval-confirm"
-            @click="answerAgentPermission(true)"
-          >
-            Разрешить один раз
-          </button>
-        </div>
-      </section>
       <AiComposerSettings
         ref="composerSettingsRef"
         class="ai-assistant__editor"
@@ -716,12 +658,10 @@ import AiDictationButton from './AiDictationButton.vue';
 import { useComposerDictation } from '../../composables/useComposerDictation';
 import AiAnswerMarkdown from './AiAnswerMarkdown.vue';
 import AgentWorkTimeline from './AgentWorkTimeline.vue';
-import type { AgentWorkEntry } from '../../types/agent-work';
 import { getAiErrorMessage } from '../../services/aiErrorMessages';
 import { fetchAiResponseCatalog } from '../../services/aiResponseModels';
 import {
   agentChoices,
-  answerDesktopAgentPermission
 } from '../../composables/useDesktopAgentChats';
 import ChatSummaryIcon from './ChatSummaryIcon.vue';
 import TasksSuggestionIcon from './TasksSuggestionIcon.vue';
@@ -980,45 +920,13 @@ const agentProjectSetting = computed(() => {
     return undefined;
 
   return {
-    directory:
-      activeAgentChat.value?.pendingDirectory ||
-      activeSession.value?.project?.directory ||
-      ''
+    directory: activeSession.value?.project?.directory ?? ''
   };
 });
-const agentPermission = computed(() => activeAgentChat.value?.permissions[0]);
 const canStopAgent = computed<boolean>(
   () => activeView.value === 'agents' && !!activeAgentChat.value?.running
 );
 const agentElapsedMs = ref(0);
-const liveWorkEntries = computed<AgentWorkEntry[]>(() =>
-  Array.from(activeAgentChat.value?.workLog?.values() ?? [])
-);
-
-const agentProgressDetail = computed((): string => {
-  const chat = activeAgentChat.value;
-  if (
-    !chat?.running ||
-    chat.startedAt == null ||
-    chat.lastProgressAt == null ||
-    agentPermission.value
-  ) {
-    return '';
-  }
-
-  const quietMs = chat.startedAt + agentElapsedMs.value - chat.lastProgressAt;
-  if (chat.toolTitle === 'Обдумываю запрос' && !liveWorkEntries.value.length) {
-    return 'Модель пока не прислала первое пояснение';
-  }
-  if (quietMs >= 15_000) {
-    return 'Жду продолжения ответа';
-  }
-  if (chat.receivedTokens)
-    return `Получено токенов: ${chat.receivedTokens.toLocaleString('ru-RU')}`;
-
-  return '';
-});
-
 function formatAgentDuration(durationMs: number): string {
   const seconds = Math.max(1, Math.floor(durationMs / 1_000));
 
@@ -1040,15 +948,6 @@ watch(
     onCleanup((): void => window.clearInterval(timer));
   },
   { immediate: true, flush: 'sync' }
-);
-
-const agentPermissionDiff = computed(() =>
-  agentPermission.value?.toolCall.content?.find(item => item.type === 'diff')
-);
-const agentPermissionPath = computed(
-  () =>
-    agentPermissionDiff.value?.path ??
-    agentPermission.value?.toolCall.locations?.[0]?.path
 );
 
 async function applyComposerModel(value: string): Promise<void> {
@@ -1081,15 +980,8 @@ function openAgentDirectory(): void {
   void chooseAgentDirectory().catch(reportComposerSettingsError);
 }
 
-function answerAgentPermission(allow: boolean): void {
-  const chat = activeAgentChat.value;
-  const permission = agentPermission.value;
-  if (chat && permission)
-    void answerDesktopAgentPermission(chat, permission.requestId, allow);
-}
-
 function stopAgentResponse(): void {
-  void stopDesktopAgentResponse().catch(reportComposerSettingsError);
+  stopDesktopAgentResponse();
 }
 
 // Каждый план показан в своём сообщении один раз, в последней сохранённой версии.
@@ -2293,8 +2185,6 @@ watch(
     () => visibleMessages.value.length,
     () => visibleMessages.value.at(-1)?.text,
     preparationStatus,
-    liveWorkEntries,
-    () => Boolean(agentProgressDetail.value),
     isThinking,
     visibleActionTasks,
     conversationError

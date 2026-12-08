@@ -1207,28 +1207,6 @@
   overflow-wrap: anywhere;
 }
 
-.ai-assistant__agent-approval {
-  display: grid;
-  gap: 6px;
-  padding: 10px 12px;
-  margin-block-end: 8px;
-  border: 1px solid var(--border-table);
-  border-radius: 10px;
-  background: var(--surface-overlay);
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
-}
-
-.ai-assistant__agent-approval pre {
-  max-height: 8rem;
-  overflow: auto;
-}
-
-.ai-assistant__agent-approval .ai-assistant__approval {
-  grid-column: auto;
-  justify-content: flex-end;
-}
-
 @keyframes ai-thinking {
   50% {
     opacity: 0.35;

@@ -1275,7 +1275,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
             if (workspace && event.type === 'data-desktop-workspace') {
               preparationStatus.value = 'Работаю с выбранной папкой';
               await handleDesktopWorkspaceEvent(event, workspace, handledWorkspaceOperations, run.controller.signal, async file => {
-                const localCopy = await readAgentOutput(workspace.id, file, workspace).catch(() => null);
+                const localCopy = await readAgentOutput(workspace, file).catch(() => null);
                 const index = responseIndex();
                 if (index < 0) return;
 

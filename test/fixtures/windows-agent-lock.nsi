@@ -20,6 +20,4 @@ Section
   StrCpy $INSTDIR "${QA_INSTALL}"
   StrCpy $UpdateMode 1
   !insertmacro NSIS_HOOK_PREINSTALL
-  SetOverwrite try
-  File /oname=sep-pi-agent.exe "${QA_REPLACEMENT}"
 SectionEnd
