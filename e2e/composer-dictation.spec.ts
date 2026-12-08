@@ -287,6 +287,7 @@ test('ошибка диктовки в ИИ-агенте показываетс�
   );
   await openAgent(page);
   const assistant = page.locator('.ai-assistant');
+  await expect(assistant.getByRole('button', { name: 'Голосовой режим' })).toHaveCount(0);
   const microphone = assistant.getByRole('button', { name: 'Начать диктовку' });
   expect(await microphoneGeometry(microphone)).toEqual(chatMicrophone);
   await microphone.click();

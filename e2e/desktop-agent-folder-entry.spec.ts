@@ -2,7 +2,7 @@ import { expect, test } from './fixtures/ai-history';
 
 test.setTimeout(90_000);
 
-for (const outcome of ['cancel', 'error', 'connected'] as const) {
+for (const outcome of ['cancel', 'error', 'connected', 'shared'] as const) {
   test(`выбор папки только во вкладке агентов Tauri: ${outcome}`, async ({
     page
   }, testInfo) => {
@@ -20,6 +20,32 @@ for (const outcome of ['cancel', 'error', 'connected'] as const) {
     await page.route(api + '/auth/session', route =>
       route.fulfill({ json: { id: 'local-ui-test-user', name: 'Тест' } })
     );
+    let returnedFile: unknown;
+    if (outcome === 'shared') {
+      await page.route('**/response-models', route => route.fulfill({ json: {
+        desktopWorkspace: true,
+        defaults: { quick: 'model-a', advanced: 'model-a' },
+        models: [{ id: 'model-a', name: 'Модель А', efforts: ['low'], defaultEffort: 'low' }]
+      } }));
+      const id = '8ed14d31-cdf3-4de3-a410-90f29cd3a21e';
+      await page.route(`**/desktop-workspace/${id}/result`, route => {
+        returnedFile = route.request().postDataJSON();
+        return route.fulfill({ json: { received: true } });
+      });
+      await page.route('**/api/agents/generalAgent/stream', route => {
+        const request = route.request().postDataJSON();
+        expect(request.requestContext.desktopWorkspaceId).toMatch(/^[0-9a-f-]{36}$/);
+        expect(route.request().headers()['x-sep-pi-provider']).toBeUndefined();
+        const event = { type: 'data-desktop-workspace', data: {
+          id, workspaceId: request.requestContext.desktopWorkspaceId,
+          input: { operation: 'read', path: 'report.txt' }
+        } };
+        return route.fulfill({ contentType: 'text/event-stream', body: [
+          event, { type: 'text-delta', payload: { text: 'Локальный результат получен.' } },
+          { type: 'finish' }
+        ].map(chunk => `data: ${JSON.stringify(chunk)}\n\n`).join('') });
+      });
+    }
     await page.addInitScript(
       ({ api, outcome }) => {
         const user = { id: 'local-ui-test-user', name: 'Тест' };
@@ -63,6 +89,12 @@ for (const outcome of ['cancel', 'error', 'connected'] as const) {
                 args: { preferredModel?: string } = {}
               ) => {
                 if (command === 'get_telemetry_os') return 'windows';
+                if (command === 'desktop_workspace_pick' && outcome === 'shared') {
+                  (window as any).qaFolderRequests = 1;
+                  return 'C:/Projects/Example';
+                }
+                if (command === 'desktop_workspace_execute' && outcome === 'shared')
+                  return { text: 'Текст локального отчёта' };
                 if (command === 'desktop_agent_models')
                   return {
                     models: [
@@ -142,7 +174,7 @@ for (const outcome of ['cancel', 'error', 'connected'] as const) {
       await page.evaluate(() => (window as any).qaPreferredNativeModel)
     ).not.toBe('model-a');
 
-    if (outcome !== 'connected') {
+    if (outcome === 'cancel' || outcome === 'error') {
       await expect(folder).toBeEnabled();
       await expect(editor).toHaveText('Черновик агента');
       await expect(agents).toHaveAttribute('aria-selected', 'true');
@@ -168,7 +200,14 @@ for (const outcome of ['cancel', 'error', 'connected'] as const) {
         exact: true
       })
     ).toHaveText('Example');
-    await expect(model).toHaveAttribute('title', 'Локальная модель');
+    await expect(model).toHaveAttribute('title', outcome === 'shared' ? 'Модель А' : 'Локальная модель');
+    if (outcome === 'shared') {
+      await expect(assistant.getByRole('button', { name: 'Сменить папку проекта' })).toBeEnabled();
+      await editor.fill('Прочитай report.txt');
+      await assistant.locator('.chat__input .toolbar-button.right:visible').click();
+      await expect(assistant.getByText('Локальный результат получен.')).toBeVisible({ timeout: 20_000 });
+      expect(returnedFile).toMatchObject({ result: { success: true, text: 'Текст локального отчёта' } });
+    }
     await expect(editor).not.toContainText('Черновик обычного ИИ-чата');
     await chats.click();
     await expect(

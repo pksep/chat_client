@@ -2,7 +2,8 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { reactive, shallowReactive } from 'vue';
 import { getAiErrorMessage } from '../services/aiErrorMessages';
 import { archiveAgentHistory } from '../services/desktop-agent-history';
-import { getAiServerAccess } from '../services/aiResponseModels';
+import { fetchAiResponseCatalog, getAiServerAccess, type ResponseCatalog } from '../services/aiResponseModels';
+import { restoreDesktopWorkspace } from '../services/desktop-workspace';
 import { cachedRussianNote } from '../services/agent-note-language';
 import type { AgentWorkEntry } from '../types/agent-work';
 import {
@@ -33,13 +34,25 @@ export interface DesktopAgentModel extends AgentChoice {
 }
 
 export async function fetchDesktopAgentModels(): Promise<DesktopAgentModel[]> {
-  const result = await invoke<{ models: DesktopAgentModel[] }>(
-    'desktop_agent_models',
-    { access: getAiServerAccess() }
-  );
+  const catalog = await fetchAiResponseCatalog(AbortSignal.timeout(12_000));
+  if (catalog.desktopWorkspace) return workspaceModels(catalog);
+
+  const result = await invoke<{ models: DesktopAgentModel[] }>('desktop_agent_models', {
+    access: getAiServerAccess()
+  });
   if (!result?.models?.length) throw new Error('Нет доступных моделей ИИ.');
 
   return result.models;
+}
+
+function workspaceModels({ models }: ResponseCatalog): DesktopAgentModel[] {
+
+  return models.map(model => ({
+    name: model.name,
+    value: model.id,
+    efforts: model.efforts.map(value => ({ name: value, value })),
+    defaultEffort: model.defaultEffort ?? 'default'
+  }));
 }
 
 export interface AgentOption {
@@ -52,6 +65,7 @@ export interface AgentOption {
 export interface AgentProject {
   directory: string;
   sessionId?: string;
+  workspaceId?: string;
   replayContext?: boolean;
 }
 
@@ -194,6 +208,16 @@ export function agentChoices(option?: AgentOption): AgentChoice[] {
   );
 }
 
+function workspaceOptions(preferredModel: string, catalog: ResponseCatalog): AgentOption[] {
+  const models = workspaceModels(catalog);
+  const current = models.find(model => model.value === preferredModel) ?? models[0];
+
+  return [
+    { id: 'model', category: 'model', currentValue: current.value, options: models },
+    { id: 'thought_level', category: 'thought_level', currentValue: current.defaultEffort, options: current.efforts }
+  ];
+}
+
 function receive(
   chat: DesktopAgentChat,
   channel: Channel<AgentEvent>,
@@ -281,6 +305,45 @@ export async function connectDesktopAgentChat(
   chat.busy = 'directory';
   chat.error = null;
   try {
+    const saved = 'savedProject' in directorySelection ? directorySelection.savedProject : undefined;
+    const catalog = await fetchAiResponseCatalog(AbortSignal.timeout(12_000));
+    if (saved?.workspaceId && !catalog.desktopWorkspace) {
+      throw new Error('Этот сервер ещё не поддерживает подключение папок через СЭПи.');
+    }
+    if (catalog.desktopWorkspace) {
+      const oldWorkspaceId = chat.project?.workspaceId;
+      const workspaceId = saved?.workspaceId ?? crypto.randomUUID();
+      const options = workspaceOptions(preferredModel, catalog);
+      let directory: string;
+      if (saved?.workspaceId) {
+        await restoreDesktopWorkspace({ id: workspaceId, ownerId: chat.ownerId });
+        directory = saved.directory;
+      } else {
+        const selected = await invoke<string | null>('desktop_workspace_pick', {
+          workspaceId,
+          ownerId: chat.ownerId,
+          previousDirectory: saved?.directory ?? ('previousDirectory' in directorySelection ? directorySelection.previousDirectory : undefined)
+        });
+        if (!selected) return null;
+        directory = selected;
+      }
+
+      if (chats.get(chat.id) !== chat) {
+        await invoke('desktop_workspace_close', { workspaceId });
+        return null;
+      }
+      if (oldWorkspaceId && oldWorkspaceId !== workspaceId) {
+        await invoke('desktop_workspace_close', { workspaceId: oldWorkspaceId });
+      } else if (channels.has(chat.id)) {
+        await disconnectDesktopAgentChat(chat);
+      }
+
+      chat.project = { directory, workspaceId };
+      chat.configOptions = options;
+      chat.connected = true;
+      return chat.project;
+    }
+
     const events = new Channel<AgentEvent>();
     events.onmessage = (event): void =>
       receive(chat, events, event, autoApprove);
@@ -354,6 +417,12 @@ export async function setDesktopAgentOption(
 
   chat.busy = 'config';
   try {
+    if (chat.project?.workspaceId) {
+      if (category === 'model') chat.configOptions = workspaceOptions(value, await fetchAiResponseCatalog(AbortSignal.timeout(12_000)));
+      else option.currentValue = value;
+      return;
+    }
+
     chat.configOptions = await invoke<AgentOption[]>(
       'desktop_agent_configure',
       {
@@ -666,6 +735,9 @@ export async function sendDesktopAgentPrompt(
 export async function disconnectDesktopAgentChat(
   chat: DesktopAgentChat
 ): Promise<void> {
+  if (chat.project?.workspaceId) {
+    await invoke('desktop_workspace_close', { workspaceId: chat.project.workspaceId });
+  }
   if (channels.has(chat.id)) {
     await invoke('desktop_agent_disconnect', { threadId: chat.id });
   }

@@ -1,6 +1,8 @@
 import type { Socket } from 'socket.io-client';
 import workletUrl from './dictation-worklet.js?url&no-inline';
-import { encodeLinearPcm, speechFetch } from './aiSpeech';
+import { fetchWithAiAccess } from '../composables/useChatAccess';
+import { getAuthToken } from '../composables/useLogin';
+import { getConfig } from './useConfig';
 
 export type DictationPhase =
   | 'starting'
@@ -21,6 +23,7 @@ type DictationSocket = Pick<
 >;
 export type DictationMode = 'quick' | 'advanced';
 
+const TARGET_SAMPLE_RATE = 16_000;
 const MAX_RECORDING_MS = 115_000;
 const UNAVAILABLE =
   'Распознавание речи временно недоступно. Попробуйте ещё раз.';
@@ -304,15 +307,28 @@ export class Dictation {
     let text = recognized;
     let error: string | undefined;
     try {
-      const response = await speechFetch('/speech/dictation-polish', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: recognized, responseMode: this.model }),
-        signal: AbortSignal.any([
-          this.abort.signal,
-          AbortSignal.timeout(10_000)
-        ])
-      });
+      const token = getAuthToken();
+      const configuredUrl = getConfig().CHAT_MASTRA_URL?.replace(/\/+$/, '');
+      if (!token || !configuredUrl) throw new Error('Вычитка недоступна');
+
+      const baseUrl = configuredUrl.replace(/\/api$/, '');
+      const response = await fetchWithAiAccess(
+        `${baseUrl}/speech/dictation-polish`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
+          },
+          body: JSON.stringify({ text: recognized, responseMode: this.model }),
+          signal: AbortSignal.any([
+            this.abort.signal,
+            AbortSignal.timeout(10_000)
+          ])
+        }
+      );
+      if (!response.ok) throw new Error('Вычитка недоступна');
+
       const polished: { text?: unknown } = await response.json();
       if (typeof polished.text !== 'string' || !polished.text.trim())
         throw new Error('Нет результата вычитки');
@@ -360,3 +376,39 @@ export class Dictation {
     this.socket.off('dictationUpdate', this.onUpdate);
   }
 }
+
+const encodeLinearPcm = (
+  chunks: Float32Array[],
+  totalSamples: number,
+  sourceSampleRate: number
+): ArrayBuffer => {
+  const merged = new Float32Array(totalSamples);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.length;
+  }
+
+  const ratio = sourceSampleRate / TARGET_SAMPLE_RATE;
+  const outputLength = Math.floor(merged.length / ratio);
+  const output = new ArrayBuffer(outputLength * 2);
+  const view = new DataView(output);
+
+  for (let index = 0; index < outputLength; index += 1) {
+    const start = Math.floor(index * ratio);
+    const end = Math.min(Math.floor((index + 1) * ratio), merged.length);
+    let sample = 0;
+    for (let sourceIndex = start; sourceIndex < end; sourceIndex += 1) {
+      sample += merged[sourceIndex];
+    }
+    sample /= Math.max(1, end - start);
+    const normalized = Math.max(-1, Math.min(1, sample));
+    view.setInt16(
+      index * 2,
+      normalized < 0 ? normalized * 0x8000 : normalized * 0x7fff,
+      true
+    );
+  }
+
+  return output;
+};

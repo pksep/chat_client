@@ -8,6 +8,7 @@ import {
 } from '../utils/mediaPreview';
 import { generateUUID } from '../utils/generateUUID';
 import { showErrorNotification } from '../composables/useNotifications';
+import type { DesktopWorkspace } from './desktop-workspace';
 
 const imageTypes: Record<string, string> = {
   jpg: 'image/jpeg',
@@ -75,7 +76,8 @@ export function agentPhotoType(item: AgentProjectFile): string | undefined {
 
 export async function readAgentOutput(
   threadId: string,
-  item: AgentProjectFile
+  item: AgentProjectFile,
+  workspace?: DesktopWorkspace
 ): Promise<File> {
   const name = item.path.split(/[\\/]/).at(-1) || '';
   const imageType = agentPhotoType(item);
@@ -90,8 +92,12 @@ export async function readAgentOutput(
     videoTypes[name.split('.').at(-1)?.toLowerCase() ?? ''] ??
     'application/octet-stream';
   const bytes = await invoke<ArrayBuffer>(
-    imageType ? 'desktop_agent_read_image' : 'desktop_agent_read_output',
-    {
+    workspace ? 'desktop_workspace_read_output' : imageType ? 'desktop_agent_read_image' : 'desktop_agent_read_output',
+    workspace ? {
+      workspaceId: workspace.id,
+      ownerId: workspace.ownerId,
+      path: item.relativePath
+    } : {
       threadId,
       path: item.path
     }

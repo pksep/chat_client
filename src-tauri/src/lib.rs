@@ -2,6 +2,8 @@
 mod desktop_agent;
 #[cfg(desktop)]
 mod desktop_agent_process;
+#[cfg(desktop)]
+mod desktop_workspace;
 
 use serde::Serialize;
 use std::process::Command;
@@ -613,6 +615,7 @@ pub fn run() {
         .manage(std::sync::Arc::new(
             desktop_agent::DesktopAgentState::default(),
         ))
+        .manage(desktop_workspace::DesktopWorkspaceState::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(desktop_media_permissions::DesktopMediaPermissions::default())
@@ -713,6 +716,16 @@ pub fn run() {
             desktop_agent::desktop_agent_disconnect,
             #[cfg(desktop)]
             desktop_agent::desktop_agent_reset,
+            #[cfg(desktop)]
+            desktop_workspace::desktop_workspace_pick,
+            #[cfg(desktop)]
+            desktop_workspace::desktop_workspace_restore,
+            #[cfg(desktop)]
+            desktop_workspace::desktop_workspace_close,
+            #[cfg(desktop)]
+            desktop_workspace::desktop_workspace_execute,
+            #[cfg(desktop)]
+            desktop_workspace::desktop_workspace_read_output,
             show_windows_notification,
             #[cfg(desktop)]
             desktop_call_toasts::desktop_call_toast_show,
