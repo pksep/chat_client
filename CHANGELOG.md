@@ -1,3 +1,10 @@
+# [1.65.0](https://github.com/pksep/chat_client/compare/v1.64.2...v1.65.0) (2026-12-08)
+
+
+### Features
+
+* use the shared SEP agent for desktop workspaces ([4cbdfa6](https://github.com/pksep/chat_client/commit/4cbdfa6e24ebfc9310ae69773d3d29729a1d9781))
+
 ## [1.64.2](https://github.com/pksep/chat_client/compare/v1.64.1...v1.64.2) (2026-12-04)
 
 
