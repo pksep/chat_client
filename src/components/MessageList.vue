@@ -2053,6 +2053,7 @@ const handleFloatingDateDividerUserScroll = (): void => {
 const {
   isShowScrollToBottomButton,
   viewportRevision,
+  queueVisibleUnreadReactionCheck,
   isLoadingInitialMessages,
   isLoadingOlderMessages,
   isLoadingNewerMessages,
@@ -5006,6 +5007,7 @@ onMounted(() => {
   document.addEventListener('visibilitychange', handleVisibilityChangeRefresh);
 
   removeAppVisibilityListener = subscribeToAppVisibilityChanges(() => {
+    queueVisibleUnreadReactionCheck();
     if (getCanSendReadReceipts()) {
       refreshUnreadMarkerState();
     }

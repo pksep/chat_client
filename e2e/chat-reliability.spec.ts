@@ -102,3 +102,110 @@ test('реакция на видимое собственное сообщени
   expect(wasCleared).toBe(true);
   expect(errors).toEqual([]);
 });
+
+for (const runtime of ['браузер', 'Tauri']) {
+  test(`сердечко исчезает после возврата фокуса (${runtime})`, async ({
+    page
+  }) => {
+    await page.addInitScript(() => {
+      let active = false;
+      Object.defineProperty(document, 'hasFocus', { value: () => active });
+      Object.defineProperty(document, 'visibilityState', {
+        get: () => (active ? 'visible' : 'hidden')
+      });
+      window.addEventListener('focus', () => {
+        active = true;
+      });
+    });
+    const { errors } = await openFixture(page, { count: 5 });
+    await openTopic(page, 0);
+    await expect(
+      page.locator('[data-message-id="performance-0-message-4"]')
+    ).toBeInViewport();
+
+    const messageId = await page.evaluate(() => {
+      const fixture = (window as any).topicPerformance;
+      fixture.reactionSeenRequests = [];
+      const send = fixture.sdk.sendWebSocketEvent.bind(fixture.sdk);
+      fixture.sdk.sendWebSocketEvent = (
+        type: string,
+        payload: { topicId: string }
+      ) => {
+        if (type !== 'markReactionSeen') return send(type, payload);
+        fixture.reactionSeenRequests.push(payload.topicId);
+        return true;
+      };
+      const topicId = fixture.topics[0].id;
+      const message = fixture.appendOwnMessage(topicId);
+      fixture.emitChatEvent({
+        type: 'reactionUpdated',
+        payload: {
+          action: 'added',
+          topicId,
+          messageId: message.id,
+          messageSenderUserId: 'performance-user',
+          reactionSenderUserId: 'peer-0',
+          reaction: {
+            id: 'reaction-before-focus',
+            senderUserId: 'peer-0',
+            text: '❤️'
+          }
+        }
+      });
+      return message.id;
+    });
+    await expect(
+      page.locator(`[data-message-id="${messageId}"]`)
+    ).toBeInViewport();
+    const hasUnreadReaction = () =>
+      page.evaluate(
+        () =>
+          (window as any).topicPerformance.getSelectedTopic('performance-0')
+            .hasUnreadReaction
+      );
+    // Даём первоначальной проверке после отрисовки завершиться в фоновом окне.
+    await page.waitForTimeout(500);
+    expect(await hasUnreadReaction()).toBe(true);
+    await page.evaluate(tauri => {
+      if (tauri) {
+        const win = window as any;
+        win.isTauri = true;
+        win.__TAURI_INTERNALS__ = {
+          invoke: async (method: string) =>
+            method === 'desktop_window_state'
+              ? {
+                  label: 'main',
+                  focused: true,
+                  visible: true,
+                  minimized: false
+                }
+              : undefined
+        };
+      }
+      window.dispatchEvent(new Event('focus'));
+    }, runtime === 'Tauri');
+
+    if (runtime === 'Tauri') {
+      await page.evaluate(
+        () =>
+          new Promise(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve))
+          )
+      );
+      expect(await hasUnreadReaction()).toBe(true);
+      await page.evaluate(async () => {
+        const { syncTauriWindowState } = await import(
+          /* @vite-ignore */ '/src/services/useAppVisibility.ts'
+        );
+        await syncTauriWindowState();
+      });
+    }
+    await expect.poll(hasUnreadReaction).toBe(false);
+    expect(
+      await page.evaluate(
+        () => (window as any).topicPerformance.reactionSeenRequests
+      )
+    ).toEqual(['performance-0']);
+    expect(errors).toEqual([]);
+  });
+}

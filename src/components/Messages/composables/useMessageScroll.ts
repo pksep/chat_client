@@ -618,6 +618,21 @@ export function useMessageScroll(
     }, VIEWPORT_REVISION_UPDATE_INTERVAL_MS);
   };
 
+  const queueVisibleUnreadReactionCheck = (): void => {
+    if (
+      props.suspended ||
+      unreadReactionCheckRafId ||
+      !getTopicUnreadReactionMessageId(route.value.id)
+    ) {
+      return;
+    }
+
+    unreadReactionCheckRafId = requestAnimationFrame(() => {
+      unreadReactionCheckRafId = 0;
+      clearVisibleUnreadReaction();
+    });
+  };
+
   const scheduleVisibleUnreadReactionCheck = (): void => {
     const topicId = route.value.id;
 
@@ -632,39 +647,25 @@ export function useMessageScroll(
 
     unreadReactionCheckTimeoutId = setTimeout(() => {
       unreadReactionCheckTimeoutId = null;
-
-      unreadReactionCheckRafId = requestAnimationFrame(() => {
-        unreadReactionCheckRafId = 0;
-        clearVisibleUnreadReaction();
-      });
+      queueVisibleUnreadReactionCheck();
     }, UNREAD_REACTION_CHECK_INTERVAL_MS);
   };
 
+  const activeUnreadReactionMessageId = computed(() =>
+    getTopicUnreadReactionMessageId(route.value.id)
+  );
   watch(
     [
       () => route.value.id,
-      () => getTopicUnreadReactionMessageId(route.value.id)
+      activeUnreadReactionMessageId,
+      () => {
+        const messageId = activeUnreadReactionMessageId.value;
+        return !!messageId && messageIds.value.includes(messageId);
+      },
+      chatWrapperRef,
+      () => props.suspended
     ],
-    ([topicId, messageId]) => {
-      if (!topicId || !messageId) {
-        return;
-      }
-
-      void nextTick(() => {
-        if (
-          route.value.id !== topicId ||
-          getTopicUnreadReactionMessageId(topicId) !== messageId ||
-          unreadReactionCheckRafId
-        ) {
-          return;
-        }
-
-        unreadReactionCheckRafId = requestAnimationFrame(() => {
-          unreadReactionCheckRafId = 0;
-          clearVisibleUnreadReaction();
-        });
-      });
-    },
+    queueVisibleUnreadReactionCheck,
     { flush: 'post' }
   );
 
@@ -1439,6 +1440,7 @@ export function useMessageScroll(
       document.visibilityState === 'visible' ? 'foreground' : 'background'
     );
     if (document.visibilityState === 'visible') {
+      queueVisibleUnreadReactionCheck();
       nextTick(() => {
         void flushQueuedReadMessages();
         flushVisibleUnreadMessages();
@@ -1448,6 +1450,7 @@ export function useMessageScroll(
 
   const handleWindowFocus = () => {
     viewportTelemetry.schedule();
+    queueVisibleUnreadReactionCheck();
     nextTick(() => {
       void flushQueuedReadMessages();
       flushVisibleUnreadMessages();
@@ -2266,6 +2269,7 @@ export function useMessageScroll(
     scrollToBottom,
     handleScrollToButton,
     setupIntersectionObserver,
+    queueVisibleUnreadReactionCheck,
     flushVisibleUnreadMessages,
     markAllVisibleAsRead,
     intersectionObserver,
