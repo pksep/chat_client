@@ -96,6 +96,10 @@ const directoryPage = z.object({
     threadId: z.string().min(1),
     kind: z.enum(['chat', 'agent']),
     title: z.string().nullable(),
+    preview: z.object({
+      text: z.string(),
+      timestamp: z.number().int().nonnegative()
+    }).nullable().optional(),
     updatedAt: z.number().int().nonnegative(),
     deleted: z.boolean(),
     muted: z.boolean()

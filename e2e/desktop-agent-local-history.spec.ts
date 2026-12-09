@@ -33,6 +33,18 @@ test('История агента восстанавливается на сво
   await assistant.locator('.chat__input .toolbar-button.right:visible').click();
   await expect(assistant.getByText(answer, { exact: true })).toBeVisible();
   expect(thread).toBeTruthy();
+  await page.evaluate(id => {
+    const key = 'sep:chat:ai-assistant:v1';
+    const state = JSON.parse(localStorage.getItem(key)!);
+    state.sessions.find((entry: { id: string }) => entry.id === id).description = '';
+    localStorage.setItem(key, JSON.stringify(state));
+  }, thread);
+  await page.goto('/ai?organization=' + encodeURIComponent(desktopApi));
+  await page.getByRole('tab', { name: 'Агенты', exact: true }).click();
+  const row = page.locator('.ai-menu-panel__row-main').filter({ hasText: 'Example' });
+  await expect(row.locator('small')).toHaveText(answer);
+  await expect(assistant.getByText(answer, { exact: true })).toHaveCount(0);
+  await row.click();
   await page.getByRole('button', { name: 'Сменить папку проекта' }).click();
   await expect(page.getByRole('button', { name: 'Сменить папку проекта' })).toHaveText('Other');
   await page.goto('/ai/' + thread + '?organization=' + encodeURIComponent(desktopApi));

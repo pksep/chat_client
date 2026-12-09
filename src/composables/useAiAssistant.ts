@@ -58,6 +58,7 @@ import { desktopBrowserPlatform } from '../utils/desktop-app-downloads';
 import {
   agentChoices,
   connectDesktopAgentChat,
+  desktopAgentStorageKey,
   discardDesktopAgentChat,
   fetchDesktopAgentModels,
   getDesktopAgentChat,
@@ -564,6 +565,35 @@ function refreshConversationDirectory(): Promise<void> {
   return promise;
 }
 
+function messagePreviewText(message: AIMessage): string {
+  return getVisibleMessageContent(message.actionTask?.title || message.content || '').trim() ||
+    message.outputAttachments?.[0]?.name || message.attachments?.[0]?.name ||
+    message.localFiles?.[0]?.file.name || '';
+}
+
+async function refreshAgentPreviews(): Promise<void> {
+  if (activeTab.value !== 'agents' || !useChatAccess().access.value.ai) return;
+
+  const scope = currentHistoryScope();
+  const sessions = persisted.sessions.filter(session => session.kind === 'agent' && canViewSession(session));
+  for (const session of sessions) {
+    if (activeTab.value !== 'agents' || scope !== currentHistoryScope()) return;
+    if (!session.agentOwnerId || runtimes.has(session.id)) continue;
+
+    try {
+      const key = desktopAgentStorageKey(session.id, session.agentOwnerId);
+      const { messages } = await getChatHistorySnapshot(key);
+      const last = messages.findLast(message => messagePreviewText(message));
+      if (scope !== currentHistoryScope() || getSession(session.id) !== session || runtimes.has(session.id)) continue;
+
+      session.description = shorten(last ? messagePreviewText(last) : '');
+      if (last?.timestamp) session.time = formatTime(last.timestamp);
+    } catch {
+      // При недоступной локальной истории сохраняем последнюю подпись из меню.
+    }
+  }
+}
+
 async function loadConversationDirectory(ownerId: string, scope: string, signal: AbortSignal): Promise<void> {
   try {
     const rows = await fetchAiConversationDirectory(ownerId, signal);
@@ -582,18 +612,27 @@ async function loadConversationDirectory(ownerId: string, scope: string, signal:
         if (activeSessionId.value === row.threadId) startNewSession();
         continue;
       }
+      const description = row.preview ? shorten(getVisibleMessageContent(row.preview.text)) : 'Новый чат';
+      const time = formatTime(row.preview?.timestamp ?? row.updatedAt);
       if (existing) {
         existing.historyScope = scope;
         if (row.title) existing.title = row.title;
         existing.muted = row.muted;
+        const runtime = runtimes.get(existing.id);
+        if (row.preview !== undefined && !pendingMessages.has(existing.id) &&
+          !runtime?.pendingApproval.value && !runtime?.isInitializing.value &&
+          !runtime?.taskBusy.value && !runtime?.messages.value.some(message => message.loading)) {
+          existing.description = description;
+          existing.time = time;
+        }
       } else {
         persisted.sessions.unshift({
           id: row.threadId,
           kind: row.kind,
           historyScope: scope,
           title: row.title || 'Чат от ' + new Date(row.updatedAt).toLocaleDateString('ru-RU'),
-          description: '',
-          time: formatTime(row.updatedAt),
+          description: row.preview === undefined ? '' : description,
+          time,
           muted: row.muted,
           messages: []
         });
@@ -850,35 +889,26 @@ const syncSession = (sessionId: string, runtime: MastraRuntime): void => {
     ];
   });
 
-  const lastMessage = runtime.messages.value
-    .slice()
-    .reverse()
-    .find(
-      message =>
-        message.actionTask ||
-        message.content.trim() ||
-        message.outputAttachments?.length
-    );
+  const lastMessage = runtime.messages.value.findLast(message => messagePreviewText(message));
   const isLoading =
     runtime.historyBusy.value ||
     runtime.messages.value.some(message => message.loading);
 
   const pending = getPendingVisibleMessage(session);
 
-  session.description =
-    runtime.isInitializing.value || pending
+  const preview = lastMessage && shorten(messagePreviewText(lastMessage));
+  if (session.kind === 'agent') {
+    if (preview) session.description = preview;
+    else if (!runtime.isInitializing.value && !isLoading) session.description = 'Новый чат';
+    if (lastMessage?.timestamp) session.time = formatTime(lastMessage.timestamp);
+  } else {
+    session.description = runtime.isInitializing.value || pending
       ? 'Загрузка истории…'
       : isLoading
         ? runtime.preparationStatus.value
-        : shorten(
-            getVisibleMessageContent(
-              lastMessage?.actionTask?.title ||
-                lastMessage?.content ||
-                lastMessage?.outputAttachments?.[0]?.name ||
-                'Новый чат'
-            )
-          );
-  session.time = formatTime(pending?.timestamp ?? lastMessage?.timestamp);
+        : preview || 'Новый чат';
+    session.time = formatTime(pending?.timestamp ?? lastMessage?.timestamp);
+  }
   syncSessionActivity(sessionId, runtime);
 };
 
@@ -2078,6 +2108,7 @@ export const useAiAssistant = () => {
   startAutomationPolling();
   return {
     refreshConversationDirectory,
+    refreshAgentPreviews,
     sessions: computed(() => persisted.sessions.filter(canViewSession)),
     tasks: computed(() => persisted.tasks),
     activeTab,

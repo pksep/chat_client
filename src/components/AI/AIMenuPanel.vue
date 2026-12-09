@@ -640,6 +640,7 @@ type CollapsedAiMenuItem =
 const {
   sessions,
   refreshConversationDirectory,
+  refreshAgentPreviews,
   tasks,
   activeTab,
   hasDesktopAgentTab,
@@ -682,7 +683,10 @@ onMounted(() => {
     if (document.visibilityState === 'visible') void refreshConversationDirectory();
   }, 30_000);
 });
-watch(() => [useChatAccess().access.value.ai, activeTab.value, getAuthUser()?.id, getConfig().CHAT_API_DOMAIN], () => { void refreshConversationDirectory(); }, { immediate: true });
+watch(() => [useChatAccess().access.value.ai, activeTab.value, getAuthUser()?.id, getConfig().CHAT_API_DOMAIN], () => {
+  void refreshConversationDirectory();
+  void refreshAgentPreviews();
+}, { immediate: true });
 onBeforeUnmount(() => {
   clearInterval(historyRefresh);
   window.removeEventListener('focus', refreshConversationDirectory);

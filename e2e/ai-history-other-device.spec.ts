@@ -16,6 +16,7 @@ test('На другом устройстве видны обычные чаты 
     await route.fulfill({ json: {
       ownerId, organizationId: 'company', next: null, items: [
         { kind: 'chat', threadId: 'c', title: 'Поставка втулок', updatedAt: 1, muted: false, deleted: false },
+        { kind: 'chat', threadId: 'd', title: 'Неоткрытый чат', preview: { text: 'Отчёт согласован', timestamp: 3 }, updatedAt: 3, muted: false, deleted: false },
         { kind: 'agent', threadId: 'a', title: 'Чертежи втулок', updatedAt: 2, muted: false, deleted: false }
       ]
     } });
@@ -68,6 +69,7 @@ test('На другом устройстве видны обычные чаты 
     await button.click();
   });
   const menu = page.getByTestId('AI-MenuPanel');
+  await expect(menu.locator('.ai-menu-panel__row-main').filter({ hasText: 'Неоткрытый чат' }).locator('small')).toHaveText('Отчёт согласован');
   await expect(assistant.getByText('Чертёж проверен', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/ai\/c\?/);
   await expect(menu.getByText('Поставка втулок', { exact: true })).toBeVisible({ timeout: 45_000 });
