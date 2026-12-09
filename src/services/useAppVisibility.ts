@@ -292,7 +292,7 @@ export const subscribeToAppVisibilityChanges = (
   };
 };
 
-export const getIsAppActivelyVisible = (): boolean => {
+export const getIsAppWindowActive = (): boolean => {
   const canUseVisibleAsFocused =
     Capacitor.isNativePlatform() ||
     (!isTauriRuntime() &&
@@ -309,11 +309,13 @@ export const getIsAppActivelyVisible = (): boolean => {
     typeof document !== 'undefined' &&
     document.visibilityState === 'visible' &&
     (!Capacitor.isNativePlatform() || capacitorAppActive.value) &&
-    !isUserIdle.value &&
     (document.hasFocus() || canUseVisibleAsFocused) &&
     tauriWindowReady
   );
 };
+
+export const getIsAppActivelyVisible = (): boolean =>
+  getIsAppWindowActive() && !isUserIdle.value;
 
 export const getIsAppBackgrounded = (): boolean => !getIsAppActivelyVisible();
 

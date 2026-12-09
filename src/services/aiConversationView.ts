@@ -64,6 +64,7 @@ export function createAiConversationView(
             ...(source.replyTo
               ? {
                   replyTo: {
+                    ...source.replyTo,
                     role: source.replyTo.role,
                     content: source.replyTo.content
                   }

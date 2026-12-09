@@ -1,22 +1,13 @@
 import { expect, test } from './fixtures/ai-history';
 
+test.use({ dismissDesktopInstall: true });
+
 const SESSION_ID = 'ai-attachment-check';
 
 test.setTimeout(90_000);
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(sessionId => {
-    // Закрываем предложение установки сразу при открытии, до ввода в редактор.
-    new MutationObserver(() => {
-      document
-        .querySelector<HTMLDialogElement>('dialog.desktop-install-prompt[open]')
-        ?.close();
-    }).observe(document, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['open']
-    });
-
     Object.defineProperty(navigator, 'standalone', {
       configurable: true,
       value: true
@@ -48,6 +39,7 @@ test.beforeEach(async ({ page }) => {
           sessions: [
             {
               id: sessionId,
+              historyScope: JSON.stringify([organizationUrl, 'local-ui-test-user']),
               title: 'Проверка вложения',
               description: 'Тест',
               time: '10:00',

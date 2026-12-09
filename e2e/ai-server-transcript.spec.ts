@@ -1,5 +1,7 @@
 import { expect, test, type Page } from './fixtures/ai-history';
 
+test.use({ dismissDesktopInstall: true });
+
 test.setTimeout(90_000);
 const seed = async (page: Page, id: string | null): Promise<void> => {
   await page.addInitScript(sessionId => {
@@ -37,6 +39,7 @@ const seed = async (page: Page, id: string | null): Promise<void> => {
           sessions: [
             {
               id: sessionId,
+              historyScope: JSON.stringify([url, 'local-ui-test-user']),
               title: 'Серверная переписка',
               description: 'Тест',
               time: '10:00',
@@ -274,7 +277,7 @@ test('смешанная история сохраняет порядок пос
   }, id);
   await page.reload();
   await expect(answer(page, 'Старый ответ')).toBeVisible({ timeout: 30_000 });
-  const editor = page.locator('.ai-assistant__editor');
+  const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
   await editor.locator('[contenteditable="true"]').fill('Новый вопрос');
   await editor.locator('.toolbar-button.right:visible').click();
   const texts = page.locator(
@@ -333,7 +336,7 @@ test('неполный серверный ответ сохраняет запр
   await expect(page.locator('#startup-shell')).toHaveCount(0, {
     timeout: 30_000
   });
-  const editor = page.locator('.ai-assistant__editor');
+  const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
   await editor.locator('[contenteditable="true"]').fill(input);
   await editor.locator('.toolbar-button.right:visible').click();
 
@@ -408,7 +411,7 @@ test('ошибки трёх запросов остаются после сво�
   await expect(page.locator('#startup-shell')).toHaveCount(0, {
     timeout: 30_000
   });
-  const editor = page.locator('.ai-assistant__editor');
+  const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
   const bubbles = page.locator('.ai-assistant__message');
   const questions = ['Первый вопрос', 'Второй вопрос', 'Третий вопрос'];
 
@@ -578,7 +581,7 @@ for (const localProtocol of [0, 1] as const) {
       quote.content
     );
     expect(await readCache()).toEqual(before);
-    const editor = page.locator('.ai-assistant__editor');
+    const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
     await editor
       .locator('[contenteditable="true"]')
       .fill('Запрос при отказе истории');
@@ -606,10 +609,6 @@ test('цитата сохраняется после отправки, пере�
 }, testInfo) => {
   const id = `qa-server-quote-${Date.now()}`;
   await seed(page, id);
-  const closeInstallPrompt = async (): Promise<void> => {
-    if (testInfo.project.name === 'chromium-desktop')
-      await page.locator('.desktop-install-prompt__close').click();
-  };
   const quote = { role: 'assistant', content: 'Фрагмент для ответа' };
   let generation = 0,
     currentText = '',
@@ -674,7 +673,6 @@ test('цитата сохраняется после отправки, пере�
   });
   await page.goto(`/ai/${id}`);
   await expect(answer(page, quote.content)).toBeVisible({ timeout: 30_000 });
-  await closeInstallPrompt();
   await expect(page.locator('#startup-shell')).toHaveCount(0, {
     timeout: 30_000
   });
@@ -682,7 +680,7 @@ test('цитата сохраняется после отправки, пере�
     .locator('.ai-assistant__message--assistant')
     .click({ button: 'right' });
   await page.getByRole('button', { name: 'Ответить', exact: true }).click();
-  const editor = page.locator('.ai-assistant__editor');
+  const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
   await editor.locator('[contenteditable="true"]').fill('Ответ с цитатой');
   await editor.locator('.toolbar-button.right:visible').click();
   const reference = page.locator(
@@ -692,7 +690,6 @@ test('цитата сохраняется после отправки, пере�
   await expect.poll(() => runs).toBe(1);
   await page.reload();
   await expect(reference).toContainText(quote.content, { timeout: 30_000 });
-  await closeInstallPrompt();
   await expect(answer(page, 'Ответ с цитатой')).not.toContainText(
     'Контекст ответа:'
   );
@@ -822,7 +819,7 @@ for (const failSave of [false, true]) {
     await page
       .getByRole('button', { name: 'Редактировать', exact: true })
       .click();
-    const editor = page.locator('.ai-assistant__editor');
+    const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
     await editor
       .locator('[contenteditable="true"]')
       .fill('Исправленный вопрос');

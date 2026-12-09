@@ -1,11 +1,29 @@
-import { test as base } from '@playwright/test';
+import { test as base, type Page } from '@playwright/test';
 export * from '@playwright/test';
 
 // Общая граница серверной истории для UI-регрессий. Тесты протокола могут
 // перекрыть этот маршрут своим ответом; настоящие бизнес-сервисы не вызываются.
-export const test = base.extend<{ aiHistory: void }>({
+export const test = base.extend<{ aiHistory: void; dismissDesktopInstall: boolean }>({
+  dismissDesktopInstall: [false, { option: true }],
   aiHistory: [
-    async ({ page }, use) => {
+    async ({ page, dismissDesktopInstall }, use) => {
+      await mockAiHistory(page, dismissDesktopInstall);
+      await use();
+    },
+    { auto: true }
+  ]
+});
+
+export async function mockAiHistory(page: Page, dismissDesktopInstall = false): Promise<void> {
+      if (dismissDesktopInstall) {
+        await page.addInitScript(() => {
+          const showModal = HTMLDialogElement.prototype.showModal;
+          HTMLDialogElement.prototype.showModal = function (): void {
+            if (!this.classList.contains('desktop-install-prompt')) showModal.call(this);
+          };
+        });
+      }
+
       await page.route('**/users/me/access', async route => {
         const userId = await page.evaluate(
           () =>
@@ -100,8 +118,4 @@ export const test = base.extend<{ aiHistory: void }>({
         receipts.set(key, next);
         return route.fulfill({ json: next });
       });
-      await use();
-    },
-    { auto: true }
-  ]
-});
+}

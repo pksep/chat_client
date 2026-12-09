@@ -1,6 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
 import { reactive, shallowReactive } from 'vue';
-import { archiveAgentHistory } from '../services/desktop-agent-history';
 import {
   fetchAiResponseCatalog,
   type ResponseCatalog
@@ -49,8 +48,6 @@ export interface DesktopAgentChat {
   id: string;
   storageKey: string;
   ownerId: string;
-  archiveTitle?: string;
-  archivePending?: boolean;
   project: AgentProject | null;
   connected: boolean;
   configOptions: AgentOption[];
@@ -246,24 +243,7 @@ export async function persistDesktopAgentMessages(
       ...(message.replyTo ? { replyTo: { ...message.replyTo } } : {})
     }))
   );
-  if (chat.archiveTitle) void syncDesktopAgentArchive(chat);
-}
 
-export async function syncDesktopAgentArchive(
-  chat: DesktopAgentChat
-): Promise<void> {
-  if (!chat.archiveTitle) return;
-  try {
-    await archiveAgentHistory(
-      chat.ownerId,
-      chat.id,
-      chat.archiveTitle,
-      chat.messages
-    );
-    chat.archivePending = false;
-  } catch {
-    chat.archivePending = true;
-  }
 }
 
 export async function discardDesktopAgentChat(

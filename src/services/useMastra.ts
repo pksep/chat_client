@@ -75,7 +75,7 @@ import {
 } from './aiActionTasks';
 import { createMastraStreamLifecycle } from './mastraStreamLifecycle';
 import { handleDesktopWorkspaceEvent, type DesktopWorkspace } from './desktop-workspace';
-import { readAgentOutput } from './desktop-agent-output';
+import { readAgentOutput, renderAgentSvgPreview } from './desktop-agent-output';
 
 type Message = AIMessage;
 
@@ -90,7 +90,7 @@ interface UseMastraOptions {
   baseUrl?: string;
   approvalMode?: Ref<'ask' | 'automatic'>;
   responseMode?: Ref<'quick' | 'advanced'>;
-  modelSelection?: Readonly<Ref<ResponseModelSelection | undefined>>;
+  resolveMessageModel?: () => Promise<ResponseModelSelection | undefined>;
   initializeServerHistory?: boolean;
   localHistoryKey?: string;
   desktopWorkspace?: () => DesktopWorkspace | undefined;
@@ -137,6 +137,9 @@ const useMastra = (options?: UseMastraOptions | false) => {
   const agentId = options.agentId ?? 'chat';
   let chatId = options.chatId;
   const baseUrl = options.baseUrl ?? defaultBaseUrl;
+
+  const localWorkspace = Boolean(options.localHistoryKey);
+  const workspaceUrl = baseUrl?.replace(/\/+$/, '').replace(/\/api$/, '') + '/desktop-workspace';
 
   const messages: Ref<Message[]> = ref([]);
   const isInitializing = ref(!!chatId);
@@ -445,6 +448,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
         })
       )
     );
+    if (localWorkspace && !workspace) throw new Error('Сначала подключите папку проекта.');
     if (chatId) requestContext.set('threadId', chatId);
     if (conversationGeneration !== undefined)
       requestContext.set('conversationGeneration', conversationGeneration);
@@ -480,7 +484,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
     const action =
       decision === 'approve' ? 'approve-tool-call' : 'decline-tool-call';
     const response = await fetchWithAiAccess(
-      `${apiBaseUrl}/agents/${encodeURIComponent(agentId)}/${action}`,
+      localWorkspace ? `${workspaceUrl}/${action}` : `${apiBaseUrl}/agents/${encodeURIComponent(agentId)}/${action}`,
       {
         method: 'POST',
         headers: {
@@ -581,10 +585,10 @@ const useMastra = (options?: UseMastraOptions | false) => {
           }));
           activeAttachments = restoreMessageAttachments(initialMessages);
           pendingApproval.value =
-            protocol === 1 ? null : findPendingToolApproval(initialMessages);
-          conversationGeneration = generation;
-          conversationProtocol = protocol ?? 0;
-          if (protocol === 1) serverHistoryGeneration = generation ?? 0;
+            !localWorkspace && protocol === 1 ? null : findPendingToolApproval(initialMessages);
+          conversationGeneration = localWorkspace ? undefined : generation;
+          conversationProtocol = localWorkspace ? 0 : (protocol ?? 0);
+          if (conversationProtocol === 1) serverHistoryGeneration = generation ?? 0;
           historySnapshotLoaded = true;
         }
       )
@@ -725,7 +729,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
   const synchronizeConversation = async () => {
     if (!chatId || disposed) return false;
     await loadHistorySnapshot();
-    if (disposed) return false;
+    if (disposed || localWorkspace) return false;
     const version = historyVersion;
     let state = await fetchAiConversationState(baseUrl, chatId);
     if (disposed || version !== historyVersion) return false;
@@ -796,15 +800,19 @@ const useMastra = (options?: UseMastraOptions | false) => {
     modelInput?: string,
     preparedInput?: { requestId: string; generation: number },
     submission?: AiSubmissionObserver,
-    localMessageId?: string
+    localMessageId?: string,
+    localFiles?: Message['localFiles']
   ): Promise<void> => {
-    const modelChoice: MessageModelChoice = {
-      mode: options.responseMode?.value ?? 'quick',
-      selection: options.modelSelection?.value
-    };
-
     await requireAiAccess();
     if (disposed || !input.trim()) return;
+
+    const selection = await options.resolveMessageModel?.();
+    if (disposed || abortSignal?.aborted) return;
+
+    const modelChoice: MessageModelChoice = {
+      mode: options.responseMode?.value ?? 'quick',
+      selection
+    };
 
     lastError.value = null;
 
@@ -924,6 +932,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
       const userMessage: Message = {
         id: requestId,
         requestId,
+        ...(localFiles?.length ? { localFiles } : {}),
         role: 'user',
         content: input,
         ...(modelInput?.trim() && modelInput.trim() !== input.trim()
@@ -1145,6 +1154,23 @@ const useMastra = (options?: UseMastraOptions | false) => {
           'ИИ не настроен для работы. Обратитесь к администратору.'
         );
 
+      const streamMessages = async (
+        input: typeof requestMessages,
+        parameters: { memory: typeof memory; requestContext: ReturnType<typeof createRequestContext> }
+      ): Promise<Response> => {
+        if (!localWorkspace) return agent.stream(input, parameters);
+        const response = await fetchWithAiAccess(workspaceUrl + '/stream', {
+          method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          signal: run.controller.signal,
+          body: JSON.stringify({ messages: input, requestContext: Object.fromEntries(parameters.requestContext.entries()) })
+        });
+        if (!response.ok) {
+          const body = await response.json().catch(() => null);
+          throw new Error(getAiErrorMessage(body?.userMessage ?? body?.message ?? body?.error ?? 'Не удалось отправить сообщение агенту.'));
+        }
+        return response;
+      };
+
       streamLifecycle.startTimeout();
       let stream;
 
@@ -1200,7 +1226,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
           if (!isCurrentResponse()) return;
           run.controller.signal.throwIfAborted();
 
-          stream = await agent.stream(
+          stream = await streamMessages(
             [
               ...(conversationProtocol === 1 ? [] : requestMessages),
               {
@@ -1225,7 +1251,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
         const currentUser = messages.value.findLast(
           message => message.role === 'user'
         );
-        stream = await agent.stream(
+        stream = await streamMessages(
           conversationProtocol === 1
             ? requestMessages
                 .filter(message => message.role === 'user')
@@ -1276,6 +1302,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
               preparationStatus.value = 'Работаю с выбранной папкой';
               await handleDesktopWorkspaceEvent(event, workspace, handledWorkspaceOperations, run.controller.signal, async file => {
                 const localCopy = await readAgentOutput(workspace, file).catch(() => null);
+                const preview = localCopy?.type === 'image/svg+xml' ? await renderAgentSvgPreview(localCopy).catch(() => undefined) : undefined;
                 const index = responseIndex();
                 if (index < 0) return;
 
@@ -1286,7 +1313,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
                   projectFiles: [...(message.projectFiles ?? []).filter(item => item.path !== file.path), file],
                   localFiles: localCopy ? [
                     ...(message.localFiles ?? []).filter(item => item.projectPath !== file.path),
-                    { file: localCopy, projectPath: file.path }
+                    { file: localCopy, projectPath: file.path, preview }
                   ] : message.localFiles
                 };
                 messages.value = next;
@@ -1526,7 +1553,8 @@ const useMastra = (options?: UseMastraOptions | false) => {
     replyTo?: AIMessageReference,
     modelInput?: string,
     onAccepted?: () => void,
-    localMessageId?: string
+    localMessageId?: string,
+    localFiles?: Message['localFiles']
   ): Promise<AiSubmissionResult> =>
     observeAiSubmission(
       submission =>
@@ -1541,7 +1569,8 @@ const useMastra = (options?: UseMastraOptions | false) => {
           modelInput,
           undefined,
           submission,
-          localMessageId
+          localMessageId,
+          localFiles
         ),
       onAccepted
     );
@@ -1577,6 +1606,18 @@ const useMastra = (options?: UseMastraOptions | false) => {
   const resetHistory = async (action: 'clear' | 'delete'): Promise<void> => {
     if (!chatId) return;
     if (isInitializing.value) await initializationPromise;
+    if (localWorkspace) {
+      invalidateResponse();
+      historyVersion += 1;
+      pendingApproval.value = null;
+      activeAttachments = [];
+      clearTimeout(taskPollTimer);
+      await saveMessages(chatId, []);
+      messages.value = [];
+      conversationDeleted = action === 'delete';
+      lastError.value = null;
+      return;
+    }
     if (pendingReset?.action !== action) pendingReset = undefined;
     if (conversationGeneration === undefined) await synchronizeConversation();
     if (conversationDeleted) {

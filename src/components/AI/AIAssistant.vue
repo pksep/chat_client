@@ -1,6 +1,8 @@
 <template>
   <section
     ref="assistantRoot"
+    :inert="isResolvingChatLink"
+    :aria-busy="isResolvingChatLink || undefined"
     :class="[
       'ai-assistant',
       {
@@ -35,6 +37,22 @@
         </span>
         <h1>Чем вам помочь сегодня?</h1>
         <div v-if="activeView === 'chat'" class="ai-assistant__suggestions">
+          <button
+            type="button"
+            class="ai-assistant__suggestion ai-assistant__suggestion--photo"
+            @click="photoSearchInput?.click()"
+          >
+            <Icon :name="IconNameEnum.camera" :width="18" :height="18" />
+            Поиск по фотографии
+          </button>
+          <input
+            :key="composerKey"
+            ref="photoSearchInput"
+            type="file"
+            :accept="photoSearchTypes.join(',')"
+            hidden
+            @change="preparePhotoSearch"
+          />
           <button
             type="button"
             class="ai-assistant__suggestion ai-assistant__suggestion--tasks"
@@ -156,7 +174,7 @@
               v-if="message.role === 'assistant'"
               class="ai-assistant__message-content ai-assistant__answer"
               :class="{
-                'ai-assistant__message-files': message.outputAttachments?.length
+                'ai-assistant__message-files': message.outputAttachments?.length || message.localFiles?.length
               }"
             >
               <AgentWorkTimeline
@@ -201,16 +219,9 @@
                   file.imageError
                 }}</small>
               </div>
-              <MessageBubble
-                v-if="
-                  message.projectFiles?.length &&
-                  message.outputAttachments?.length
-                "
-                message=""
-                :time="message.time"
-                is-dialog
-                :media="getMessageOutputMedia(message)"
-                :data-testid="`AI-Agent-Photos-${message.id}`"
+              <AiAgentPhotos
+                v-if="message.projectFiles?.length"
+                :message="message"
               />
               <MessageBubbleFiles
                 v-else-if="message.outputAttachments?.length"
@@ -228,7 +239,7 @@
             <AiOutgoingMessage
               v-else
               :message="message"
-              :caption="getMessageHtml(aiMessageCaption(message))"
+              :caption="getMessageHtml(outgoingCaption(message))"
               :reply-author="
                 message.replyTo ? getMessageAuthor(message.replyTo.role) : ''
               "
@@ -242,9 +253,6 @@
               "
               @toggle-selection="toggleMessageSelection(message.id)"
             />
-            <small v-if="message.archiveFileNames?.length" class="ai-assistant__progress-detail">
-              Файлы на исходном ПК: {{ message.archiveFileNames.join(', ') }}
-            </small>
             <div
               v-if="
                 visibleActionTasks.get(message.id)?.status ===
@@ -334,51 +342,17 @@
       v-if="isSelectionMode"
       class="selected-messages ai-assistant__selected-messages"
     >
-      <div class="selected-messages-content">
-        <Button
-          v-if="canDeleteSelectedMessages"
-          class="selected-messages-content__action selected-messages-content__action--danger"
-          :type="ButtonTypeEnum.outline"
-          :size="SizesEnum.small"
-          @click="requestDeleteSelectedMessages"
-        >
-          <Icon :name="IconNameEnum.deleteSmall" :width="16" :height="16" />
-          <span class="selected-messages-content__action__title">Удалить</span>
-        </Button>
-        <div class="selected-messages-content__title">
-          Выбрано: {{ selectedMessages.length }}
-        </div>
-        <Button
-          class="selected-messages-content__action"
-          :type="ButtonTypeEnum.outline"
-          :size="SizesEnum.small"
-          @click="openSelectedMessagesForward"
-        >
-          <ForwardIcon :width="16" :height="16" />
-          <span class="selected-messages-content__action__title"
-            >Переслать</span
-          >
-        </Button>
-        <Button
-          class="selected-messages-content__action"
-          :type="ButtonTypeEnum.outline"
-          :size="SizesEnum.small"
-          aria-label="Отменить выбор"
-          @click="clearMessageSelection"
-        >
-          <Icon :name="IconNameEnum.crossLarge" />
-        </Button>
-      </div>
+      <SelectedMessagesActions
+        :count="selectedMessages.length"
+        :can-delete="canDeleteSelectedMessages"
+        data-testid="AI-Assistant"
+        @delete="requestDeleteSelectedMessages"
+        @forward="openSelectedMessagesForward"
+      />
     </div>
 
-    <p v-if="activeAgentChat?.archivePending && !activeSession?.remoteAgent" role="status" class="ai-assistant__progress-detail">
-      История сохранена на этом ПК. Ожидаю синхронизации с сервером.
-    </p>
-    <p v-if="activeSession?.remoteAgent || (activeView === 'agents' && !hasDesktopAgentTab)" class="ai-assistant__progress-detail">
-      История агента. Работа с файлами доступна на исходном ПК.
-    </p>
     <div
-      v-else-if="!isSelectionMode"
+      v-if="!isSelectionMode && (activeView !== 'agents' || hasDesktopAgentTab)"
       :class="[
         'chat__input emoji-font-host ai-assistant__composer',
         {
@@ -419,6 +393,7 @@
       <div
         ref="composerHost"
         class="ai-assistant__editor"
+        :inert="activeView === 'agents' && (isChoosingAgentDirectory || !!activeAgentChat?.busy)"
         @change.capture="validateAttachmentSelection"
         @drop.capture="validateAttachmentSelection"
         @paste.capture="validateAttachmentSelection"
@@ -428,7 +403,7 @@
           v-model="draft"
           :attachment-draft-key="composerKey"
           :active-attach-file="true"
-          :active-send="activeView === 'agents' && !!activeForwardDraft"
+          :active-send="!!activeForwardDraft"
           :disable-send-on-enter="
             isThinking ||
             isUploadingAttachments ||
@@ -640,6 +615,12 @@ import {
   watch
 } from 'vue';
 import {
+  onKeyStroke,
+  useDocumentVisibility,
+  useWindowFocus
+} from '@vueuse/core';
+import { getIsAppWindowActive } from '../../services/useAppVisibility';
+import {
   Button,
   ButtonTypeEnum,
   Checkbox,
@@ -659,7 +640,6 @@ import { useComposerDictation } from '../../composables/useComposerDictation';
 import AiAnswerMarkdown from './AiAnswerMarkdown.vue';
 import AgentWorkTimeline from './AgentWorkTimeline.vue';
 import { getAiErrorMessage } from '../../services/aiErrorMessages';
-import { fetchAiResponseCatalog } from '../../services/aiResponseModels';
 import {
   agentChoices,
 } from '../../composables/useDesktopAgentChats';
@@ -691,6 +671,7 @@ import { useAiMessageSearch } from '../../composables/useAiMessageSearch';
 import { useIosPwaFilePicker } from '../../composables/useIosPwaFilePicker';
 import { stageAiAttachments } from '../../services/aiAttachments';
 import { readAiClipboardImage } from '../../services/aiClipboardImage';
+import type { AIMessageReference, AiMessageSource } from '../../types/messages';
 import { validateAiAttachments } from '../../services/aiAttachmentLimits';
 import { MediaType } from '@pksep/zod-shared-chat';
 import {
@@ -702,13 +683,15 @@ import { stripHtml } from '../../utils/stripHtml';
 import { copyMessageSelection } from '../../utils/copyMessageSelection';
 import type { IMedia, ITopic } from '../interfaces/interfaces';
 import type { AiAssistantSession } from '../../composables/useAiAssistant';
+import { requireAiAccess } from '../../composables/useChatAccess';
 import ConfirmModal from '../UI/ConfirmModal.vue';
 import EditIcon from '../UI/EditIcon.vue';
 import ForwardIcon from '../UI/ForwardIcon.vue';
 import ReplyIcon from '../UI/ReplyIcon.vue';
 import ForwardModal from '../Messages/ForwardModal.vue';
+import SelectedMessagesActions from '../Header/SelectedMessagesActions.vue';
 import MessageBubbleFiles from '../Messages/MessageBubbleFiles.vue';
-import MessageBubble from '../Messages/MessageBubble.vue';
+import AiAgentPhotos from './AiAgentPhotos.vue';
 import { revealAgentFile } from '../../services/desktop-agent-output';
 import PinnedMessageBanner from '../Messages/PinnedMessageBanner.vue';
 import { useMessageMedia } from '../Messages/composables/useMessageMedia';
@@ -745,6 +728,7 @@ const getMessageHtml = (text: string): string =>
 
 const {
   sessions,
+  refreshConversationDirectory,
   hasDesktopAgentTab,
   activeView,
   activeAgentChat,
@@ -758,6 +742,9 @@ const {
   isChoosingAgentDirectory,
   chooseAgentDirectory,
   setAssistantModel,
+  catalogLoading,
+  catalogError,
+  refreshResponseCatalog,
   responseCatalog,
   activeResponseModel,
   modelSelection,
@@ -786,7 +773,7 @@ const {
   toggleMessagePin,
   deleteMessages,
   editMessageAndResend,
-  markSessionInactive,
+  setViewedSession,
   clearAll
 } = useAiAssistant();
 
@@ -823,39 +810,17 @@ const applyAgentShortcut = (prompt: string): void => {
   focusComposer();
 };
 
-const catalogLoading = ref(false);
-const catalogError = ref('');
-let catalogRequest: AbortController | undefined;
-
-async function refreshResponseModelNames(): Promise<void> {
-  if (activeView.value === 'agents' || catalogRequest) return;
-
-  const request = new AbortController();
-  catalogRequest = request;
-  catalogLoading.value = true;
-  catalogError.value = '';
-  try {
-    const catalog = await fetchAiResponseCatalog(request.signal);
-    if (!request.signal.aborted) responseCatalog.value = catalog;
-  } catch {
-    if (!request.signal.aborted)
-      catalogError.value = 'Не удалось загрузить список моделей.';
-  } finally {
-    if (catalogRequest === request) {
-      catalogLoading.value = false;
-      catalogRequest = undefined;
-    }
-  }
+function refreshResponseModelNames(): void {
+  if (activeView.value !== 'agents') void refreshResponseCatalog();
 }
 
 watch(
-  [getCurrentUserId, () => getConfig().CHAT_MASTRA_URL],
-  () => {
-    catalogRequest?.abort();
-    catalogRequest = undefined;
-    responseCatalog.value = undefined;
-    void refreshResponseModelNames();
-  },
+  [
+    getCurrentUserId,
+    () => getConfig().CHAT_API_DOMAIN,
+    () => getConfig().CHAT_MASTRA_URL
+  ],
+  refreshResponseModelNames,
   { immediate: true }
 );
 watch(
@@ -1024,6 +989,46 @@ const queueComposerFiles = async (
   }
 };
 
+const photoSearchInput = ref<HTMLInputElement | null>(null);
+const photoSearchTypes = ['image/jpeg', 'image/png', 'image/webp'];
+const photoSearchPrompt =
+  'Найди деталь по этой фотографии через фотопоиск ERP. Покажи найденные карточки со ссылками.';
+
+async function preparePhotoSearch(event: Event): Promise<void> {
+  const input = event.currentTarget;
+  if (!(input instanceof HTMLInputElement) || input !== photoSearchInput.value) {
+    return;
+  }
+
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+
+  if (!photoSearchTypes.includes(file.type)) {
+    showErrorNotification(
+      'Для поиска выберите фотографию в формате JPEG, PNG или WebP.'
+    );
+    return;
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    showErrorNotification('Для поиска выберите фотографию размером до 10 МБ.');
+    return;
+  }
+
+  try {
+    validateAiAttachments([file]);
+    if (!stripHtml(draft.value).includes(photoSearchPrompt)) {
+      appendToDraft(photoSearchPrompt);
+    }
+    await nextTick();
+    if (input === photoSearchInput.value) {
+      await contentEditorRef.value?.queueAttachFiles([file], true);
+    }
+  } catch (error) {
+    showErrorNotification(error);
+  }
+}
+
 useIosPwaFilePicker(composerHost, queueComposerFiles, validateAiAttachments);
 const scrollRef = ref<HTMLElement | null>(null);
 const isShowScrollToBottomButton = ref(false);
@@ -1041,7 +1046,7 @@ const contextMessage = ref<{
   selectedText: string;
 } | null>(null);
 const selectedMessageIds = ref<Set<string>>(new Set());
-const replyMessage = ref<Pick<AiAssistantMessage, 'role' | 'text'> | null>(
+const replyMessage = ref<(Pick<AiAssistantMessage, 'role' | 'text'> & { source?: AiMessageSource; forwardTitle?: string }) | null>(
   null
 );
 const editingMessage = ref<AiAssistantMessage | null>(null);
@@ -1114,6 +1119,7 @@ const restoreComposerFiles = async (key: string) => {
 };
 const forwardModalOpen = ref(false);
 const forwardMessages = ref<AiAssistantMessage[]>([]);
+let forwardTopicRequest: AbortController | undefined;
 const pendingDeleteMessageIds = ref<string[]>([]);
 const activeForwardDraft = computed(() =>
   pendingAiForwardDraft.value?.sessionId === activeSessionId.value
@@ -1152,11 +1158,7 @@ const currentPinnedMessagePreview = computed(() =>
 const getMessageOutputMedia = (message: AiAssistantMessage): IMedia[] =>
   (message.outputAttachments || []).map(attachment => ({
     id: attachment.id,
-    type:
-      message.projectFiles?.length &&
-      attachment.contentType.startsWith('image/')
-        ? MediaType.Image
-        : MediaType.File,
+    type: MediaType.File,
     path: attachment.path,
     thumbnailPath: attachment.thumbnailPath,
     originName: attachment.name,
@@ -1204,6 +1206,14 @@ const permissionLabel = computed(() =>
     ? 'Запрашивать разрешение'
     : 'Автоматически подтверждать'
 );
+
+function outgoingCaption(message: AiAssistantMessage): string {
+  const caption = aiMessageCaption(message);
+  const title = message.replyTo?.forwardTitle;
+  return title && message.replyTo?.source && caption.startsWith(title + '\n\n')
+    ? caption.slice(title.length + 2)
+    : caption;
+}
 const formatConversationDate = (timestamp?: number): string =>
   new Intl.DateTimeFormat('ru-RU', {
     day: 'numeric',
@@ -1524,7 +1534,7 @@ watch(
     const target = pendingMessageNavigation.value;
     if (!target || target.sessionId !== activeSessionId.value) return;
     const message = activeSession.value?.messages.find(
-      item => item.nativeId === target.messageId
+      item => item.nativeId === target.messageId || item.id === target.messageId
     );
     if (message && (await navigateToAiMessage(message.id)))
       pendingMessageNavigation.value = null;
@@ -1612,7 +1622,6 @@ const handleMessageContextMenu = (
   message: AiAssistantMessage,
   event: MouseEvent
 ): void => {
-  if (activeSession.value?.remoteAgent) return;
   if (isSelectionMode.value && !isMessageSelected(message.id)) {
     event.preventDefault();
     return;
@@ -1655,6 +1664,22 @@ const clearMessageSelection = (): void => {
   focusComposer();
 };
 
+onKeyStroke('Escape', event => {
+  if (
+    event.defaultPrevented ||
+    route.value.type !== RouteTypes.AI ||
+    !isSelectionMode.value ||
+    forwardModalOpen.value ||
+    pendingDeleteMessageIds.value.length ||
+    contextMessage.value ||
+    document.querySelector('dialog[open]')
+  ) {
+    return;
+  }
+
+  clearMessageSelection();
+});
+
 useBackButtonHandler(
   () => route.value.type === RouteTypes.AI,
   () => {
@@ -1680,7 +1705,7 @@ const startMessageEdit = (message: AiAssistantMessage): void => {
   if (message.role !== 'user') return;
   editingMessage.value = message;
   replyMessage.value = message.replyTo
-    ? { role: message.replyTo.role, text: message.replyTo.content }
+    ? { ...message.replyTo, text: message.replyTo.content }
     : null;
   draft.value = message.text;
   focusComposer();
@@ -1727,6 +1752,7 @@ const openSelectedMessagesForward = (): void => {
 
 /** Закрывает выбор получателя и очищает подготовленную пересылку. */
 const closeForwardModal = (): void => {
+  forwardTopicRequest?.abort();
   forwardModalOpen.value = false;
   forwardMessages.value = [];
   focusComposer();
@@ -1753,12 +1779,19 @@ const handleForwardTopic = async (topic: ITopic): Promise<void> => {
     clearMessageSelection();
     return;
   }
+  forwardTopicRequest?.abort();
+  const request = new AbortController();
+  forwardTopicRequest = request;
   try {
     const { fetchAiConversationInfo } = await import(
       '../../services/aiConversationInfo'
     );
-    const info = await fetchAiConversationInfo(threadId);
-    if (!forwardModalOpen.value || activeSessionId.value !== threadId) return;
+    const info = await fetchAiConversationInfo(
+      threadId,
+      undefined,
+      request.signal
+    );
+    if (request.signal.aborted || activeSessionId.value !== threadId) return;
     openMessageDraft(topic, formatForwardDraft(messages), {
       threadId: info.threadId,
       ownerId: info.ownerId,
@@ -1766,10 +1799,13 @@ const handleForwardTopic = async (topic: ITopic): Promise<void> => {
       title: info.title || activeSession.value?.title || 'СЭПи'
     });
   } catch {
+    if (request.signal.aborted) return;
     showErrorNotification(
       'Не удалось проверить исходный ИИ-диалог. Повторите пересылку позже.'
     );
     return;
+  } finally {
+    if (forwardTopicRequest === request) forwardTopicRequest = undefined;
   }
   closeForwardModal();
   clearMessageSelection();
@@ -1901,6 +1937,11 @@ const handleSend = async (
   const value = stripHtml(submittedHtml);
   const submittedForwardDraft = activeForwardDraft.value;
   const submittedReply = replyMessage.value;
+  const replyTo: AIMessageReference | undefined = submittedForwardDraft?.origin
+    ? { role: 'user', content: submittedForwardDraft.preview, source: submittedForwardDraft.origin, forwardTitle: submittedForwardDraft.title }
+    : submittedReply
+      ? { role: submittedReply.role, content: submittedReply.text, source: submittedReply.source, forwardTitle: submittedReply.forwardTitle }
+      : undefined;
   const editedMessage = editingMessage.value;
   const regularFiles = payload?.files ? Array.from(payload.files) : [];
   const mediaFiles = payload?.mediaFiles ? Array.from(payload.mediaFiles) : [];
@@ -2003,9 +2044,7 @@ const handleSend = async (
       await sendAgentMessage(
         text,
         files,
-        submittedReply
-          ? { role: submittedReply.role, content: submittedReply.text }
-          : undefined,
+        replyTo,
         onAccepted,
         editedMessage?.id
       );
@@ -2013,12 +2052,6 @@ const handleSend = async (
     }
     const attachments = files.length > 0 ? await stageAiAttachments(files) : [];
     if (!isAssistantMounted || composerKey.value !== attempt.key) return;
-    const replyTo = submittedReply
-      ? {
-          role: submittedReply.role,
-          content: submittedReply.text
-        }
-      : undefined;
     const visibleValue = submittedForwardDraft
       ? [submittedForwardDraft.context, value].filter(Boolean).join('\n\n')
       : value;
@@ -2109,13 +2142,37 @@ watch(
   { immediate: true, flush: 'post' }
 );
 
+const isResolvingChatLink = ref(false);
+
 watch(
-  () => [route.value.type, route.value.id] as const,
-  ([routeType, sessionId]) => {
+  [
+    () => route.value.type,
+    () => route.value.id,
+    getCurrentUserId,
+    () => getConfig().CHAT_API_DOMAIN
+  ],
+  async ([routeType, sessionId], _, onCleanup): Promise<void> => {
     if (routeType !== RouteTypes.AI || !sessionId) return;
 
-    const session = sessions.value.find(item => item.id === sessionId);
-    if (session) {
+    let active = true;
+    onCleanup(() => {
+      active = false;
+      isResolvingChatLink.value = false;
+    });
+
+    if (!sessions.value.some(item => item.id === sessionId)) {
+      isResolvingChatLink.value = true;
+      try {
+        await requireAiAccess();
+        if (active) await refreshConversationDirectory();
+      } catch (error) {
+        if (active) showErrorNotification(getAiErrorMessage(error));
+      }
+      if (!active) return;
+      isResolvingChatLink.value = false;
+    }
+
+    if (sessions.value.some(item => item.id === sessionId)) {
       selectSession(sessionId);
       void scrollOpenedChatToBottom();
       return;
@@ -2127,21 +2184,30 @@ watch(
   { immediate: true }
 );
 
+const syncViewedSession = (): void => {
+  const viewingConversation =
+    isAssistantMounted &&
+    route.value.type === RouteTypes.AI &&
+    activeView.value !== 'tasks' &&
+    getIsAppWindowActive();
+  setViewedSession(viewingConversation ? activeSessionId.value : null);
+};
+
 watch(
-  () => [route.value.type, route.value.id] as const,
-  ([routeType, sessionId], [previousRouteType, previousSessionId]) => {
-    if (
-      previousRouteType === RouteTypes.AI &&
-      previousSessionId &&
-      (routeType !== RouteTypes.AI || sessionId !== previousSessionId)
-    ) {
-      markSessionInactive(previousSessionId);
-    }
-  }
+  [
+    () => route.value.type,
+    activeSessionId,
+    activeView,
+    useWindowFocus(),
+    useDocumentVisibility(),
+    getIsAppWindowActive
+  ],
+  syncViewedSession,
+  { flush: 'sync' }
 );
 
 watch([activeSessionId, activeView], ([sessionId, view]) => {
-  if (route.value.type !== RouteTypes.AI) return;
+  if (route.value.type !== RouteTypes.AI || isResolvingChatLink.value) return;
   navigateToAI(view !== 'tasks' ? sessionId : null);
 });
 
@@ -2168,6 +2234,7 @@ watch(
       void restoreComposerFiles(key);
     }
     isUploadingAttachments.value = composerSubmissions.has(key);
+    if (forwardModalOpen.value) closeForwardModal();
     closeMessageContextMenu();
     closePinnedMessageUnpinModal();
     clearMessageHighlight();
@@ -2206,6 +2273,7 @@ watch(
 
 onMounted(() => {
   isAssistantMounted = true;
+  syncViewedSession();
   window.addEventListener('focus', refreshResponseModelNames);
   document.addEventListener('change', handleComposerFileChange, true);
   document.addEventListener('paste', handleImagePaste, true);
@@ -2213,9 +2281,9 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  forwardTopicRequest?.abort();
   isAssistantMounted = false;
   window.removeEventListener('focus', refreshResponseModelNames);
-  catalogRequest?.abort();
   document.removeEventListener('change', handleComposerFileChange, true);
   document.removeEventListener('paste', handleImagePaste, true);
   clipboardLifetime.abort();
@@ -2224,7 +2292,7 @@ onBeforeUnmount(() => {
     composerFocusFrame = null;
   }
   clearMessageHighlight();
-  markSessionInactive(activeSessionId.value);
+  setViewedSession(null);
 });
 
 defineExpose({

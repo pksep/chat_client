@@ -8,6 +8,14 @@ import type { AgentWorkEntry } from './agent-work';
 export interface AIMessageReference {
   role: 'user' | 'assistant';
   content: string;
+  source?: AiMessageSource;
+  forwardTitle?: string;
+}
+
+export interface AiMessageSource {
+  type: 'topic' | 'ai';
+  threadId: string;
+  messageId: string;
 }
 
 export interface AgentProjectFile {
@@ -28,11 +36,10 @@ export interface AIMessage {
   timestamp?: number;
   durationMs?: number;
   receivedTokens?: number;
-  archiveFileNames?: string[];
   reasoningSummaries?: string[];
   workLog?: AgentWorkEntry[];
   projectFiles?: AgentProjectFile[];
-  localFiles?: { file: File; projectPath?: string; previewId?: string }[];
+  localFiles?: { file: File; projectPath?: string; preview?: File; previewId?: string }[];
   pinned?: boolean;
   pinVersion?: number;
   replyTo?: AIMessageReference;

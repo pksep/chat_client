@@ -63,7 +63,7 @@ const normalizeSearchQuery = (query: string): string =>
 const getMessagePlainText = (message?: Pick<IMessage, 'text'>): string =>
   normalizeSearchText(message?.text || '');
 
-const getTopicById = (topicId?: string): ITopic | null => {
+export const getTopicById = (topicId?: string): ITopic | null => {
   if (!topicId) {
     return null;
   }

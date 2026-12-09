@@ -1,5 +1,7 @@
 import { expect, test, type Page } from './fixtures/ai-history';
 
+test.use({ dismissDesktopInstall: true });
+
 test.setTimeout(90_000);
 const unconfirmed =
   'Не удалось получить итоговый ответ. Перед повтором нужно проверить, какие действия уже выполнены.';
@@ -8,7 +10,10 @@ const error = {
   payload: { toolName: 'board_projects_get', error: {} }
 };
 
-const prepare = async (page: Page, id: string) => {
+const prepare = async (page: Page, id: string): Promise<void> => {
+  await page.route('http://127.0.0.1:65530/auth/session', route =>
+    route.fulfill({ json: { id: 'local-ui-test-user', name: 'Тест' } })
+  );
   await page.addInitScript(sessionId => {
     const url = 'http://127.0.0.1:65530';
     const config = {
@@ -30,15 +35,18 @@ const prepare = async (page: Page, id: string) => {
       'chat_auth_session',
       JSON.stringify({
         token: 'local-ui-test',
-        user: { id: 'local-ui-test-user', name: 'Тест' }
+        user: { id: 'local-ui-test-user', name: 'Тест' },
+        source: 'chat_credentials'
       })
     );
+    if (localStorage.getItem('sep:chat:ai-assistant:v1')) return;
     localStorage.setItem(
       'sep:chat:ai-assistant:v1',
       JSON.stringify({
         sessions: [
           {
             id: sessionId,
+            historyScope: JSON.stringify([url, 'local-ui-test-user']),
             title: 'Проверка результата',
             description: 'Тест',
             time: '10:00',
@@ -52,17 +60,30 @@ const prepare = async (page: Page, id: string) => {
   }, id);
 };
 
-const send = async (page: Page) => {
-  const stay = page.getByRole('button', { name: 'Остаться в браузере' });
-  if (await stay.isVisible().catch(() => false)) await stay.click();
-  const editor = page.locator('.ai-assistant__editor');
+const send = async (
+  page: Page,
+  prompt = 'Создай доску основная и колонку бэклог'
+): Promise<void> => {
+  const composer = page.locator('.ai-assistant__editor:has([contenteditable])');
+  const editor = composer.locator('[contenteditable="true"]');
+  const submit = composer.locator('.toolbar-button.right:visible');
+  await expect(page.locator('#startup-shell')).toHaveCount(0, { timeout: 30_000 });
   await expect(editor).toBeVisible({ timeout: 30_000 });
-  await editor.locator('[contenteditable="true"]').click();
-  await page.keyboard.insertText('Создай доску основная и колонку бэклог');
-  await editor.locator('.toolbar-button.right:visible').click();
+  await editor.fill(prompt);
+  await expect(submit).toBeEnabled();
+  await submit.click();
 };
 
 const cases = [
+  {
+    name: 'при сбое чтения переписки сообщает, почему сводка недоступна',
+    prompt: 'Дай сводку по чатам за сегодня',
+    events: [
+      { type: 'tool-error', payload: { toolName: 'chat_messages_list', error: 'Invalid tool input' } },
+      { type: 'finish' }
+    ],
+    expected: 'Не удалось прочитать переписку за выбранный период. Полная сводка недоступна.'
+  },
   {
     name: 'не считает структурированную ошибку инструмента успешным результатом',
     events: [
@@ -153,7 +174,7 @@ for (const scenario of cases) {
       })
     );
     await page.goto(`/ai/${id}`);
-    await send(page);
+    await send(page, scenario.prompt);
     const message = page.locator(
       '.ai-assistant__message--assistant .message-content__html'
     );

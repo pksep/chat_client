@@ -1,6 +1,8 @@
 import { expect, test, type Page } from './fixtures/ai-history';
 import type { AiActionTask } from '../src/services/aiActionTasks';
 
+test.use({ dismissDesktopInstall: true });
+
 test.setTimeout(90_000);
 async function prepare(page: Page, sessionId: string): Promise<void> {
   await page.addInitScript(id => {
@@ -37,6 +39,7 @@ async function prepare(page: Page, sessionId: string): Promise<void> {
         sessions: [
           {
             id,
+            historyScope: JSON.stringify([url, 'local-ui-test-user']),
             title: 'Дрон вымышленный',
             description: 'План',
             time: '10:00',
@@ -656,7 +659,7 @@ for (const scenario of [
     await expect.poll(() => actions).toEqual([scenario.action]);
     if (scenario.conflict) {
       await expect(
-        page.getByText('План изменился. Обновите его и проверьте новую версию.')
+        page.getByTestId('AI-Assistant').getByText('План изменился. Обновите его и проверьте новую версию.')
       ).toBeVisible();
       await expect(card).not.toContainText('План изменился');
       await expect(approval.getByRole('button')).toHaveCount(2);

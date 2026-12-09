@@ -47,14 +47,8 @@ const request = async (
   threadId: string | null,
   suffix: string,
   options?: { input?: unknown; signal?: AbortSignal }
-): Promise<unknown> => requestConversationResource(
-  '/conversations' + (threadId === null ? '' : '/' + encodeURIComponent(threadId) + '/') + suffix, options
-);
-
-export const requestConversationResource = async (
-  path: string,
-  options?: { input?: unknown; signal?: AbortSignal }
 ): Promise<unknown> => {
+  const path = '/conversations' + (threadId === null ? '' : '/' + encodeURIComponent(threadId) + '/') + suffix;
   const base = getConfig()
     .CHAT_MASTRA_URL?.replace(/\/+$/, '')
     .replace(/\/api$/, '');

@@ -1,4 +1,7 @@
+import type { Locator } from '@playwright/test';
 import { expect, test } from './fixtures/ai-history';
+
+test.use({ dismissDesktopInstall: true });
 
 const CHAT_SESSION_ID = 'collapsed-menu-chat';
 const SECOND_CHAT_SESSION_ID = 'collapsed-menu-second-chat';
@@ -6,6 +9,19 @@ const TASK_SESSION_ID = 'collapsed-menu-task-chat';
 const TASK_DRAFT_SESSION_ID = 'collapsed-menu-task-draft';
 
 test.beforeEach(async ({ page }, testInfo) => {
+  await page.route(/\/chat-folders(?:\?.*)?$/, route =>
+    route.fulfill({ json: [] })
+  );
+  await page.route('**/conversations', route =>
+    route.fulfill({
+      json: {
+        ownerId: 'local-ui-test-user',
+        organizationId: 'test',
+        items: [],
+        next: null
+      }
+    })
+  );
   await page.route('**/users/me/access', route =>
     route.fulfill({
       json: {
@@ -92,7 +108,10 @@ test.beforeEach(async ({ page }, testInfo) => {
                     }
                   ]
                 : [])
-            ],
+            ].map(session => ({
+              ...session,
+              historyScope: JSON.stringify([organizationUrl, 'local-ui-test-user'])
+            })),
             tasks: [
               {
                 id: 'planned-task',
@@ -118,6 +137,121 @@ test.beforeEach(async ({ page }, testInfo) => {
       pausedTask: testInfo.title.endsWith(': paused')
     }
   );
+});
+
+test('прочитанный ответ ИИ не возвращает зелёный индикатор ни в одно меню', async ({
+  page
+}, testInfo): Promise<void> => {
+  test.skip(testInfo.project.name !== 'chromium-desktop');
+  test.setTimeout(120_000);
+
+  const replies = [
+    'Ответ в открытом чате',
+    'Ответ в фоновом чате',
+    'Ответ в скрытом окне'
+  ];
+  const gates = replies.map(() => Promise.withResolvers<void>());
+  let requests = 0;
+  await page.route('**/api/agents/generalAgent/stream*', async route => {
+    const index = requests++;
+    await gates[index].promise;
+
+    const event = { type: 'text-delta', payload: { text: replies[index] } };
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: `data: ${JSON.stringify(event)}\n\ndata: {"type":"finish"}\n\n`
+    });
+  });
+  await page.addInitScript((): void =>
+    sessionStorage.setItem('menu-collapse', 'false')
+  );
+
+  await page.goto('/ai', { waitUntil: 'domcontentloaded' });
+  const sidebar = page.getByTestId('AI-MenuPanel');
+  const row = (title: string): Locator =>
+    sidebar.locator('.ai-menu-panel__row-main').filter({
+      has: page.getByText(title, { exact: true })
+    });
+  const first = row('Рабочий чат');
+  const second = row('Второй рабочий чат');
+  const footer = page.locator('.menu-bottom-nav__ai-control');
+  const rowStatus = first.locator('.ai-menu-panel__activity-status');
+  const footerStatus = footer.locator(
+    '.menu-bottom-nav__ai-status, .menu-bottom-nav__unread-count'
+  );
+  const thread = page.getByTestId('AI-Assistant');
+  const editor = thread.locator('.ai-assistant__editor');
+  const send = async (question: string): Promise<void> => {
+    await expect(thread.locator('.ai-assistant__thinking')).toHaveCount(0);
+    await editor.locator('[contenteditable=true]:visible').fill(question);
+    const request = page.waitForRequest('**/api/agents/generalAgent/stream*');
+    await editor.locator('.toolbar-button.right:visible').click();
+    await request;
+  };
+
+  await expect(first).toBeVisible({ timeout: 60_000 });
+  const ready = page.waitForResponse(
+    response =>
+      new URL(response.url()).pathname === `/action-tasks/${CHAT_SESSION_ID}` &&
+      response.ok()
+  );
+  await first.click();
+  await ready;
+
+  try {
+    await send('Первый вопрос');
+    gates[0].resolve();
+    await expect(thread.getByText(replies[0], { exact: true })).toBeVisible();
+    await expect(rowStatus).toHaveCount(0);
+    await expect(footerStatus).toHaveCount(0);
+
+    await send('Второй вопрос');
+    await second.click();
+    gates[1].resolve();
+    await expect(rowStatus).toHaveClass(/--success/);
+    await expect(footer.locator('.menu-bottom-nav__unread-count')).toHaveText(
+      '1'
+    );
+
+    await first.click();
+    await expect(thread.getByText(replies[1], { exact: true })).toBeVisible();
+    await expect(rowStatus).toHaveCount(0);
+    await expect(footerStatus).toHaveCount(0);
+    await second.click();
+    await expect(rowStatus).toHaveCount(0);
+    await expect(footerStatus).toHaveCount(0);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(second).toBeVisible({ timeout: 30_000 });
+    await expect(rowStatus).toHaveCount(0);
+    await expect(footerStatus).toHaveCount(0);
+    await first.click();
+    await expect(thread.getByText(replies[1], { exact: true })).toBeVisible();
+    await expect(footerStatus).toHaveCount(0);
+
+    await send('Третий вопрос');
+    await page.evaluate((): void => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        value: 'hidden'
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    gates[2].resolve();
+    await expect(rowStatus).toHaveClass(/--success/);
+    await expect(footer.locator('.menu-bottom-nav__ai-status')).toHaveClass(
+      /--success/
+    );
+
+    await page.evaluate((): void => {
+      Reflect.deleteProperty(document, 'visibilityState');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await expect(thread.getByText(replies[2], { exact: true })).toBeVisible();
+    await expect(rowStatus).toHaveCount(0);
+    await expect(footerStatus).toHaveCount(0);
+  } finally {
+    gates.forEach(gate => gate.resolve());
+  }
 });
 
 test('после перезагрузки оба меню восстанавливают статус поручения и обновляют его с сервера', async ({
@@ -623,7 +757,7 @@ for (const entry of ['раздел задач', 'новая задача', 'со
       })
     );
     await page.goto(`/ai/${CHAT_SESSION_ID}`);
-    await expect(page.locator('.ai-assistant__editor')).toBeVisible({
+    await expect(page.locator('.ai-assistant__editor:has([contenteditable=true])')).toBeVisible({
       timeout: 60_000
     });
     await page.locator('.chats-toolbar__collapse').click();
@@ -646,7 +780,7 @@ for (const entry of ['раздел задач', 'новая задача', 'со
       'На этот месяц',
       'Продолжай'
     ].entries()) {
-      const editor = page.locator('.ai-assistant__editor');
+      const editor = page.locator('.ai-assistant__editor:has([contenteditable=true])');
       await editor.locator('[contenteditable="true"]').fill(message);
       await editor.locator('.toolbar-button.right:visible').click();
       await expect(page.locator('[data-message-id]')).toHaveCount(
@@ -690,7 +824,7 @@ test('убирает просмотренную задачу из панели �
   });
   try {
     await page.goto(`/ai/${TASK_SESSION_ID}`);
-    const editor = page.locator('.ai-assistant__editor');
+    const editor = page.locator('.ai-assistant__editor:has([contenteditable=true])');
     await expect(editor).toBeVisible({ timeout: 60_000 });
     await editor.locator('[contenteditable="true"]').fill('Подготовь сводку');
     const taskRequest = page.waitForRequest(
@@ -728,13 +862,16 @@ test('убирает просмотренную задачу из панели �
     await expect(page).toHaveURL(new RegExp(`/ai/${TASK_SESSION_ID}$`));
     await expect(activityPanel).toHaveCount(0);
     await expect(toggle).toHaveCount(1);
+    releaseTaskReply();
+    await expect(
+      page.getByTestId('AI-Assistant').getByText('Готово.', { exact: true })
+    ).toBeVisible();
     await page
       .getByRole('button', {
         name: 'Чат с ИИ: Второй рабочий чат',
         exact: true
       })
       .click();
-    releaseTaskReply();
     await toggle.click();
     await expect(activityPanel.locator('.ai-activity-panel__item')).toHaveCount(
       1
@@ -791,7 +928,7 @@ for (const initialStatus of ['active', 'paused'] as const) {
         });
       });
       await page.goto(`/ai/${TASK_SESSION_ID}`);
-      await expect(page.locator('.ai-assistant__editor')).toBeVisible({
+      await expect(page.locator('.ai-assistant__editor:has([contenteditable=true])')).toBeVisible({
         timeout: 60_000
       });
       const headerTrigger = page.getByTestId(

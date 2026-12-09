@@ -33,7 +33,7 @@ for (const outcome of [
         returnedFile = route.request().postDataJSON();
         return route.fulfill({ json: { received: true } });
       });
-      await page.route('**/api/agents/generalAgent/stream', route => {
+      await page.route('**/desktop-workspace/stream', route => {
         const request = route.request().postDataJSON();
         expect(request.requestContext.desktopWorkspaceId).toMatch(
           /^[0-9a-f-]{36}$/

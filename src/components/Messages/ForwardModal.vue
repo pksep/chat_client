@@ -19,8 +19,8 @@
       </Button>
     </header>
     <TopicSelector
-      @unmount-select="handleSelectTopic"
-      @unmount-select-ai-session="handleSelectAiSession"
+      @unmount-select="emits('unmount-select-topic', $event)"
+      @unmount-select-ai-session="emits('unmount-select-ai-session', $event)"
     />
   </Modal>
 
@@ -35,8 +35,8 @@
   >
     <template #default>
       <TopicSelector
-        @unmount-select="handleSelectTopic"
-        @unmount-select-ai-session="handleSelectAiSession"
+        @unmount-select="emits('unmount-select-topic', $event)"
+        @unmount-select-ai-session="emits('unmount-select-ai-session', $event)"
       />
     </template>
   </MobileModal>
@@ -78,23 +78,13 @@ watch(
 
 const emits = defineEmits<{
   (e: 'unmount-close'): void;
-  (e: 'unmount-select-topic', topic: ITopic);
-  (e: 'unmount-select-ai-session', session: AiAssistantSession);
+  (e: 'unmount-select-topic', topic: ITopic): void;
+  (e: 'unmount-select-ai-session', session: AiAssistantSession): void;
 }>();
 
 const { state: isMobile } = useResizeState(MAX_W_MD);
 
 const closeModal = (): void => {
   emits('unmount-close');
-};
-
-const handleSelectTopic = async (topic: ITopic): Promise<void> => {
-  emits('unmount-select-topic', topic);
-  closeModal();
-};
-
-const handleSelectAiSession = (session: AiAssistantSession): void => {
-  emits('unmount-select-ai-session', session);
-  closeModal();
 };
 </script>

@@ -636,6 +636,7 @@
   box-shadow: 0 4px 12px rgb(83 119 187 / 8%);
 }
 
+.ai-assistant__suggestion--photo,
 .ai-assistant__suggestions--agent > .ai-assistant__suggestion:first-child {
   grid-column: 1 / -1;
   justify-self: center;
@@ -643,18 +644,24 @@
 
 .ai-assistant__suggestion--summary {
   grid-column: 1;
-  grid-row: 1;
+  grid-row: 2;
 }
 
 .ai-assistant__suggestion--tasks {
   grid-column: 2;
-  grid-row: 1;
+  grid-row: 2;
 }
 
 .ai-assistant__suggestion > svg {
   width: 16px;
   height: 16px;
   flex: 0 0 16px;
+}
+
+.ai-assistant__suggestion--photo > svg {
+  width: 18px;
+  height: 18px;
+  flex-basis: 18px;
 }
 
 .ai-assistant
@@ -1126,11 +1133,6 @@
   grid-row: 2;
   width: 100%;
   box-sizing: border-box;
-}
-
-.ai-assistant__selected-messages .selected-messages-content {
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  gap: 8px;
 }
 
 .ai-assistant__approval button {
@@ -1845,14 +1847,19 @@
     line-height: 20px;
   }
 
-  .ai-assistant__suggestion--tasks {
+  .ai-assistant__suggestion--photo {
     grid-column: 1;
     grid-row: 1;
   }
 
-  .ai-assistant__suggestion--summary {
+  .ai-assistant__suggestion--tasks {
     grid-column: 1;
     grid-row: 2;
+  }
+
+  .ai-assistant__suggestion--summary {
+    grid-column: 1;
+    grid-row: 3;
   }
 
   .ai-assistant__suggestion > svg {

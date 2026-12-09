@@ -637,7 +637,7 @@ const handleForwardMessageToAi = (session: AiAssistantSession): void => {
   const message = contextMenuItem.value?.message;
 
   if (message) {
-    openAiForwardDraft(session, message);
+    openAiForwardDraft(session, message, props.source ? message.topicId : undefined);
   }
 
   handleCloseForwardModal();

@@ -1,69 +1,11 @@
-import { expect, test, type Page } from './fixtures/ai-history';
+import { expect, test, type FileChooser, type Page } from './fixtures/ai-history';
 import { stickerPreviewBytes as png } from './fixtures/sticker-catalog';
-
-const api = 'http://127.0.0.1:65530';
+import { desktopApi as api, openDesktopAi } from './fixtures/desktop-ai';
 
 test.beforeEach(async ({ page, isMobile }) => {
   test.skip(isMobile, 'Проверка настольного раздела ИИ');
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.route(api + '/config', route =>
-    route.fulfill({
-      contentType: 'text/plain',
-      body: `VITE_CHAT_API_DOMAIN=${api}\nVITE_MASTRA_URL=http://127.0.0.1:4111`
-    })
-  );
-  await page.route(api + '/auth/session', route =>
-    route.fulfill({
-      json: { id: 'local-ui-test-user', name: 'Тест' }
-    })
-  );
-  await page.addInitScript(url => {
-    localStorage.setItem('chat_runtime_last_organization', url);
-    localStorage.setItem(
-      'chat_runtime_organizations',
-      JSON.stringify([
-        {
-          url,
-          config: {
-            CHAT_API_DOMAIN: url,
-            CHAT_MASTRA_URL: 'http://127.0.0.1:4111'
-          }
-        }
-      ])
-    );
-    localStorage.setItem(
-      'chat_auth_session',
-      JSON.stringify({
-        token: 'qa-only-token',
-        source: 'chat_credentials',
-        user: { id: 'local-ui-test-user', name: 'Тест' }
-      })
-    );
-    sessionStorage.setItem('menu-collapse', 'false');
-    Object.defineProperties(window, {
-      isTauri: { value: true },
-      __TAURI_INTERNALS__: {
-        value: {
-          metadata: {
-            currentWindow: { label: 'main' },
-            currentWebview: { label: 'main' }
-          },
-          transformCallback: (): number => 0,
-          unregisterCallback: (): void => {},
-          invoke: async (command: string): Promise<unknown> => {
-            if (command === 'get_telemetry_os') return 'windows';
-            if (command === 'desktop_workspace_pick')
-              return 'C:/Projects/Example';
-            return null;
-          }
-        }
-      }
-    });
-  }, api);
-  await page.goto('/ai?organization=' + encodeURIComponent(api));
-  await expect(page.locator('.ai-assistant__editor .ProseMirror')).toBeVisible({
-    timeout: 30_000
-  });
+  await openDesktopAi(page);
 });
 
 async function stagePhoto(
@@ -95,7 +37,7 @@ async function stagePhoto(
   await page.route('**/media/ai-attachments/content', route =>
     route.fulfill({ contentType: 'image/png', body: bytes })
   );
-  await page.route('**/api/agents/generalAgent/stream*', route =>
+  await page.route(/\/(?:api\/agents\/generalAgent|desktop-workspace)\/stream/, route =>
     route.fulfill({
       contentType: 'text/event-stream',
       body: 'data: {"type":"text-delta","payload":{"text":"Получено"}}\n\ndata: {"type":"finish"}\n\n'
@@ -151,6 +93,68 @@ async function expectPngPreview(page: Page): Promise<void> {
   );
   expect(Buffer.from(bytes)).toEqual(png);
 }
+
+test('Быстрый фотопоиск отправляет выбранное фото и запрос в ERP', async ({
+  page
+}) => {
+  const quickSearch = page.getByRole('button', {
+    name: 'Поиск по фотографии',
+    exact: true
+  });
+  const editor = page.locator('.ai-assistant__editor .ProseMirror:visible');
+  const preview = page.locator('dialog.attach-modal-container[open]');
+  await expect(
+    page.getByRole('button', { name: 'Голосовой режим', exact: true })
+  ).toHaveCount(0);
+  for (const width of [1100, 390]) {
+    await page.setViewportSize({ width, height: 830 });
+    await expect(quickSearch).toBeInViewport();
+    const top = await quickSearch.boundingBox();
+    const tasks = await page
+      .getByRole('button', { name: 'Мои задачи на сегодня' })
+      .boundingBox();
+    expect(top!.y + top!.height).toBeLessThanOrEqual(tasks!.y);
+  }
+  await editor.fill('Нужен артикул');
+  const choose = async (
+    files: Parameters<FileChooser['setFiles']>[0]
+  ): Promise<void> => {
+    const picker = page.waitForEvent('filechooser');
+    await quickSearch.click();
+    await (await picker).setFiles(files);
+  };
+  await choose([]);
+  await expect(editor).toHaveText('Нужен артикул');
+  await choose({
+    name: 'текст.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('abc')
+  });
+  await expect(preview).toHaveCount(0);
+  await expect(editor).toHaveText('Нужен артикул');
+  await choose({ name: 'фото.png', mimeType: 'image/png', buffer: png });
+  await expectPngPreview(page);
+  const { uploadUrl } = await stagePhoto(page, png, 'фото.png');
+  const upload = page.waitForRequest(uploadUrl);
+  const stream = page.waitForRequest('**/api/agents/generalAgent/stream*');
+  await preview.locator('.attach-modal button.right').click();
+  expect((await upload).postDataBuffer()).toEqual(png);
+  const body = (await stream).postDataJSON();
+  expect(body.requestContext.attachments).toMatchObject([
+    {
+      name: 'фото.png',
+      contentType: 'image/png',
+      transferToken: 'x'.repeat(64)
+    }
+  ]);
+  expect(JSON.stringify(body.messages)).toContain(
+    'Найди деталь по этой фотографии через фотопоиск ERP'
+  );
+  expect(JSON.stringify(body.messages)).toContain('Нужен артикул');
+  await expect(
+    page.locator('.ai-assistant__message--user').last()
+  ).toContainText('по этой фотографии');
+});
 
 for (const tab of ['Чаты', 'Агенты']) {
   test(`Перетаскивание в зоны файла и фото, ${tab}`, async ({ page }) => {
@@ -226,7 +230,7 @@ for (const tab of ['Чаты', 'Агенты']) {
     await expectPngPreview(page);
     const { uploadUrl, reference } = await stagePhoto(page, png, 'фото.png');
     const upload = page.waitForRequest(uploadUrl);
-    const prompt = page.waitForRequest('**/api/agents/generalAgent/stream*');
+    const prompt = page.waitForRequest(tab === 'Агенты' ? '**/desktop-workspace/stream' : '**/api/agents/generalAgent/stream*');
     await page.locator('.attach-modal button.right').click();
     expect((await upload).postDataBuffer()).toEqual(png);
     const context = (await prompt).postDataJSON().requestContext;

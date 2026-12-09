@@ -11,7 +11,8 @@
     :reply-message="
       message.replyTo && {
         authorLabel: replyAuthor,
-        text: message.replyTo.content
+        text: message.replyTo.content,
+        forwardLabel: message.replyTo.source ? message.replyTo.forwardTitle : undefined
       }
     "
     :is-selection-mode="selecting"
@@ -25,6 +26,7 @@
         : `AI-Assistant-Message-${message.id}`
     "
     @toggle-selection="$emit('toggle-selection')"
+    @unmount-navigate-message-id="message.replyTo?.source && openForwardOrigin(message.replyTo.source)"
   />
   <small v-for="name in unavailable" :key="name" role="status"
     >Фото «{{ name }}» недоступно.</small
@@ -43,6 +45,7 @@ import {
 } from '../../services/aiConversationAttachments';
 import { readLegacyAiAttachment } from '../../services/aiAttachments';
 import { showErrorNotification } from '../../composables/useNotifications';
+import { openForwardOrigin } from '../../composables/useAiForwardDraft';
 import type {
   AiAttachmentReference,
   AiMessageAttachment
@@ -77,8 +80,17 @@ function isLegacy(file: AiMessageAttachment): file is AiAttachmentReference {
   return !file.attachmentId && !!file.transferToken;
 }
 
+const remoteAttachments = computed(() =>
+  (props.message.attachments ?? []).map((reference, index) => {
+    const original = props.message.localFiles?.[index]?.file;
+
+    return original?.name === reference.name && original.size === reference.size &&
+      original.type === reference.contentType ? undefined : reference;
+  })
+);
+
 const legacy = computed(() =>
-  (props.message.attachments ?? []).filter(isLegacy)
+  remoteAttachments.value.filter((file): file is AiAttachmentReference => !!file && isLegacy(file))
 );
 
 function loadLegacy(file: AiAttachmentReference): Promise<string> {
@@ -148,7 +160,8 @@ const media = computed<IMedia[]>(() => {
     timestamp: props.message.timestamp ?? 0
   };
   const result: IMedia[] = [];
-  for (const [index, file] of (props.message.attachments || []).entries()) {
+  for (const [index, file] of remoteAttachments.value.entries()) {
+    if (!file) continue;
     if (file.attachmentId)
       result.push(
         aiMessageMedia(

@@ -42,6 +42,7 @@ export interface IMessageBubbleProps {
     | {
         authorLabel: string;
         text: string;
+        forwardLabel?: string;
         media?: never;
         senderUser?: never;
       };
