@@ -967,6 +967,12 @@ const initializePushNotifications = async () => {
 
   if (
     await initTauriNotifications(payload => {
+      if (payload.type === 'ai_message') {
+        void import('./ai-notification-actions').then(({ handleAiNotification }) =>
+          handleAiNotification(payload)
+        );
+        return;
+      }
       if (payload.type === 'call_activity') {
         void import('./useCallState').then(async call => {
           const current = () =>

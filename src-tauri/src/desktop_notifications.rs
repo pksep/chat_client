@@ -50,7 +50,7 @@ pub fn build_toast_xml(title: &str, body: Option<&str>, payload: &str) -> String
         )
     } else if data.as_ref().is_some_and(is_message_notification) {
         let mut data = data.unwrap();
-        let actions = MESSAGE_ACTIONS
+        let actions = message_actions(&data)
         .iter()
         .map(|(action, label)| {
             data["action"] = serde_json::Value::String(action.to_string());
@@ -80,12 +80,20 @@ pub fn build_toast_xml(title: &str, body: Option<&str>, payload: &str) -> String
 }
 
 pub fn is_message_notification(data: &serde_json::Value) -> bool {
-    data.get("type").and_then(|value| value.as_str()) == Some("new_message")
+    matches!(data["type"].as_str(), Some("new_message" | "ai_message"))
         && ["topicId", "messageId", "accountId"].iter().all(|key| {
             data.get(key)
                 .and_then(|value| value.as_str())
                 .is_some_and(|value| !value.is_empty())
         })
+}
+
+pub fn message_actions(data: &serde_json::Value) -> &'static [(&'static str, &'static str)] {
+    if data["type"] == "ai_message" {
+        &[("reply", "Ответить"), ("read", "Прочитано")]
+    } else {
+        MESSAGE_ACTIONS
+    }
 }
 
 pub fn with_reply_input(payload: &str, text: Option<&str>) -> String {

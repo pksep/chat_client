@@ -48,7 +48,12 @@ import {
 } from '../services/aiConversationInfo';
 import { getConfig } from '../services/useConfig';
 import { playMessageNotificationSound } from '../services/notification-sound';
-import { isTauriRuntime } from '../services/useTauriNotifications';
+import {
+  clearTauriMessageNotification,
+  getTauriMessageNotificationId,
+  isTauriRuntime,
+  showTauriNotification
+} from '../services/useTauriNotifications';
 import { desktopBrowserPlatform } from '../utils/desktop-app-downloads';
 import {
   agentChoices,
@@ -149,6 +154,7 @@ export interface AiAssistantActivity {
   updatedAt: number;
   isBackground: boolean;
   requestId?: string;
+  notificationId?: string;
 }
 
 interface PersistedAiState {
@@ -621,6 +627,37 @@ const getPendingVisibleMessage = (
     : pending;
 };
 
+const notifyDesktopActivity = (
+  activity: AiAssistantActivity,
+  status: AiAssistantActivityStatus,
+  description: string
+): void => {
+  if (!isTauriRuntime()) return;
+  const session = getSession(activity.sessionId);
+  const accountId = getChatAuthSession()?.user?.id;
+  if (!session || !accountId || accountId !== activitiesOwnerId.value) return;
+
+  const messageId = crypto.randomUUID();
+  const topicId = `ai:${accountId}:${session.id}`;
+  activity.notificationId = messageId;
+  const lastMessage = session.messages.at(-1);
+  const preview = status === 'success' && lastMessage?.role === 'assistant'
+    ? lastMessage.text.trim().slice(0, 200)
+    : '';
+
+  void showTauriNotification({
+    title: session.title === 'СЭПи' ? session.title : `СЭПи · ${session.title}`,
+    body: preview || description,
+    id: getTauriMessageNotificationId(topicId),
+    group: topicId,
+    extra: { type: 'ai_message', topicId, threadId: session.id, messageId, accountId },
+    stillRelevant: () => getChatAuthSession()?.user?.id === accountId &&
+      useChatAccess().access.value.ai && getSession(session.id) === session && !session.muted &&
+      sessionActivities[session.id]?.notificationId === messageId &&
+      activity.isBackground && viewedSessionId.value !== session.id
+  }).catch(error => console.warn('Не удалось показать уведомление СЭПи:', error));
+};
+
 const setActivityStatus = (
   activity: AiAssistantActivity,
   status: AiAssistantActivityStatus,
@@ -643,6 +680,7 @@ const setActivityStatus = (
     !getSession(activity.sessionId)?.muted
   ) {
     void playMessageNotificationSound();
+    notifyDesktopActivity(activity, status, description);
   }
 
   activity.status = status;
@@ -1383,7 +1421,19 @@ const setViewedSession = (sessionId: string | null): void => {
 
   viewedSessionId.value = sessionId;
   const viewed = sessionId && sessionActivities[sessionId];
-  if (viewed) viewed.isBackground = false;
+  if (viewed) markActivityRead(viewed.sessionId, viewed.notificationId);
+};
+
+const markActivityRead = (sessionId: string, notificationId?: string): void => {
+  const activity = sessionActivities[sessionId];
+  const ownerId = getChatAuthSession()?.user?.id;
+  if (!activity || !ownerId || ownerId !== activitiesOwnerId.value ||
+      activity.notificationId !== notificationId) return;
+
+  activity.isBackground = false;
+  if (notificationId) {
+    void clearTauriMessageNotification(`ai:${ownerId}:${sessionId}`, notificationId, 'ai_message');
+  }
 };
 
 const beginSessionActivity = (session: AiAssistantSession): void => {
@@ -2087,6 +2137,9 @@ export const useAiAssistant = () => {
     deleteMessages,
     editMessageAndResend,
     setViewedSession,
+    markActivityRead,
+    isCurrentActivityNotification: (sessionId: string, id: string): boolean =>
+      sessionActivities[sessionId]?.notificationId === id,
     toggleSessionPin,
     deleteSession,
     clearSession,

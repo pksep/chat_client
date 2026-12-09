@@ -254,6 +254,60 @@ test('прочитанный ответ ИИ не возвращает зелё�
   }
 });
 
+test('уведомление СЭПи в фоне позволяет прочитать и ответить в исходном диалоге', async ({ page }, testInfo): Promise<void> => {
+  test.skip(testInfo.project.name !== 'chromium-desktop');
+  test.setTimeout(120_000);
+  const release = Promise.withResolvers<void>();
+  const requests: string[] = [];
+  await page.route('**/api/agents/generalAgent/stream*', async route => {
+    requests.push(route.request().postData() || '');
+    await release.promise;
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'data: {"type":"text-delta","payload":{"text":"Результат сводки"}}\n\ndata: {"type":"finish"}\n\n'
+    });
+  });
+  await page.addInitScript(() => sessionStorage.setItem('menu-collapse', 'false'));
+  await page.goto(`/ai/${CHAT_SESSION_ID}`);
+  const editor = page.locator('.ai-assistant__editor');
+  await editor.locator('[contenteditable=true]:visible').fill('Составь сводку');
+  const requested = page.waitForRequest('**/api/agents/generalAgent/stream*');
+  await editor.locator('.toolbar-button.right:visible').click();
+  await requested;
+  await page.getByTestId('AI-MenuPanel').getByText('Второй рабочий чат', { exact: true }).click();
+  await page.evaluate(async () => {
+    Reflect.set(window, 'isTauri', true);
+    const { mockIPC, mockWindows } = await import('/node_modules/@tauri-apps/api/mocks.js');
+    mockWindows('main');
+    mockIPC((cmd: string, args: { payload?: string | object }) => {
+      if (cmd === 'show_windows_notification' || cmd === 'show_linux_notification') {
+        sessionStorage.setItem('qa-ai-notification', typeof args.payload === 'string' ? args.payload : JSON.stringify(args.payload));
+      }
+      return true;
+    });
+  });
+  release.resolve();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('qa-ai-notification'))).toContain('ai_message');
+  await page.evaluate(async () => {
+    const payload = JSON.parse(sessionStorage.getItem('qa-ai-notification')!);
+    const { handleAiNotification } = await import('/src/services/ai-notification-actions.ts');
+    await handleAiNotification({ ...payload, action: 'reply', accountId: 'other', replyText: 'Чужой ответ' });
+    await handleAiNotification({ ...payload, action: 'read' });
+  });
+  await expect(page.locator('.menu-bottom-nav__unread-count')).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(SECOND_CHAT_SESSION_ID));
+  await page.evaluate(async () => {
+    const payload = JSON.parse(sessionStorage.getItem('qa-ai-notification')!);
+    const { handleAiNotification } = await import('/src/services/ai-notification-actions.ts');
+    const reply = { ...payload, action: 'reply', replyText: 'Уточни решение' };
+    await Promise.all([handleAiNotification(reply), handleAiNotification(reply)]);
+  });
+  await expect(page).toHaveURL(new RegExp(CHAT_SESSION_ID));
+  expect(requests).toHaveLength(2);
+  expect(requests[1]).toContain('Уточни решение');
+  expect(requests[1]).toContain(CHAT_SESSION_ID);
+});
+
 test('после перезагрузки оба меню восстанавливают статус поручения и обновляют его с сервера', async ({
   page
 }, testInfo): Promise<void> => {
