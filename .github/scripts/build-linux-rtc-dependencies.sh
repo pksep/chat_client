@@ -41,6 +41,7 @@ DESTDIR="$output" "$meson" install -C "$work/gstreamer-build" --no-rebuild
 rice="$work/librice"
 unpack_archive https://codeload.github.com/ystreet/librice/tar.gz/afd70fdd7ca96a39824c55e6b373bac97311f2ba \
   e7d7709c5c076000633812cf6524153fe94b7b5fa8b22c1ebaa5893809675986 "$rice"
+patch --directory "$rice" -p1 < "$(dirname -- "${BASH_SOURCE[0]}")/librice-borrow-turn-config.patch"
 cargo_tools="$work/cargo-tools"
 mkdir -p "$cargo_tools"
 cargo_c="$work/cargo-c.tar.gz"
@@ -50,9 +51,8 @@ printf '%s  %s\n' debde8114216946e3f48cd8ec0c92e79734ec728baacd73e99d2889b56f18b
 tar -xf "$cargo_c" -C "$cargo_tools"
 (
   cd "$rice"
-  export PATH="$cargo_tools:$PATH"
   for crate in rice-io rice-proto; do
-    cargo cinstall --release --locked -j "$jobs" -p "$crate" --prefix=/usr \
+    "$cargo_tools/cargo-cinstall" cinstall --release --locked -j "$jobs" -p "$crate" --prefix=/usr \
       --libdir="/usr/lib/$multiarch" --destdir="$output"
   done
 )
