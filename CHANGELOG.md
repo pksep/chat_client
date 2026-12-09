@@ -1,3 +1,10 @@
+## [1.66.3](https://github.com/pksep/chat_client/compare/v1.66.2...v1.66.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **chat:** clear visible unread reactions after window activation [skip ci] ([ef9713e](https://github.com/pksep/chat_client/commit/ef9713e49cc7fe8f5e8e0789e2cab411e6563680))
+
 ## [1.66.2](https://github.com/pksep/chat_client/compare/v1.66.1...v1.66.2) (2026-12-09)
 
 
