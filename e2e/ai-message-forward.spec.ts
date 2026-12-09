@@ -19,6 +19,7 @@ for (const tab of ['Чаты', 'Агенты']) {
       await page
         .getByRole('button', { name: 'Выбрать папку проекта', exact: true })
         .click();
+      await expect(page.getByRole('button', { name: 'Сменить папку проекта' })).toBeEnabled();
     }
 
     const question = 'Подготовь сводку';

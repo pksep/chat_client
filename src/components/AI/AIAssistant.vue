@@ -393,6 +393,7 @@
       <div
         ref="composerHost"
         class="ai-assistant__editor"
+        :inert="activeView === 'agents' && (isChoosingAgentDirectory || !!activeAgentChat?.busy)"
         @change.capture="validateAttachmentSelection"
         @drop.capture="validateAttachmentSelection"
         @paste.capture="validateAttachmentSelection"
