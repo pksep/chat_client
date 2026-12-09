@@ -634,9 +634,10 @@ const handleForwardMessage = (topic: ITopic): void => {
 };
 
 const handleForwardMessageToAi = (session: AiAssistantSession): void => {
-  const message = contextMenuItem.value?.message;
+  const item = contextMenuItem.value;
 
-  if (message) {
+  if (item) {
+    const message = { ...item.message, media: [item.media] };
     openAiForwardDraft(session, message, props.source ? message.topicId : undefined);
   }
 

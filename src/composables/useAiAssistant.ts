@@ -530,7 +530,7 @@ function canViewSession(session: AiAssistantSession): boolean {
   );
 }
 
-function currentHistoryScope(): string | undefined {
+export function currentHistoryScope(): string | undefined {
   const ownerId = getAuthUser()?.id ?? getChatAuthSession()?.user?.id;
   const api = getConfig().CHAT_API_DOMAIN;
 

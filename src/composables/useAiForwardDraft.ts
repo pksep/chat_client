@@ -2,7 +2,7 @@ import { useChatAccess } from './useChatAccess';
 import { ref } from 'vue';
 import type { IMessage, IMedia } from '../components/interfaces/interfaces';
 import type { AiAssistantMessage, AiAssistantSession } from './useAiAssistant';
-import { useAiAssistant } from './useAiAssistant';
+import { currentHistoryScope, useAiAssistant } from './useAiAssistant';
 import { useChatMenu } from './useChatMenu';
 import { navigateToAI } from './navigation';
 import { stripHtml } from '../utils/stripHtml';
@@ -20,6 +20,8 @@ export interface AiForwardDraft {
   preview: string;
   context: string;
   messageCount: number;
+  media?: IMedia[];
+  historyScope?: string;
   origin?: AiMessageSource;
 }
 
@@ -88,6 +90,10 @@ const createAiForwardDraft = (
     title,
     preview,
     messageCount: normalizedMessages.length,
+    media: normalizedMessages.flatMap(message =>
+      isAiMessage(message) ? [] : message.media ?? []
+    ),
+    historyScope: currentHistoryScope(),
     origin: aiThread
       ? {
           type: 'ai',

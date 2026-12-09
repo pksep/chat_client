@@ -651,6 +651,7 @@ import AIMessageContextMenu from './AIMessageContextMenu.vue';
 import AIActionPipeline from './AIActionPipeline.vue';
 import {
   type AiAssistantMessage,
+  currentHistoryScope,
   useAiAssistant
 } from '../../composables/useAiAssistant';
 import {
@@ -670,6 +671,7 @@ import {
 import { useAiMessageSearch } from '../../composables/useAiMessageSearch';
 import { useIosPwaFilePicker } from '../../composables/useIosPwaFilePicker';
 import { stageAiAttachments } from '../../services/aiAttachments';
+import { readForwardedChatFiles } from '../../services/aiForwardAttachments';
 import { readAiClipboardImage } from '../../services/aiClipboardImage';
 import type { AIMessageReference, AiMessageSource } from '../../types/messages';
 import { validateAiAttachments } from '../../services/aiAttachmentLimits';
@@ -1936,6 +1938,10 @@ const handleSend = async (
     submittedDraft;
   const value = stripHtml(submittedHtml);
   const submittedForwardDraft = activeForwardDraft.value;
+  const forwardPrompt =
+    value || (submittedForwardDraft?.media?.length
+      ? 'Прочитай пересланные вложения и кратко изложи их содержание.'
+      : '');
   const submittedReply = replyMessage.value;
   const replyTo: AIMessageReference | undefined = submittedForwardDraft?.origin
     ? { role: 'user', content: submittedForwardDraft.preview, source: submittedForwardDraft.origin, forwardTitle: submittedForwardDraft.title }
@@ -2011,7 +2017,22 @@ const handleSend = async (
   };
   composerSubmissions.set(attempt.key, attempt);
   isUploadingAttachments.value = true;
+  const forwardStillCurrent = (): boolean =>
+    !submittedForwardDraft?.media?.length ||
+    (activeForwardDraft.value === submittedForwardDraft &&
+      !!submittedForwardDraft.historyScope &&
+      submittedForwardDraft.historyScope === currentHistoryScope());
+
   try {
+    if (submittedForwardDraft?.media?.length) {
+      if (!forwardStillCurrent())
+        throw new Error('Перешлите файл из текущей учётной записи.');
+
+      const forwarded = await readForwardedChatFiles(submittedForwardDraft.media, files);
+      if (!isAssistantMounted || composerKey.value !== attempt.key || !forwardStillCurrent()) return;
+      files.unshift(...forwarded);
+    }
+
     if (activeView.value === 'agents') {
       if (
         isChoosingAgentDirectory.value ||
@@ -2038,8 +2059,9 @@ const handleSend = async (
           return;
       }
 
+      if (!forwardStillCurrent()) return;
       const text = submittedForwardDraft
-        ? [submittedForwardDraft.context, value].filter(Boolean).join('\n\n')
+        ? [submittedForwardDraft.context, forwardPrompt].filter(Boolean).join('\n\n')
         : value;
       await sendAgentMessage(
         text,
@@ -2051,7 +2073,7 @@ const handleSend = async (
       return;
     }
     const attachments = files.length > 0 ? await stageAiAttachments(files) : [];
-    if (!isAssistantMounted || composerKey.value !== attempt.key) return;
+    if (!isAssistantMounted || composerKey.value !== attempt.key || !forwardStillCurrent()) return;
     const visibleValue = submittedForwardDraft
       ? [submittedForwardDraft.context, value].filter(Boolean).join('\n\n')
       : value;
@@ -2059,8 +2081,8 @@ const handleSend = async (
       ? [
           'Используй пересланное сообщение как контекст для поручения.',
           submittedForwardDraft.context,
-          value
-            ? `Поручение пользователя:\n${value}`
+          forwardPrompt
+            ? `Поручение пользователя:\n${forwardPrompt}`
             : 'Поручение пользователя:\nПроанализируй сообщение и предложи дальнейшие действия.'
         ].join('\n\n')
       : undefined;
