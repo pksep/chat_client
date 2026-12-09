@@ -3,10 +3,10 @@
   cycles: 1
   deleted: 8
   inserted: 8
-  seconds: 340.169838168
+  seconds: 481.36051029
   version: 0.60.0
   what: judges-summary
-  when: 2026-12-09 06:12:26.220856668 Z
+  when: 2026-12-09 21:48:53.962957006 Z
 - _id: 1
   _job: 22088240971
   _time: 2026-02-17 06:25:36.183556345 Z
@@ -29176,18 +29176,6 @@
   total_stars: 0
   what: dimensions-of-terrain
   when: 2026-12-06 09:27:43.440415062 Z
-- _id: 1702
-  _job: 115229
-  _time: 2026-12-06 09:32:37.950220534 Z
-  _version: 0.19.16/0.61.1/0.17.11!0.17.23
-  analyzers: 18
-  text: |-
-    The average number of builds per week (80.4) is decreasing (R=-0.73).
-    The average number of commits per week (34.5) is increasing (R=0.23).
-    The average number of releases per month (6.4) is decreasing (R=-0.21).
-    The average monthly turnover (1.0 developers) is staying still.
-  what: assessment
-  when: 2026-12-06 09:32:37.972928943 Z
 - _id: 1704
   _job: 47942419276
   _time: 2026-12-07 23:15:49.700597371 Z
@@ -29557,6 +29545,7 @@
   is_human: 1
   issue: 485
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -29581,6 +29570,7 @@
   is_human: 1
   issue: 486
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -29605,6 +29595,7 @@
   is_human: 1
   issue: 487
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -29629,6 +29620,7 @@
   is_human: 1
   issue: 488
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -29653,6 +29645,7 @@
   is_human: 1
   issue: 489
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -29677,6 +29670,7 @@
   is_human: 1
   issue: 490
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -29701,6 +29695,7 @@
   is_human: 1
   issue: 491
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -29725,6 +29720,7 @@
   is_human: 1
   issue: 492
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -29749,6 +29745,7 @@
   is_human: 1
   issue: 493
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -29773,6 +29770,7 @@
   is_human: 1
   issue: 494
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -29797,6 +29795,7 @@
   is_human: 1
   issue: 495
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -29821,6 +29820,7 @@
   is_human: 1
   issue: 496
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -29845,6 +29845,7 @@
   is_human: 1
   issue: 497
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -29869,6 +29870,7 @@
   is_human: 1
   issue: 498
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 4
   suggestions: 0
   what: pull-was-merged
@@ -29893,6 +29895,7 @@
   is_human: 1
   issue: 499
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -29917,6 +29920,7 @@
   is_human: 1
   issue: 500
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -29941,23 +29945,13 @@
   is_human: 1
   issue: 501
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
   when: 2026-11-23 13:14:40.000000000 Z
   where: github
   who: 93074025
-- _id: 1749
-  _job: 48241018334
-  _time: 2026-12-09 06:07:49.243831384 Z
-  _version: 0.19.6/0.60.0/0.17.11
-  earliest_issue_was_found: 1
-  events_were_scanned: 28329121168
-  latest_issue_was_found: 72
-  min_pull_was_found: 534
-  repository: 1053332035
-  what: iterate
-  where: github
 - _id: 1750
   _job: 48241018334
   _time: 2026-12-09 06:07:50.668667105 Z
@@ -30195,3 +30189,675 @@
   when: 2026-12-03 11:00:47.000000000 Z
   where: github
   who: 93074025
+- _id: 1768
+  _job: 116028
+  _time: 2026-12-09 06:12:47.883852586 Z
+  _version: 0.19.16/0.61.1/0.17.11
+  analyzers: 18
+  text: |-
+    The average number of builds per week (80.4) is decreasing (R=-0.73).
+    The average number of commits per week (34.5) is increasing (R=0.23).
+    The average number of releases per month (6.4) is decreasing (R=-0.21).
+    The average monthly turnover (1.0 developers) is staying still.
+  what: assessment
+  when: 2026-12-09 06:12:47.907416619 Z
+- _id: 1769
+  _job: 48411648257
+  _time: 2026-12-09 21:40:58.350247730 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  commit: b2d131754eeb1bdf5a7af2ebc336364b68a3daea
+  default_branch: main
+  details: 'A new Git push #53861867783 has arrived to pksep/chat_client, made by
+    @ekn1000 (default branch is "main"), not associated with any pull request.'
+  event_id: 29620337418
+  event_type: PushEvent
+  is_human: 1
+  push_id: 53861867783
+  ref: refs/heads/main
+  repository: 1053332035
+  to_master: 1
+  what: git-was-pushed
+  when: 2026-12-09 10:20:55.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1770
+  _job: 48411648257
+  _time: 2026-12-09 21:40:59.395692389 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  commit: ce50ed36487e2c087619f6ba909043431e8a6056
+  default_branch: main
+  details: 'A new Git push #53843208871 has arrived to pksep/chat_client, made by
+    @github-actions[bot] (default branch is "main"), not associated with any pull
+    request.'
+  event_id: 29600657873
+  event_type: PushEvent
+  is_human: 0
+  push_id: 53843208871
+  ref: refs/heads/main
+  repository: 1053332035
+  to_master: 1
+  what: git-was-pushed
+  when: 2026-12-09 07:50:55.000000000 Z
+  where: github
+  who: 41898282
+- _id: 1771
+  _job: 48411648257
+  _time: 2026-12-09 21:41:00.163330032 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  commit: a822b4e5f8454655268ccc281deebbdbf312b94e
+  default_branch: main
+  details: 'A new Git push #53705846054 has arrived to pksep/chat_client, made by
+    @github-actions[bot] (default branch is "main"), not associated with any pull
+    request.'
+  event_id: 29599736543
+  event_type: PushEvent
+  is_human: 0
+  push_id: 53705846054
+  ref: refs/heads/main
+  repository: 1053332035
+  to_master: 1
+  what: git-was-pushed
+  when: 2026-12-08 12:20:34.000000000 Z
+  where: github
+  who: 41898282
+- _id: 1772
+  _job: 48411648257
+  _time: 2026-12-09 21:41:11.270376372 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  earliest_issue_was_found: 1
+  events_were_scanned: 28445036136
+  latest_issue_was_found: 72
+  min_pull_was_found: 534
+  repository: 1053332035
+  what: iterate
+  where: github
+- _id: 1773
+  _job: 48411648257
+  _time: 2026-12-09 21:41:19.167896957 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-559
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#502 has been "pull-was-merged".
+  failed_builds: 4
+  files: 6
+  hoc: 115
+  is_human: 1
+  issue: 502
+  repository: 1053332035
+  succeeded_builds: 0
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-11-23 13:37:42.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1774
+  _job: 48411648257
+  _time: 2026-12-09 21:41:29.182773260 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: fix/tauri-call-settings-titlebar
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#503 has been "pull-was-merged".
+  failed_builds: 4
+  files: 3
+  hoc: 176
+  is_human: 1
+  issue: 503
+  repository: 1053332035
+  succeeded_builds: 0
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-11-24 06:47:38.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1775
+  _job: 48411648257
+  _time: 2026-12-09 21:41:34.025533317 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-562
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#504 has been "pull-was-merged".
+  failed_builds: 0
+  files: 80
+  hoc: 5571
+  is_human: 1
+  issue: 504
+  repository: 1053332035
+  succeeded_builds: 4
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-11-24 12:25:02.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1776
+  _job: 48411648257
+  _time: 2026-12-09 21:41:42.239534823 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-561
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#505 has been "pull-was-merged".
+  failed_builds: 0
+  files: 69
+  hoc: 4746
+  is_human: 1
+  issue: 505
+  repository: 1053332035
+  succeeded_builds: 4
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-11-25 05:31:11.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1777
+  _job: 48411648257
+  _time: 2026-12-09 21:41:47.841442049 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: fix/pin-original-macos-20261125
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#506 has been "pull-was-merged".
+  failed_builds: 0
+  files: 5
+  hoc: 142
+  is_human: 1
+  issue: 506
+  repository: 1053332035
+  succeeded_builds: 5
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-11-25 06:18:33.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1778
+  _job: 48411648257
+  _time: 2026-12-09 21:41:55.043432736 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: fix/tauri-screen-share-quality
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#507 has been "pull-was-merged".
+  failed_builds: 0
+  files: 10
+  hoc: 829
+  is_human: 1
+  issue: 507
+  repository: 1053332035
+  succeeded_builds: 0
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-11-25 12:43:10.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1779
+  _job: 48411648257
+  _time: 2026-12-09 21:41:58.142621981 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: ai-task-creation-recovery
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#508 has been "pull-was-merged".
+  failed_builds: 0
+  files: 3
+  hoc: 216
+  is_human: 1
+  issue: 508
+  repository: 1053332035
+  succeeded_builds: 0
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-11-26 06:57:36.000000000 Z
+  where: github
+  who: 49451722
+- _id: 1780
+  _job: 48411648257
+  _time: 2026-12-09 21:42:01.106953117 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-564
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#509 has been "pull-was-merged".
+  failed_builds: 0
+  files: 62
+  hoc: 2555
+  is_human: 1
+  issue: 509
+  repository: 1053332035
+  succeeded_builds: 0
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-11-26 12:04:05.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1781
+  _job: 48411648257
+  _time: 2026-12-09 21:42:06.867137020 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: ai-task-creation-recovery
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#510 has been "pull-was-merged".
+  failed_builds: 0
+  files: 10
+  hoc: 521
+  is_human: 1
+  issue: 510
+  repository: 1053332035
+  succeeded_builds: 6
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-11-30 07:38:51.000000000 Z
+  where: github
+  who: 49451722
+- _id: 1782
+  _job: 48411648257
+  _time: 2026-12-09 21:42:12.737619191 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-565
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#511 has been "pull-was-merged".
+  failed_builds: 0
+  files: 28
+  hoc: 1482
+  is_human: 1
+  issue: 511
+  repository: 1053332035
+  succeeded_builds: 0
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-12-01 10:49:00.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1783
+  _job: 48411648257
+  _time: 2026-12-09 21:42:18.206033377 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-557
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#512 has been "pull-was-merged".
+  failed_builds: 0
+  files: 27
+  hoc: 1427
+  is_human: 1
+  issue: 512
+  repository: 1053332035
+  succeeded_builds: 0
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-12-01 10:49:00.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1784
+  _job: 48411648257
+  _time: 2026-12-09 21:42:21.032716247 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-566
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#513 has been "pull-was-merged".
+  failed_builds: 0
+  files: 6
+  hoc: 384
+  is_human: 1
+  issue: 513
+  repository: 1053332035
+  succeeded_builds: 0
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-12-01 10:49:00.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1785
+  _job: 48411648257
+  _time: 2026-12-09 21:42:24.024678828 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: mcp-read-acceptance
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#514 has been "pull-was-merged".
+  failed_builds: 0
+  files: 7
+  hoc: 221
+  is_human: 1
+  issue: 514
+  repository: 1053332035
+  succeeded_builds: 0
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-12-02 12:13:10.000000000 Z
+  where: github
+  who: 49451722
+- _id: 1786
+  _job: 48411648257
+  _time: 2026-12-09 21:42:26.961404416 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-567
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#515 has been "pull-was-merged".
+  failed_builds: 0
+  files: 24
+  hoc: 792
+  is_human: 1
+  issue: 515
+  repository: 1053332035
+  succeeded_builds: 6
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-12-02 14:34:09.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1787
+  _job: 48411648257
+  _time: 2026-12-09 21:42:32.352170524 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-569
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#516 has been "pull-was-merged".
+  failed_builds: 0
+  files: 22
+  hoc: 1177
+  is_human: 1
+  issue: 516
+  repository: 1053332035
+  succeeded_builds: 6
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-12-03 07:36:53.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1788
+  _job: 48411648257
+  _time: 2026-12-09 21:42:38.117434765 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-568
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#517 has been "pull-was-merged".
+  failed_builds: 0
+  files: 18
+  hoc: 1023
+  is_human: 1
+  issue: 517
+  repository: 1053332035
+  succeeded_builds: 6
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-12-03 08:32:35.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1789
+  _job: 48411648257
+  _time: 2026-12-09 21:42:43.437487329 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-570
+  comments: 2
+  comments_appreciated: 0
+  comments_by_author: 0
+  comments_by_reviewers: 2
+  comments_resolved: 0
+  comments_to_code: 0
+  details: Apparently, pksep/chat_client#518 has been "pull-was-merged".
+  failed_builds: 0
+  files: 9
+  hoc: 761
+  is_human: 1
+  issue: 518
+  repository: 1053332035
+  succeeded_builds: 0
+  suggestions: 0
+  what: pull-was-merged
+  when: 2026-12-03 11:05:49.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1790
+  _job: 48411648257
+  _time: 2026-12-09 21:42:48.002089827 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-568
+  details: The missing pull pksep/chat_client#519 has been opened by @ekn1000.
+  is_human: 1
+  issue: 519
+  repository: 1053332035
+  what: pull-was-opened
+  when: 2026-12-03 11:28:05.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1791
+  _job: 48411648257
+  _time: 2026-12-09 21:42:48.777638239 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-568
+  details: The missing pull pksep/chat_client#520 has been opened by @ekn1000.
+  is_human: 1
+  issue: 520
+  repository: 1053332035
+  what: pull-was-opened
+  when: 2026-12-03 11:50:21.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1792
+  _job: 48411648257
+  _time: 2026-12-09 21:42:49.680258211 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-568
+  details: The missing pull pksep/chat_client#521 has been opened by @ekn1000.
+  is_human: 1
+  issue: 521
+  repository: 1053332035
+  what: pull-was-opened
+  when: 2026-12-03 12:35:45.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1793
+  _job: 48411648257
+  _time: 2026-12-09 21:42:50.317934946 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-568
+  details: The missing pull pksep/chat_client#522 has been opened by @ekn1000.
+  is_human: 1
+  issue: 522
+  repository: 1053332035
+  what: pull-was-opened
+  when: 2026-12-03 12:45:20.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1794
+  _job: 48411648257
+  _time: 2026-12-09 21:42:51.174768050 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-568
+  details: The missing pull pksep/chat_client#523 has been opened by @ekn1000.
+  is_human: 1
+  issue: 523
+  repository: 1053332035
+  what: pull-was-opened
+  when: 2026-12-03 12:54:54.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1795
+  _job: 48411648257
+  _time: 2026-12-09 21:42:51.895776326 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: desktop-image-attachments
+  details: The missing pull pksep/chat_client#524 has been opened by @sertimberrners-lee.
+  is_human: 1
+  issue: 524
+  repository: 1053332035
+  what: pull-was-opened
+  when: 2026-12-04 05:52:24.000000000 Z
+  where: github
+  who: 49451722
+- _id: 1796
+  _job: 48411648257
+  _time: 2026-12-09 21:42:52.521635067 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-568
+  details: The missing pull pksep/chat_client#525 has been opened by @ekn1000.
+  is_human: 1
+  issue: 525
+  repository: 1053332035
+  what: pull-was-opened
+  when: 2026-12-04 07:21:37.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1797
+  _job: 48411648257
+  _time: 2026-12-09 21:42:53.134173178 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-568
+  details: The missing pull pksep/chat_client#526 has been opened by @ekn1000.
+  is_human: 1
+  issue: 526
+  repository: 1053332035
+  what: pull-was-opened
+  when: 2026-12-04 08:32:08.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1798
+  _job: 48411648257
+  _time: 2026-12-09 21:42:53.869402363 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-568
+  details: The missing pull pksep/chat_client#527 has been opened by @ekn1000.
+  is_human: 1
+  issue: 527
+  repository: 1053332035
+  what: pull-was-opened
+  when: 2026-12-04 09:09:32.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1799
+  _job: 48411648257
+  _time: 2026-12-09 21:42:54.523485998 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-568
+  details: The missing pull pksep/chat_client#528 has been opened by @ekn1000.
+  is_human: 1
+  issue: 528
+  repository: 1053332035
+  what: pull-was-opened
+  when: 2026-12-04 09:41:44.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1800
+  _job: 48411648257
+  _time: 2026-12-09 21:42:55.109077607 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: chat-568
+  details: The missing pull pksep/chat_client#529 has been opened by @ekn1000.
+  is_human: 1
+  issue: 529
+  repository: 1053332035
+  what: pull-was-opened
+  when: 2026-12-04 10:03:31.000000000 Z
+  where: github
+  who: 93074025
+- _id: 1801
+  _job: 48411648257
+  _time: 2026-12-09 21:42:55.797705441 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: desktop-image-attachments
+  details: The missing pull pksep/chat_client#530 has been opened by @sertimberrners-lee.
+  is_human: 1
+  issue: 530
+  repository: 1053332035
+  what: pull-was-opened
+  when: 2026-12-04 12:21:44.000000000 Z
+  where: github
+  who: 49451722
+- _id: 1802
+  _job: 48411648257
+  _time: 2026-12-09 21:42:56.377085506 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: ai-integration-map
+  details: The missing pull pksep/chat_client#531 has been opened by @sertimberrners-lee.
+  is_human: 1
+  issue: 531
+  repository: 1053332035
+  what: pull-was-opened
+  when: 2026-12-07 13:41:11.000000000 Z
+  where: github
+  who: 49451722
+- _id: 1803
+  _job: 48411648257
+  _time: 2026-12-09 21:42:57.121099058 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  branch: ai-integration-map
+  details: The missing pull pksep/chat_client#532 has been opened by @sertimberrners-lee.
+  is_human: 1
+  issue: 532
+  repository: 1053332035
+  what: pull-was-opened
+  when: 2026-12-08 06:38:37.000000000 Z
+  where: github
+  who: 49451722
