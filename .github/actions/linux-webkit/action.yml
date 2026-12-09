@@ -10,7 +10,7 @@ runs:
       id: runtime
       with:
         path: .codex/linux-webkit-webrtc
-        key: linux-webrtc-ubuntu22-x64-${{ hashFiles('.github/scripts/build-linux-webkit.sh', '.github/scripts/build-linux-rtc-dependencies.sh', '.github/scripts/install-linux-webkit-build-deps.sh') }}
+        key: linux-webrtc-ubuntu22-x64-${{ hashFiles('.github/scripts/build-linux-webkit.sh', '.github/scripts/build-linux-rtc-dependencies.sh', '.github/scripts/install-linux-webkit-build-deps.sh', '.github/scripts/librice-borrow-turn-config.patch') }}
     - uses: dtolnay/rust-toolchain@stable
       if: steps.runtime.outputs.cache-hit != 'true'
     - name: Build WebKitGTK with sandboxed WebRTC
@@ -21,7 +21,7 @@ runs:
       if: steps.runtime.outputs.cache-hit != 'true'
       with:
         path: .codex/linux-webkit-webrtc
-        key: linux-webrtc-ubuntu22-x64-${{ hashFiles('.github/scripts/build-linux-webkit.sh', '.github/scripts/build-linux-rtc-dependencies.sh', '.github/scripts/install-linux-webkit-build-deps.sh') }}
+        key: linux-webrtc-ubuntu22-x64-${{ hashFiles('.github/scripts/build-linux-webkit.sh', '.github/scripts/build-linux-rtc-dependencies.sh', '.github/scripts/install-linux-webkit-build-deps.sh', '.github/scripts/librice-borrow-turn-config.patch') }}
     - name: Use the WebRTC-enabled runtime for linking and packaging
       shell: bash
       run: |
