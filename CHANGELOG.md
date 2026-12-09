@@ -1,3 +1,13 @@
+## [1.66.1](https://github.com/pksep/chat_client/compare/v1.66.0...v1.66.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **linux:** build the patched WebRTC dependencies [skip ci] ([594dd64](https://github.com/pksep/chat_client/commit/594dd64c1432ec37140c7c8e85bb19f80be96692))
+* **linux:** correct ownership of TURN configuration [skip ci] ([5d10165](https://github.com/pksep/chat_client/commit/5d1016559549d4e9df5565f4357167a6ffdf6a6c))
+* **linux:** invalidate the WebKit cache for the TURN patch [skip ci] ([ad608e1](https://github.com/pksep/chat_client/commit/ad608e160c27e0ee9991a4831a0b1063783cd58c))
+* **linux:** restore Tauri calls and desktop notifications [skip ci] ([8eab5e9](https://github.com/pksep/chat_client/commit/8eab5e9b9b06d6e41b3163036f31f7176eb13fc1))
+
 # [1.66.0](https://github.com/pksep/chat_client/compare/v1.65.1...v1.66.0) (2026-12-09)
 
 
