@@ -1,3 +1,10 @@
+## [1.66.2](https://github.com/pksep/chat_client/compare/v1.66.1...v1.66.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **linux:** preinstall rust-src before building WebKit [skip ci] ([b2d1317](https://github.com/pksep/chat_client/commit/b2d131754eeb1bdf5a7af2ebc336364b68a3daea))
+
 ## [1.66.1](https://github.com/pksep/chat_client/compare/v1.66.0...v1.66.1) (2026-12-09)
 
 
