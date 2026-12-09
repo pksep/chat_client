@@ -2,6 +2,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { getAuthUser, getStoredChatAccessToken } from '../composables/useAuth';
 import { getAuthToken } from '../composables/useLogin';
+import { getChatAuthSession } from '../utils/stored-chat-session';
 import { getConfig } from './useConfig';
 import { withNetworkTimeout } from '../utils/network-timeout';
 import {
@@ -69,6 +70,9 @@ const telemetryEncoder = new TextEncoder();
 const TELEMETRY_MAX_QUEUE_SIZE = 300;
 const PERSISTED_NETWORK_TELEMETRY_KEY = 'chat.telemetry.network.pending.v1';
 const PERSISTED_NETWORK_TELEMETRY_MAX_SIZE = 180;
+const AUTH_SESSION_END_KEY = 'chat.telemetry.auth-session-end.v1';
+const AUTH_SESSION_END_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const AUTH_SESSION_END_LIMIT = 20;
 const TELEMETRY_FLUSH_DELAY_MS = 2000;
 const TELEMETRY_RETRY_DELAY_MS = 10000;
 const MAX_STRING_LENGTH = 700;
@@ -163,6 +167,98 @@ let telemetryQueue: TelemetryEvent[] = getPersistedNetworkTelemetry();
 let telemetryBatchByteLimit = TELEMETRY_MAX_BATCH_BYTES;
 let telemetryFlushTimer: ReturnType<typeof setTimeout> | null = null;
 let isTelemetryFlushInFlight = false;
+
+type PendingAuthSessionEnd = {
+  userId: string;
+  api: string;
+  event: TelemetryEvent;
+};
+
+let pendingAuthSessionEnds: PendingAuthSessionEnd[] = [];
+
+const readAuthSessionEnds = (): PendingAuthSessionEnd[] => {
+  let stored: PendingAuthSessionEnd[] = [];
+  try {
+    const parsed: unknown = JSON.parse(
+      localStorage.getItem(AUTH_SESSION_END_KEY) || 'null'
+    );
+    if (Array.isArray(parsed)) stored = parsed;
+  } catch {
+    // В некоторых WebView доступно только хранение в памяти.
+  }
+  const cutoff = Date.now() - AUTH_SESSION_END_RETENTION_MS;
+  const pendingIds = new Set(pendingAuthSessionEnds.map(item => item.event.id));
+  return [
+    ...stored.filter(item => !pendingIds.has(item?.event?.id)),
+    ...pendingAuthSessionEnds
+  ]
+    .filter(
+      item =>
+        typeof item?.userId === 'string' &&
+        typeof item.api === 'string' &&
+        item.event?.name === 'auth.session.ended' &&
+        typeof item.event.id === 'string' &&
+        Date.parse(item.event.occurredAt) >= cutoff
+    )
+    .slice(-AUTH_SESSION_END_LIMIT);
+};
+
+const writeAuthSessionEnds = (events: PendingAuthSessionEnd[]): void => {
+  pendingAuthSessionEnds = events.slice(-AUTH_SESSION_END_LIMIT);
+  try {
+    localStorage.setItem(
+      AUTH_SESSION_END_KEY,
+      JSON.stringify(pendingAuthSessionEnds)
+    );
+    pendingAuthSessionEnds = [];
+  } catch {
+    // Диагностика не должна препятствовать завершению сессии.
+  }
+};
+
+export const recordAuthSessionEnd = (
+  userId: string,
+  apiDomain: string,
+  input: Pick<TelemetryEventInput, 'level' | 'traceId' | 'payload'>
+): void => {
+  const api = apiDomain?.replace(/\/+$/, '');
+  if (!api) return;
+  const device = getTelemetryDeviceContext();
+  const appVersion =
+    device.appVersion ||
+    (typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : undefined);
+  const event: TelemetryEvent = {
+    id: createUuid(),
+    name: 'auth.session.ended',
+    category: 'lifecycle',
+    level: input.level || 'info',
+    traceId: input.traceId,
+    sessionId: getTelemetrySessionId(),
+    occurredAt: new Date().toISOString(),
+    payload: input.payload || {},
+    context: {
+      platform: Capacitor.getPlatform(),
+      runtime: device.runtime,
+      os: device.os,
+      device: { ...device, appVersion },
+      installationId: getTelemetryInstallationId()
+    }
+  };
+  writeAuthSessionEnds([...readAuthSessionEnds(), { userId, api, event }]);
+};
+
+export const schedulePendingAuthSessionEnds = (userId?: string): void => {
+  const api = getConfig().CHAT_API_DOMAIN?.replace(/\/+$/, '');
+  if (
+    userId &&
+    api &&
+    readAuthSessionEnds().some(
+      item => item.userId === userId && item.api === api
+    )
+  ) {
+    scheduleTelemetryFlush();
+  }
+};
 
 const getTelemetryAuthToken = (): string => {
   return getAuthToken() || getStoredChatAccessToken() || '';
@@ -335,7 +431,7 @@ const removeTelemetryEvents = (ids: ReadonlySet<string>): void => {
 };
 
 export const flushTelemetryEvents = async (): Promise<void> => {
-  if (isTelemetryFlushInFlight || telemetryQueue.length === 0) {
+  if (isTelemetryFlushInFlight) {
     return;
   }
 
@@ -351,19 +447,40 @@ export const flushTelemetryEvents = async (): Promise<void> => {
   }
 
   isTelemetryFlushInFlight = true;
+  let sendingAuthEvents = false;
 
   try {
-    const config = getConfig();
-
-    if (!config.CHAT_API_DOMAIN) {
+    const api = getConfig().CHAT_API_DOMAIN?.replace(/\/+$/, '');
+    if (!api) {
       scheduleTelemetryFlush(TELEMETRY_RETRY_DELAY_MS);
       return;
     }
+    const authEnds = readAuthSessionEnds();
+    const session = authEnds.length ? getChatAuthSession() : null;
+    const authEvents =
+      session?.user?.id && session.token === token
+        ? authEnds
+            .filter(
+              item => item.userId === session.user?.id && item.api === api
+            )
+            .map(item => item.event)
+        : [];
+    sendingAuthEvents = authEvents.length > 0;
+    const source = sendingAuthEvents ? authEvents : telemetryQueue;
+    const removeEvents = (ids: ReadonlySet<string>) => {
+      if (sendingAuthEvents) {
+        writeAuthSessionEnds(
+          readAuthSessionEnds().filter(item => !ids.has(item.event.id))
+        );
+      } else {
+        removeTelemetryEvents(ids);
+      }
+    };
 
     const batch: TelemetryEvent[] = [];
     const oversizedIds = new Set<string>();
     let bytes = TELEMETRY_EMPTY_BATCH_BYTES;
-    for (const event of telemetryQueue.slice(0, TELEMETRY_BATCH_SIZE)) {
+    for (const event of source.slice(0, TELEMETRY_BATCH_SIZE)) {
       const eventBytes = telemetryEncoder.encode(
         JSON.stringify(event)
       ).byteLength;
@@ -376,35 +493,52 @@ export const flushTelemetryEvents = async (): Promise<void> => {
       }
 
       const nextBytes = bytes + eventBytes + (batch.length > 0 ? 1 : 0);
-      if (batch.length > 0 && nextBytes > telemetryBatchByteLimit) break;
+      const byteLimit = sendingAuthEvents ? 32 * 1024 : telemetryBatchByteLimit;
+      if (batch.length > 0 && nextBytes > byteLimit) break;
       batch.push(event);
       bytes = nextBytes;
     }
-    if (oversizedIds.size > 0) removeTelemetryEvents(oversizedIds);
+    if (oversizedIds.size > 0) removeEvents(oversizedIds);
 
     while (batch.length > 0 && getTelemetryAuthToken() === token) {
       const body = JSON.stringify({ events: batch });
       const response = await withNetworkTimeout(
         signal =>
-          fetch(`${config.CHAT_API_DOMAIN}/telemetry/events`, {
+          fetch(`${api}/telemetry/events`, {
             method: 'POST',
             headers: {
               Authorization: `Bearer ${token}`,
               'Content-Type': 'application/json'
             },
             body,
-            signal
+            signal,
+            ...(sendingAuthEvents ? { keepalive: true } : {})
           }),
         TELEMETRY_RETRY_DELAY_MS
       );
 
       if (response.status === 413 && batch.length > 1) {
-        telemetryBatchByteLimit = Math.min(
-          telemetryBatchByteLimit,
-          Math.floor(telemetryEncoder.encode(body).byteLength / 2)
-        );
+        if (!sendingAuthEvents) {
+          telemetryBatchByteLimit = Math.min(
+            telemetryBatchByteLimit,
+            Math.floor(telemetryEncoder.encode(body).byteLength / 2)
+          );
+        }
         batch.length = Math.ceil(batch.length / 2);
         continue;
+      }
+      if (
+        sendingAuthEvents &&
+        (response.status === 401 || response.status === 403)
+      ) {
+        if (getTelemetryAuthToken() !== token) scheduleTelemetryFlush();
+        return;
+      }
+      if (sendingAuthEvents && response.ok) {
+        const result = await response.json();
+        if (result?.accepted !== batch.length) {
+          throw new Error('Сервер не подтвердил приём событий выхода');
+        }
       }
       if (
         response.ok ||
@@ -413,7 +547,7 @@ export const flushTelemetryEvents = async (): Promise<void> => {
         response.status === 403
       ) {
         // Удаляем по ID: пока шёл запрос, очередь могла вытеснить старые записи.
-        removeTelemetryEvents(new Set(batch.map(event => event.id)));
+        removeEvents(new Set(batch.map(event => event.id)));
         if (response.status === 401 || response.status === 403) return;
         break;
       }
@@ -425,7 +559,7 @@ export const flushTelemetryEvents = async (): Promise<void> => {
     isTelemetryFlushInFlight = false;
   }
 
-  if (telemetryQueue.length > 0) {
+  if (telemetryQueue.length > 0 || sendingAuthEvents) {
     scheduleTelemetryFlush();
   }
 };

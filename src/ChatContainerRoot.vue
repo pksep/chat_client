@@ -791,7 +791,7 @@ const runAppInitialization = async () => {
       try {
         const refreshed = await tryRefreshErpSession();
         if (refreshed) authData = refreshed;
-        else if (await handleConfirmedInactiveSession()) return;
+        else if (await handleConfirmedInactiveSession('startup')) return;
       } catch (error) {
         console.warn(
           'Не удалось обновить сессию при запуске, открываем сохранённый чат:',
@@ -894,7 +894,7 @@ const runAppInitialization = async () => {
     console.error('Failed to initialize chat:', error);
 
     if (isAuthError(error)) {
-      await handleConfirmedInactiveSession();
+      await handleConfirmedInactiveSession('startup');
       return;
     }
 

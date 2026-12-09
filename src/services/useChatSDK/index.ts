@@ -1044,7 +1044,7 @@ export class ChatSDK {
                   return;
                 }
 
-                await handleConfirmedInactiveSession();
+                await handleConfirmedInactiveSession('websocket');
               } catch (error) {
                 outcome = 'failed';
                 console.warn(
@@ -1159,7 +1159,7 @@ export class ChatSDK {
             if (this.authRecoveryInFlight) return;
             if (authReconnectAttempted) {
               if (
-                !(await handleConfirmedInactiveSession()) &&
+                !(await handleConfirmedInactiveSession('websocket')) &&
                 this.socket === socket
               ) {
                 authReconnectAttempted = false;
@@ -1190,7 +1190,7 @@ export class ChatSDK {
                 return;
               }
 
-              if (!(await handleConfirmedInactiveSession()))
+              if (!(await handleConfirmedInactiveSession('websocket')))
                 authReconnectAttempted = false;
               rejectOnce(error);
             } catch (refreshError) {
