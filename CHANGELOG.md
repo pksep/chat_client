@@ -1,3 +1,23 @@
+# [1.66.0](https://github.com/pksep/chat_client/compare/v1.65.1...v1.66.0) (2026-12-09)
+
+
+### Bug Fixes
+
+* keep agent history and generated photos on the desktop [skip ci] ([9cc6cc3](https://github.com/pksep/chat_client/commit/9cc6cc381906d2a765ddcbd8cf2f097d48b06a8c))
+* mark AI replies read when their conversation is visible ([9e7ee28](https://github.com/pksep/chat_client/commit/9e7ee28b5913471f88b44a7993a46b055b0bdb17))
+* preserve device-local workspace history on the shared agent ([1dae2ed](https://github.com/pksep/chat_client/commit/1dae2ed0e1a18417466796150163c5634ec1ea32))
+* preserve pasted agent photos and open forwarded media sources [skip ci] ([3f375ff](https://github.com/pksep/chat_client/commit/3f375ff51c14a2d19223fd5bf11cb194b65d649e))
+* restore linked AI conversations on a fresh device [skip ci] ([aaf62e0](https://github.com/pksep/chat_client/commit/aaf62e040321b2468f07c14e3a6ef12e6e67dd10))
+* unify message forwarding controls in AI chats and agents [skip ci] ([1451200](https://github.com/pksep/chat_client/commit/1451200c523f0c8d25a630ee3def4d528488a60d))
+* wait for an available model before sending the first chat request [skip ci] ([12429e3](https://github.com/pksep/chat_client/commit/12429e31a8274c583f9e2f937e633d7a692ffc75))
+* wait for workspace selection before enabling the composer ([68622ca](https://github.com/pksep/chat_client/commit/68622cabfb014571fd56aa484077b42f0b6ca58a))
+
+
+### Features
+
+* add photo search to AI chat quick actions [skip ci] ([8951d02](https://github.com/pksep/chat_client/commit/8951d028e128c2ff4c1ec6dfe23849fddc37a735))
+* **auth:** track completed chat sign-outs [skip ci] ([dd3a6ae](https://github.com/pksep/chat_client/commit/dd3a6aeeca8f168796a6a87773f2f2005ae160f8))
+
 ## [1.65.1](https://github.com/pksep/chat_client/compare/v1.65.0...v1.65.1) (2026-12-08)
 
 
