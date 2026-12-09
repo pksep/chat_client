@@ -18,7 +18,8 @@ import { fetchAuthWithCookies } from '../utils/auth-http';
 import { persistDesktopRecovery } from '../services/desktop-recovery';
 import { getAccessTokenFromResponse } from '../utils/auth-response-token';
 import {
-  recordTelemetryEvent,
+  recordAuthSessionEnd,
+  schedulePendingAuthSessionEnds,
   flushTelemetryEvents,
   createTelemetryTraceId
 } from '../services/useTelemetry';
@@ -49,6 +50,34 @@ let proactiveRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 let refreshBroadcastChannel: BroadcastChannel | null = null;
 let sessionEndingPromise: Promise<void> | null = null;
 let isEndingSession = false;
+let lastRefreshRejection: {
+  revision: number;
+  details: Record<string, string | number>;
+} | null = null;
+
+const responseRequestId = (response: Response): string | undefined => {
+  const id = response.headers.get('x-request-id') || '';
+  return /^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i.test(
+    id
+  )
+    ? id
+    : undefined;
+};
+
+const rememberRefreshRejection = (
+  revision: number,
+  refreshReason: string,
+  response?: Response
+): void => {
+  if (revision !== authSessionRevision || isEndingSession) return;
+  const details: Record<string, string | number> = { refreshReason };
+  if (response) {
+    details.refreshStatusCode = response.status;
+    const requestId = responseRequestId(response);
+    if (requestId) details.refreshRequestId = requestId;
+  }
+  lastRefreshRejection = { revision, details };
+};
 
 export interface AuthResponse {
   token: string;
@@ -83,7 +112,7 @@ type AuthRefreshBroadcastMessage =
       source: ChatAuthSessionSource;
       expireTimeSeconds: number;
     }
-  | { type: 'cleared'; userId?: string };
+  | { type: 'cleared'; userId?: string; clientAttemptId?: string };
 
 interface DirectAuthCredentials {
   identifier: string;
@@ -319,6 +348,7 @@ export const saveChatAuthSession = (
   storage.setItem(CHAT_AUTH_SESSION_KEY, JSON.stringify(normalizedSession));
   void persistDesktopRecovery();
   scheduleSharedTokenRefresh(normalizedSession.token);
+  schedulePendingAuthSessionEnds(normalizedSession.user?.id);
 };
 
 export const getStoredChatAccessToken = (): string | null => {
@@ -332,7 +362,10 @@ export const isStoredChatSessionPersistent = (): boolean => {
   );
 };
 
-const clearLocalChatAuthSession = (broadcast: boolean): void => {
+const clearLocalChatAuthSession = (
+  broadcast: boolean,
+  clientAttemptId?: string
+): void => {
   const currentUserId = getChatAuthSession()?.user?.id || authedUser.value?.id;
   authSessionRevision++;
   if (proactiveRefreshTimer) {
@@ -346,7 +379,8 @@ const clearLocalChatAuthSession = (broadcast: boolean): void => {
   if (broadcast) {
     getRefreshBroadcastChannel()?.postMessage({
       type: 'cleared',
-      userId: currentUserId
+      userId: currentUserId,
+      clientAttemptId
     } satisfies AuthRefreshBroadcastMessage);
   }
   void import('../services/useChatBackgroundSync')
@@ -428,16 +462,15 @@ export const consumeAuthRedirectStartupShellSkip = (): boolean => {
   }
 };
 
-const redirectToAuthorizationInternal = (broadcast: boolean): void => {
+const redirectToAuthorizationInternal = (
+  broadcast: boolean,
+  clientAttemptId: string
+): void => {
   const authorizationUrl = buildGroupCallInviteAuthorizationUrl(
     window.location.href
   );
-  if (broadcast) {
-    clearErpAuthSession();
-  } else {
-    clearLocalChatAuthSession(false);
-    clearBootstrapErpSession();
-  }
+  clearLocalChatAuthSession(broadcast, clientAttemptId);
+  clearBootstrapErpSession();
   useLogout();
   authedUser.value = null;
   skipStartupShellOnNextAuthScreen();
@@ -451,23 +484,19 @@ const endChatSession = (
     | 'manual_user'
     | 'auth_inactive'
     | 'remote_logout'
-    | 'authorization_redirect'
+    | 'authorization_redirect',
+  details: Record<string, unknown> = {}
 ): Promise<void> => {
   if (sessionEndingPromise) return sessionEndingPromise;
 
   const clientAttemptId = createTelemetryTraceId('logout');
-  // Фиксируем намерение до отключения сокета и очистки авторизации.
-  try {
-    recordTelemetryEvent({
-      category: 'lifecycle',
-      name: 'auth.session.end_requested',
-      traceId: clientAttemptId,
-      payload: { clientIntent, clientAttemptId, logoutOnServer }
-    });
-    void flushTelemetryEvents();
-  } catch {
-    // Диагностика не должна мешать выходу.
-  }
+  const storedSession = getChatAuthSession();
+  const api = getConfig().CHAT_API_DOMAIN;
+  const userId = authedUser.value?.id || storedSession?.user?.id;
+  const sessionSource =
+    storedSession?.user?.id === userId
+      ? inferSessionSource(storedSession)
+      : undefined;
   isEndingSession = true;
   authSessionRevision++;
   if (proactiveRefreshTimer) {
@@ -493,9 +522,11 @@ const endChatSession = (
 
     // Ротация cookie, начатая до выхода, должна завершиться до её отзыва.
     await pendingRefresh?.catch(() => undefined);
+    let logoutStatusCode: number | undefined;
     if (logoutOnServer) {
       try {
         const response = await requestChatLogout(clientIntent, clientAttemptId);
+        logoutStatusCode = response.status;
         if (!response.ok) {
           console.warn(
             'Не удалось завершить серверную сессию чата:',
@@ -507,7 +538,27 @@ const endChatSession = (
       }
     }
 
-    redirectToAuthorizationInternal(broadcast);
+    if (userId) {
+      try {
+        recordAuthSessionEnd(userId, api, {
+          level: clientIntent === 'auth_inactive' ? 'warn' : 'info',
+          traceId: clientAttemptId,
+          payload: {
+            reason: clientIntent,
+            clientIntent,
+            clientAttemptId,
+            logoutOnServer,
+            logoutStatusCode,
+            sessionSource,
+            ...details
+          }
+        });
+        void flushTelemetryEvents();
+      } catch {
+        // Диагностика не должна мешать выходу.
+      }
+    }
+    redirectToAuthorizationInternal(broadcast, clientAttemptId);
   })();
 
   return sessionEndingPromise;
@@ -583,7 +634,7 @@ export const fetchWithAuthRedirect = async (
     }
   }
 
-  await handleConfirmedInactiveSession();
+  await handleConfirmedInactiveSession('http_401');
   return response;
 };
 
@@ -642,12 +693,17 @@ export const tryRefreshErpSession = (): Promise<AuthResponse | null> => {
   }
 
   const initialToken = getAuthToken() || getStoredChatAccessToken();
+  const refreshRevision = authSessionRevision;
+  lastRefreshRejection = null;
 
   if (!initialToken || !isSharedAccessToken(initialToken)) {
+    rememberRefreshRejection(
+      refreshRevision,
+      initialToken ? 'legacy_token' : 'access_token_missing'
+    );
     return Promise.resolve(null);
   }
 
-  const refreshRevision = authSessionRevision;
   const runRefresh = (): Promise<AuthResponse | null> =>
     refreshSharedSession(initialToken, refreshRevision);
   const locks =
@@ -687,7 +743,10 @@ const requestChatLogout = (
   );
 };
 
-const validateChatToken = async (token: string): Promise<AuthUser | null> => {
+const validateChatToken = async (
+  token: string,
+  onRejected?: (response: Response) => void
+): Promise<AuthUser | null> => {
   const config = getConfig();
   return withNetworkTimeout(async signal => {
     const response = await fetch(
@@ -701,6 +760,7 @@ const validateChatToken = async (token: string): Promise<AuthUser | null> => {
     );
 
     if (response.status === 401) {
+      onRejected?.(response);
       return null;
     }
 
@@ -725,7 +785,8 @@ const verifySameUser = (user: AuthUser | undefined): boolean => {
 };
 
 const refreshThroughErp = async (
-  source: ChatAuthSessionSource
+  source: ChatAuthSessionSource,
+  revision: number
 ): Promise<AuthResponse | null> => {
   const config = getConfig();
   const erpUrl = config.CHAT_ERP_URL?.trim();
@@ -746,6 +807,7 @@ const refreshThroughErp = async (
     console.warn(
       'Адрес ERP для обновления сессии не настроен или некорректен, требуется повторная авторизация'
     );
+    rememberRefreshRejection(revision, 'erp_refresh_unconfigured');
     return null;
   }
 
@@ -753,6 +815,7 @@ const refreshThroughErp = async (
   const response = await fetchAuthWithCookies(erpRefreshUrl.href, 'POST');
 
   if (response.status === 401) {
+    rememberRefreshRejection(revision, 'erp_refresh_rejected', response);
     return null;
   }
 
@@ -778,6 +841,10 @@ const refreshThroughErp = async (
 
   const user = await validateChatToken(token);
   if (!user || !verifySameUser(user)) {
+    rememberRefreshRejection(
+      revision,
+      user ? 'refresh_account_mismatch' : 'erp_access_rejected'
+    );
     return null;
   }
 
@@ -826,7 +893,7 @@ const requestSharedRefresh = async (
   revision: number
 ): Promise<AuthResponse | null> => {
   // ERP-сессия не должна обновляться через cookie от прежнего входа в чат.
-  if (source === 'erp_bootstrap') return refreshThroughErp(source);
+  if (source === 'erp_bootstrap') return refreshThroughErp(source, revision);
 
   const config = getConfig();
   const response = await requestChatRefresh(
@@ -842,9 +909,17 @@ const requestSharedRefresh = async (
       revision === authSessionRevision &&
       !isEndingSession
     ) {
-      return refreshThroughErp(source);
+      rememberRefreshRejection(revision, 'chat_refresh_missing', response);
+      return refreshThroughErp(source, revision);
     }
 
+    rememberRefreshRejection(
+      revision,
+      body.code === 'CHAT_REFRESH_MISSING'
+        ? 'chat_refresh_missing'
+        : 'chat_refresh_rejected',
+      response
+    );
     return null;
   }
 
@@ -873,6 +948,7 @@ const requestSharedRefresh = async (
   }
 
   if (!verifySameUser(authResponse.user)) {
+    rememberRefreshRejection(revision, 'refresh_account_mismatch');
     return null;
   }
 
@@ -1027,7 +1103,14 @@ const handleAuthRefreshBroadcast = async (
       return;
     }
 
-    await endChatSession(false, false, 'remote_logout');
+    await endChatSession(false, false, 'remote_logout', {
+      trigger: 'other_tab',
+      relatedAttemptId: /^logout-\d{13}-[a-f0-9]{8}$/.test(
+        message.clientAttemptId || ''
+      )
+        ? message.clientAttemptId
+        : undefined
+    });
     return;
   }
 
@@ -1104,16 +1187,30 @@ let inactiveSessionCheck: {
   promise: Promise<boolean>;
 } | null = null;
 
-export const handleConfirmedInactiveSession = (): Promise<boolean> => {
+export const handleConfirmedInactiveSession = (
+  trigger:
+    | 'session_check'
+    | 'startup'
+    | 'websocket'
+    | 'http_401'
+    | 'proactive_refresh' = 'session_check'
+): Promise<boolean> => {
   if (isEndingSession) return Promise.resolve(true);
   const revision = authSessionRevision;
   if (inactiveSessionCheck?.revision === revision)
     return inactiveSessionCheck.promise;
   const token = getAuthToken() || getStoredChatAccessToken();
   const promise = (async () => {
+    let rejection: Response | undefined;
     try {
       // Отказ запроса или refresh сам по себе не подтверждает выход из аккаунта.
-      if (token && (await validateChatToken(token))) return false;
+      if (
+        token &&
+        (await validateChatToken(token, response => {
+          rejection = response;
+        }))
+      )
+        return false;
     } catch (error) {
       console.warn('Не удалось проверить сессию чата, вход сохранён:', error);
       return false;
@@ -1125,7 +1222,19 @@ export const handleConfirmedInactiveSession = (): Promise<boolean> => {
     )
       return false;
     // Устаревший ответ не должен отзывать refresh-cookie на сервере.
-    await endChatSession(false, true, 'auth_inactive');
+    await endChatSession(false, true, 'auth_inactive', {
+      reason: !token
+        ? 'access_token_missing'
+        : rejection
+          ? 'session_rejected'
+          : 'session_user_missing',
+      trigger,
+      statusCode: rejection?.status,
+      requestId: rejection && responseRequestId(rejection),
+      ...(lastRefreshRejection?.revision === revision
+        ? lastRefreshRejection.details
+        : {})
+    });
     return true;
   })().finally(() => {
     if (inactiveSessionCheck?.promise === promise) inactiveSessionCheck = null;
@@ -1135,7 +1244,7 @@ export const handleConfirmedInactiveSession = (): Promise<boolean> => {
 };
 
 const confirmInactiveSessionAndRetry = async (token: string): Promise<void> => {
-  const inactive = await handleConfirmedInactiveSession();
+  const inactive = await handleConfirmedInactiveSession('proactive_refresh');
   if (
     !inactive &&
     !proactiveRefreshTimer &&
@@ -1160,7 +1269,7 @@ export const withAuthResponseRefresh = async (
     if (retryResponse.status !== 401) return retryResponse;
   }
 
-  await handleConfirmedInactiveSession();
+  await handleConfirmedInactiveSession('http_401');
   return response;
 };
 
@@ -1181,7 +1290,7 @@ export const withErpRefreshOnAuthError = async <T>(
         }
       }
 
-      await handleConfirmedInactiveSession();
+      await handleConfirmedInactiveSession('http_401');
     }
 
     throw error;
