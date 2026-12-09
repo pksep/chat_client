@@ -43,6 +43,18 @@ const execute = createDesktopNotificationActionHandler({
 export const handleDesktopNotificationAction = async (
   payload: DesktopNotificationAction
 ): Promise<void> => {
+  if (payload.action === 'reply' && payload.replyInApp === true) {
+    const isCurrentAccount = () =>
+      !isChatSessionEnding() &&
+      getChatAuthSession()?.user?.id === payload.accountId;
+    if (typeof payload.accountId !== 'string' || !isCurrentAccount()) return;
+    await activateTauriAppWindow();
+    if (!isCurrentAccount()) return;
+    const replyText = window.prompt('Введите ответ на сообщение');
+    if (!replyText?.trim()) return;
+    payload = { ...payload, replyText };
+  }
+
   try {
     await execute(payload);
   } catch (error) {

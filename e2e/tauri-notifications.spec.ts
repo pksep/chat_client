@@ -3,12 +3,107 @@ import { createAndroidPerformanceServer } from './fixtures/android-performance-s
 
 test.use({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' });
 
+test.describe('нативные уведомления Linux', () => {
+  test.use({
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15'
+  });
+
+  test('уведомление передаёт действия нативной плашке и открывает быстрый ответ', async ({
+    page
+  }) => {
+    const requests: { body: unknown; action: string | undefined }[] = [];
+    await page.route('**/linux-notification-test/**', route => {
+      const request = route.request();
+      const action = new URL(request.url()).pathname.split('/').at(-1);
+      requests.push({ action, body: request.postDataJSON() });
+      return route.fulfill({
+        json: action === 'reply' ? { id: 'linux-reply' } : { success: true }
+      });
+    });
+    await page.goto('/e2e/fixtures/call-download.html');
+    const result = await page.evaluate(async () => {
+      (window as any).isTauri = true;
+      localStorage.setItem(
+        'chat_auth_session',
+        JSON.stringify({
+          token: 'local-notification-test',
+          user: { id: 'notification-owner' }
+        })
+      );
+      const topicId = 'c8490ca4-47e9-4b24-a5ba-c2b0b4023bd7';
+      const messageId = 'bcd4d922-b955-4f6f-9fbc-16a3ff317672';
+      const { mockIPC, mockWindows } = await import(
+        '/node_modules/@tauri-apps/api/mocks.js'
+      );
+      mockWindows('main');
+      const commands: { name: string; args: any }[] = [];
+      mockIPC((name, args) => {
+        commands.push({ name, args });
+        return true;
+      });
+      const { setConfig } = await import('/src/services/useConfig.ts');
+      setConfig({
+        CHAT_API_DOMAIN: location.origin + '/linux-notification-test'
+      });
+      const { showTauriMessageNotification } = await import(
+        '/src/services/useTauriNotifications.ts'
+      );
+      await showTauriMessageNotification({
+        message: { id: messageId, topicId, text: 'Тест плашки' } as any
+      });
+      const native = commands.find(
+        ({ name }) => name === 'show_linux_notification'
+      );
+      const { handleDesktopNotificationAction } = await import(
+        '/src/services/desktop-notification-actions.ts'
+      );
+      let opened = 0;
+      window.prompt = () => {
+        opened += 1;
+        return 'Ответ из Linux';
+      };
+      const reply = {
+        ...native?.args.payload,
+        action: 'reply',
+        replyInApp: true
+      };
+      await handleDesktopNotificationAction({
+        ...reply,
+        accountId: 'other-account'
+      });
+      await handleDesktopNotificationAction(reply);
+      return {
+        opened,
+        messageId,
+        native: native?.args,
+        cleared: commands.find(
+          ({ name }) => name === 'clear_linux_notifications'
+        )?.args
+      };
+    });
+
+    expect(result.native.body).toBe('Тест плашки');
+    expect(result.native.payload.accountId).toBe('notification-owner');
+    expect(result.opened).toBe(1);
+    expect(requests.map(({ action }) => action)).toEqual(['reply', 'read']);
+    expect(requests[0].body).toMatchObject({
+      text: 'Ответ из Linux',
+      replyMessageId: result.messageId
+    });
+    expect(result.cleared).toMatchObject({
+      kind: 'new_message',
+      eventId: result.messageId
+    });
+  });
+});
+
 test('при ошибке быстрого ответа текст сохраняется в редакторе и не отмечается прочитанным', async ({
   page
 }) => {
   const paths: string[] = [];
   await page.route('**/notification-actions-error/**', route => {
-    paths.push(new URL(route.request().url()).pathname);
+    const path = new URL(route.request().url()).pathname;
+    if (path.includes('/messages/')) paths.push(path);
     return route.fulfill({ status: 503, json: { message: 'Нет сети' } });
   });
   await page.goto('/e2e/fixtures/call-download.html');
@@ -316,6 +411,7 @@ test('Windows: запуск, переход и очистка уведомлен
     mockIPC(
       (command, args) => {
         commands.push({ command, args });
+        if (command === 'desktop_notification_permission') return null;
         if (command === 'plugin:notification|is_permission_granted')
           return true;
         if (command === 'consume_pending_notification_target') {

@@ -6,6 +6,7 @@ export interface DesktopNotificationAction {
   messageId?: unknown;
   accountId?: unknown;
   replyClientId?: unknown;
+  replyInApp?: unknown;
   replyText?: unknown;
 }
 

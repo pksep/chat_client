@@ -14,6 +14,7 @@ import {
   LocalVideoTrack,
   Participant,
   RemoteParticipant,
+  type RemoteTrackPublication,
   Room,
   RoomEvent,
   ScreenSharePresets,
@@ -81,6 +82,13 @@ import {
 import { mergeRemoteParticipantsDuringReconnect } from './call-reconnect-participants';
 import { createCallConnectionDiagnostics } from './call-connection-diagnostics';
 import { createCallWebRtcDiagnostics } from './call-webrtc-diagnostics';
+import { resolveChatAudioSource } from './desktop-audio-source';
+import {
+  isLinuxTauriLiveKit,
+  linuxTauriLiveKitRoomOptions,
+  linuxTauriLiveKitRtcConfig,
+  negotiateLinuxTauriAudio
+} from './linux-tauri-livekit';
 import {
   createScreenShareOperation,
   disconnectForRoomReplacement,
@@ -2656,11 +2664,21 @@ const playRingtone = () => {
   }
 
   if (ringtoneAudio) return;
-  ringtoneAudio = new Audio('/audio/ringtone.mp3');
-  ringtoneAudio.loop = true;
-  ringtoneAudio
-    .play()
-    .catch(err => console.warn('[LiveKit] Ringtone failed:', err));
+  const audio = new Audio();
+  ringtoneAudio = audio;
+  audio.loop = true;
+  void (async () => {
+    const source = resolveChatAudioSource('/audio/ringtone.mp3');
+    const url = typeof source === 'string' ? source : await source;
+    if (ringtoneAudio !== audio) return;
+    audio.src = url;
+    await audio.play();
+  })().catch(error => {
+    if (ringtoneAudio === audio) {
+      ringtoneAudio = null;
+      console.warn('Не удалось воспроизвести сигнал звонка:', error);
+    }
+  });
 };
 
 const stopRingtone = () => {
@@ -3954,7 +3972,10 @@ const ensureRemoteAudioSubscriptions = (activeRoom: Room | null = room) => {
 const recoverCallAudioState = async (
   activeRoom: Room | null = room
 ): Promise<void> => {
-  if (!activeRoom) {
+  if (
+    !activeRoom ||
+    (isLinuxTauriLiveKit() && activeRoom.state !== ConnectionState.Connected)
+  ) {
     return;
   }
 
@@ -4208,11 +4229,38 @@ const setupRoomListeners = (activeRoom: Room) => {
     recordCallTelemetryEvent(name, payload, level, activeRoom);
   };
   let previousConnectionState = activeRoom.state;
+  const linuxTauri = isLinuxTauriLiveKit();
+  const subscribeRemoteTrack = (publication: RemoteTrackPublication) => {
+    if (!publication.isDesired) publication.setSubscribed(true);
+  };
+  const negotiateLocalAudio = (publication: LocalTrackPublication) => {
+    if (!linuxTauri) return;
+    void negotiateLinuxTauriAudio(
+      activeRoom,
+      publication,
+      () => activeRoom === room && !isExplicitHangupInProgress
+    ).catch(error => {
+      recordRoomTelemetryEvent(
+        'call.livekit.linux_audio_negotiation_failed',
+        getTelemetryErrorPayload(error),
+        'warn'
+      );
+    });
+  };
   activeRoom
     .on(RoomEvent.SignalConnected, () => {
       recordRoomTelemetryEvent('call.livekit.signal_connected');
     })
     .on(RoomEvent.ConnectionStateChanged, connectionState => {
+      if (
+        linuxTauri &&
+        activeRoom === room &&
+        connectionState === ConnectionState.Connected
+      ) {
+        activeRoom.remoteParticipants.forEach(participant => {
+          participant.trackPublications.forEach(subscribeRemoteTrack);
+        });
+      }
       recordRoomTelemetryEvent('call.livekit.connection_state_changed', {
         previousConnectionState,
         connectionState,
@@ -4256,6 +4304,13 @@ const setupRoomListeners = (activeRoom: Room) => {
       );
     })
     .on(RoomEvent.TrackPublished, (publication, participant) => {
+      if (
+        linuxTauri &&
+        activeRoom === room &&
+        activeRoom.state === ConnectionState.Connected
+      ) {
+        subscribeRemoteTrack(publication);
+      }
       syncRemoteParticipantState();
       syncConnectionState(activeRoom);
       syncRemoteVideoSubscriptionPreferences();
@@ -4306,6 +4361,9 @@ const setupRoomListeners = (activeRoom: Room) => {
       }
     })
     .on(RoomEvent.TrackUnmuted, (publication, participant) => {
+      if (publication instanceof LocalTrackPublication) {
+        negotiateLocalAudio(publication);
+      }
       syncLocalTrackState();
       syncLocalParticipantSpeakingState(activeRoom);
       syncRemoteParticipantState();
@@ -4397,6 +4455,7 @@ const setupRoomListeners = (activeRoom: Room) => {
           publication.track?.stop();
         return;
       }
+      negotiateLocalAudio(publication);
       if (publication.source === Track.Source.ScreenShare) {
         if (!shouldRecoverLocalScreenShare || isStoppingScreenShare) {
           publication.track?.stop();
@@ -4555,6 +4614,11 @@ const setupRoomListeners = (activeRoom: Room) => {
       scheduleCallAudioRecovery(activeRoom);
     })
     .on(RoomEvent.Reconnected, () => {
+      if (linuxTauri) {
+        activeRoom.localParticipant.audioTrackPublications.forEach(
+          negotiateLocalAudio
+        );
+      }
       void callWebRtcDiagnostics.capture(activeRoom, 'reconnected', 'info');
       isRoomReconnectInProgress = false;
       if (callStatusNoticeKind.value === 'reconnecting') {
@@ -4879,7 +4943,10 @@ const connectToRoom = async (options: {
     }
 
     suppressParticipantPresenceNotifications = true;
+    const linuxTauri = isLinuxTauriLiveKit();
     const nextRoom = new Room({
+      // GStreamer может сгенерировать разные ICE-данные для секций одного SDP.
+      ...(linuxTauri ? linuxTauriLiveKitRoomOptions : {}),
       adaptiveStream: {
         pixelDensity: 'screen'
       },
@@ -4937,13 +5004,15 @@ const connectToRoom = async (options: {
       );
 
       await nextRoom.connect(config.CHAT_LIVEKIT_URL, token, {
+        // Начальное ICE-соединение WebKitGTK устанавливается до добавления медиатреков.
+        ...(linuxTauri ? { autoSubscribe: false } : {}),
         maxRetries: 3,
         peerConnectionTimeout: 20_000,
         websocketTimeout: 20_000,
-        rtcConfig:
-          iceTransportPolicy === 'relay'
-            ? { iceTransportPolicy: 'relay' }
-            : undefined
+        rtcConfig: {
+          ...(linuxTauri ? linuxTauriLiveKitRtcConfig : {}),
+          ...(iceTransportPolicy === 'relay' ? { iceTransportPolicy } : {})
+        }
       });
       callWebRtcDiagnostics.start(nextRoom);
       recordCallTelemetryEvent(
@@ -6987,11 +7056,16 @@ export const copyInvitedGroupCallLink = async () => {
 
 export const toggleMic = async () => {
   state.isMicActive = !state.isMicActive;
-  if (room) {
-    await setLocalMicrophoneEnabled(room, state.isMicActive);
-    if (state.isMicActive) {
-      scheduleCallAudioRecovery(room);
-    }
+  const activeRoom = room;
+  if (
+    !activeRoom ||
+    (isLinuxTauriLiveKit() && activeRoom.state === ConnectionState.Connecting)
+  ) {
+    return;
+  }
+  await setLocalMicrophoneEnabled(activeRoom, state.isMicActive);
+  if (room === activeRoom && state.isMicActive) {
+    scheduleCallAudioRecovery(activeRoom);
   }
 };
 

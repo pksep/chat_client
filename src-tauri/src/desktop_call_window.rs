@@ -169,6 +169,7 @@ pub fn create_main_window<R: Runtime>(app: &tauri::App<R>) -> tauri::Result<()> 
             // Доступность API также требует WebKitGTK, собранного с WebRTC.
             // RTC живёт в главном окне; включение API не выдаёт доступ к устройствам.
             settings.set_enable_webrtc(true);
+            settings.set_media_playback_requires_user_gesture(false);
             // Входящий вызов и открытие после IPC не имеют browser user activation.
             // on_new_window выше по-прежнему допускает только нашу поверхность.
             settings.set_javascript_can_open_windows_automatically(true);

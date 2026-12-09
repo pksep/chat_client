@@ -2,6 +2,7 @@ import {
   playNativeNotificationSound,
   shouldPlayNotificationSound
 } from './useNotificationSoundPolicy';
+import { resolveChatAudioSource } from './desktop-audio-source';
 
 const SOUND_INTERVAL_MS = 1500;
 let pending = false;
@@ -20,7 +21,7 @@ export const playMessageNotificationSound = async (): Promise<void> => {
     if (await playNativeNotificationSound()) return;
 
     if (!audio) {
-      audio = new Audio('/audio/new-message.mp3');
+      audio = new Audio(await resolveChatAudioSource('/audio/new-message.mp3'));
       audio.preload = 'auto';
     }
     audio.currentTime = 0;

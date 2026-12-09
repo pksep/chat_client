@@ -106,6 +106,20 @@ const isWindowsEnvironment = (): boolean => {
   );
 };
 
+const isLinuxEnvironment = (): boolean =>
+  typeof navigator !== 'undefined' && /linux/i.test(navigator.userAgent);
+
+const clearLinuxNotifications = (
+  topicId?: string,
+  kind?: 'incoming_call' | 'new_message',
+  eventId?: string | null
+) =>
+  isLinuxEnvironment()
+    ? invoke('clear_linux_notifications', { topicId, kind, eventId }).catch(
+        () => undefined
+      )
+    : Promise.resolve();
+
 const parseNotificationPayload = (
   payload?: string | TauriNotificationExtra | null
 ): TauriNotificationExtra => {
@@ -195,9 +209,9 @@ export const initTauriNotifications = async (
       onNotificationAction(parseNotificationPayload(event.payload));
     });
 
-    // Windows использует собственный toast callback. API действий плагина
+    // Windows и Linux используют собственный callback. API действий плагина
     // реализован только на мобильных платформах и не должен срывать запуск.
-    if (!isWindowsEnvironment()) {
+    if (!isWindowsEnvironment() && !isLinuxEnvironment()) {
       await onAction(notification => {
         onNotificationAction(
           (notification.extra || {}) as TauriNotificationExtra
@@ -253,6 +267,25 @@ export const showTauriNotification = async ({
 }: TauriNotificationPayload): Promise<boolean> => {
   if (!(await ensureTauriNotificationPermission())) {
     return false;
+  }
+
+  if (
+    isLinuxEnvironment() &&
+    (extra?.type === 'new_message' || extra?.type === 'incoming_call')
+  ) {
+    try {
+      if (
+        await invoke<boolean>('show_linux_notification', {
+          title,
+          body,
+          payload: extra
+        })
+      ) {
+        return true;
+      }
+    } catch (error) {
+      console.warn('Не удалось показать уведомление Linux:', error);
+    }
   }
 
   if (isWindowsEnvironment()) {
@@ -437,6 +470,7 @@ export const clearTauriMessageNotification = async (
         messagesOnly: true
       });
     } else {
+      await clearLinuxNotifications(resolvedTopicId, 'new_message', messageId);
       await removeActive([
         { id: getTauriMessageNotificationId(resolvedTopicId) }
       ]);
@@ -507,6 +541,7 @@ export const clearTauriCallNotification = async (
         callsOnly: true
       });
     } else {
+      await clearLinuxNotifications(topicId, 'incoming_call', roomId);
       await removeActive([{ id: getTauriCallNotificationId(topicId) }]);
     }
   } catch (error) {
@@ -529,6 +564,7 @@ export const clearTauriTopicNotifications = async (
         topicId
       });
     } else {
+      await clearLinuxNotifications(topicId);
       await removeActive([
         { id: getTauriMessageNotificationId(topicId) },
         { id: getTauriCallNotificationId(topicId) }
@@ -550,6 +586,7 @@ export const clearAllTauriNotifications = async (): Promise<void> => {
     if (isWindowsEnvironment()) {
       await invoke<boolean>('clear_all_windows_notifications');
     } else {
+      await clearLinuxNotifications();
       await removeAllActive();
     }
   } catch (error) {

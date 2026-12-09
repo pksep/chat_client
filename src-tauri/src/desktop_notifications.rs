@@ -24,7 +24,7 @@ pub fn build_toast_xml(title: &str, body: Option<&str>, payload: &str) -> String
     });
     let (attributes, actions) = if incoming_call {
         let mut data = data.unwrap();
-        let actions = [("accept", "Принять"), ("decline", "Отклонить")]
+        let actions = CALL_ACTIONS
             .iter()
             .map(|(action, label)| {
                 data["action"] = serde_json::Value::String(action.to_string());
@@ -50,11 +50,7 @@ pub fn build_toast_xml(title: &str, body: Option<&str>, payload: &str) -> String
         )
     } else if data.as_ref().is_some_and(is_message_notification) {
         let mut data = data.unwrap();
-        let actions = [
-            ("reply", "Ответить"),
-            ("like", "Нравится"),
-            ("read", "Прочитано"),
-        ]
+        let actions = MESSAGE_ACTIONS
         .iter()
         .map(|(action, label)| {
             data["action"] = serde_json::Value::String(action.to_string());
@@ -83,7 +79,7 @@ pub fn build_toast_xml(title: &str, body: Option<&str>, payload: &str) -> String
     )
 }
 
-fn is_message_notification(data: &serde_json::Value) -> bool {
+pub fn is_message_notification(data: &serde_json::Value) -> bool {
     data.get("type").and_then(|value| value.as_str()) == Some("new_message")
         && ["topicId", "messageId", "accountId"].iter().all(|key| {
             data.get(key)
@@ -114,3 +110,9 @@ pub fn activation_needs_window(payload: &str) -> bool {
             Some("reply" | "like" | "read")
         ))
 }
+pub const MESSAGE_ACTIONS: &[(&str, &str)] = &[
+    ("reply", "Ответить"),
+    ("like", "Нравится"),
+    ("read", "Прочитано"),
+];
+pub const CALL_ACTIONS: &[(&str, &str)] = &[("accept", "Принять"), ("decline", "Отклонить")];

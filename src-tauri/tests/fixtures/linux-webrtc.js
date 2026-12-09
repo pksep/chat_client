@@ -67,7 +67,17 @@
     );
     await progress('Отдельное окно создано');
 
-    const config = { iceServers: [], bundlePolicy: 'max-bundle' };
+    const config = {
+      // Проверяем обработку TURN-конфигурации без внешнего сервера.
+      iceServers: [
+        {
+          urls: 'turn:127.0.0.1:9?transport=udp',
+          username: 'linux-call-qa',
+          credential: 'linux-call-qa'
+        }
+      ],
+      bundlePolicy: 'max-bundle'
+    };
     sender = new RTCPeerConnection(config);
     receiver = new RTCPeerConnection(config);
     receiver.ontrack = event => receiveAudio(event.track);

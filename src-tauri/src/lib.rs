@@ -23,6 +23,8 @@ mod desktop_files;
 #[cfg(target_os = "linux")]
 mod desktop_linux_launcher;
 #[cfg(target_os = "linux")]
+mod desktop_linux_notifications;
+#[cfg(target_os = "linux")]
 mod desktop_linux_runtime;
 #[cfg(desktop)]
 mod desktop_media_permissions;
@@ -694,6 +696,10 @@ pub fn run() {
             #[cfg(desktop)]
             desktop_workspace::desktop_workspace_read_output,
             show_windows_notification,
+            #[cfg(target_os = "linux")]
+            desktop_linux_notifications::show_linux_notification,
+            #[cfg(target_os = "linux")]
+            desktop_linux_notifications::clear_linux_notifications,
             #[cfg(desktop)]
             desktop_call_toasts::desktop_call_toast_show,
             #[cfg(desktop)]
@@ -731,6 +737,8 @@ pub fn run() {
         .setup(|app| {
             #[cfg(desktop)]
             {
+                #[cfg(target_os = "linux")]
+                app.manage(desktop_linux_notifications::LinuxNotifications::default());
                 #[cfg(target_os = "linux")]
                 if let Err(error) = desktop_linux_launcher::ensure_appimage_launcher(app.handle()) {
                     eprintln!("Не удалось создать ярлык AppImage: {:?}", error.kind());
