@@ -1,0 +1,61 @@
+--- a/rice-proto/src/capi.rs
++++ b/rice-proto/src/capi.rs
+@@ -2751,7 +2751,7 @@
+ ///   server-reflexive candidates.
+ /// - `turn_len`: the number of entries in both `turn_sockets` and `turn_config`.
+ /// - `turn_sockets`: An array of local addresses for producing TURN candidates.
+-/// - `turn_config`: An array of TURN server configurations.
++/// - `turn_config`: An array of TURN server configurations owned by the caller.
+ ///
+ /// Candidates will be generated as follows (if they succeed):
+ ///
+@@ -2811,20 +2811,18 @@
+         } else {
+             &[]
+         };
++        // The caller retains ownership of the TURN configurations.
+         let turn_configs = if turn_len > 0 {
+             core::slice::from_raw_parts(turn_config, turn_len)
+-                .iter()
+-                .map(|config| RiceTurnConfig::into_rice_full(*config))
+-                .collect::<Vec<_>>()
+         } else {
+-            vec![]
++            &[]
+         };
+         let turn_servers = turn_sockets
+             .iter()
+             .zip(turn_configs.iter())
+             .map(|(socket, config)| {
+                 let turn_addr = RiceAddress::into_rice_none(*socket);
+-                (turn_addr.inner(), &config.0)
++                (turn_addr.inner(), &(**config).0)
+             })
+             .collect::<Vec<_>>();
+         debug!("turn_servers: {turn_servers:?}");
+--- a/rice-c/src/component.rs
++++ b/rice-c/src/component.rs
+@@ -117,9 +117,11 @@
+             }
+             let mut turn_sockets = vec![];
+             let mut turn_configs = vec![];
++            let mut turn_config_values = vec![];
+             for (turn_addr, config) in turn_servers.into_iter() {
+                 turn_sockets.push(const_override(turn_addr.ffi));
+-                turn_configs.push(config.into_c_full());
++                turn_configs.push(config.as_c());
++                turn_config_values.push(config);
+             }
+             AgentError::from_c(crate::ffi::rice_component_gather_candidates(
+                 self.ffi,
+--- a/rice-c/src/turn.rs
++++ b/rice-c/src/turn.rs
+@@ -207,6 +207,4 @@
+-    pub(crate) fn into_c_full(self) -> *mut crate::ffi::RiceTurnConfig {
+-        let ret = self.ffi;
+-        core::mem::forget(self);
+-        ret
++    pub(crate) fn as_c(&self) -> *mut crate::ffi::RiceTurnConfig {
++        self.ffi
+     }
+ }
