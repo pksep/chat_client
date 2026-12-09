@@ -1,4 +1,4 @@
-import { test as base } from '@playwright/test';
+import { test as base, type Page } from '@playwright/test';
 export * from '@playwright/test';
 
 // Общая граница серверной истории для UI-регрессий. Тесты протокола могут
@@ -7,6 +7,14 @@ export const test = base.extend<{ aiHistory: void; dismissDesktopInstall: boolea
   dismissDesktopInstall: [false, { option: true }],
   aiHistory: [
     async ({ page, dismissDesktopInstall }, use) => {
+      await mockAiHistory(page, dismissDesktopInstall);
+      await use();
+    },
+    { auto: true }
+  ]
+});
+
+export async function mockAiHistory(page: Page, dismissDesktopInstall = false): Promise<void> {
       if (dismissDesktopInstall) {
         await page.addInitScript(() => {
           const showModal = HTMLDialogElement.prototype.showModal;
@@ -110,8 +118,4 @@ export const test = base.extend<{ aiHistory: void; dismissDesktopInstall: boolea
         receipts.set(key, next);
         return route.fulfill({ json: next });
       });
-      await use();
-    },
-    { auto: true }
-  ]
-});
+}

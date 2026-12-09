@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import type { AgentProjectFile } from '../types/messages';
 import { showErrorNotification } from '../composables/useNotifications';
+import type { DesktopWorkspace } from './desktop-workspace';
 
 const imageTypes: Record<string, string> = {
   jpg: 'image/jpeg',
@@ -58,7 +59,7 @@ export async function renderAgentSvgPreview(file: File): Promise<File> {
   }
 }
 
-export function agentPhotoType(item: AgentProjectFile): string | undefined {
+function agentPhotoType(item: AgentProjectFile): string | undefined {
   const extension = /\.([a-z0-9]+)$/i
     .exec(item.relativePath)?.[1]
     .toLowerCase();
@@ -68,7 +69,7 @@ export function agentPhotoType(item: AgentProjectFile): string | undefined {
 }
 
 export async function readAgentOutput(
-  threadId: string,
+  workspace: DesktopWorkspace,
   item: AgentProjectFile
 ): Promise<File> {
   const name = item.path.split(/[\\/]/).at(-1) || '';
@@ -83,13 +84,11 @@ export async function readAgentOutput(
     imageType ??
     videoTypes[name.split('.').at(-1)?.toLowerCase() ?? ''] ??
     'application/octet-stream';
-  const bytes = await invoke<ArrayBuffer>(
-    imageType ? 'desktop_agent_read_image' : 'desktop_agent_read_output',
-    {
-      threadId,
-      path: item.path
-    }
-  );
+  const bytes = await invoke<ArrayBuffer>('desktop_workspace_read_output', {
+    workspaceId: workspace.id,
+    ownerId: workspace.ownerId,
+    path: item.relativePath
+  });
   if (!(bytes instanceof ArrayBuffer))
     throw new Error('Не удалось прочитать файл проекта.');
 

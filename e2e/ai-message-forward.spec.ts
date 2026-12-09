@@ -7,7 +7,7 @@ for (const tab of ['Чаты', 'Агенты']) {
   test(`Пересылка выбранных сообщений в обычный диалог, ${tab}`, async ({
     page
   }, testInfo) => {
-    await page.route('**/api/agents/generalAgent/stream*', route =>
+    await page.route(tab === 'Агенты' ? '**/desktop-workspace/stream' : '**/api/agents/generalAgent/stream*', route =>
       route.fulfill({
         contentType: 'text/event-stream',
         body: 'data: {"type":"text-delta","payload":{"text":"Получено"}}\n\ndata: {"type":"finish"}\n\n'

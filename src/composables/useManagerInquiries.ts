@@ -76,10 +76,12 @@ watch(
   [() => chatAccess.value.client, isChatAccessReady],
   ([granted, ready]): void => {
     generation++;
+    resetRefreshState();
+    loading.value = false;
     widgetSettingsAvailability.value = 'checking';
     resolved.value = ready && !granted;
     if (granted) {
-      void refreshManagerInquiries();
+      void refreshManagerInquiries({ background: true });
       return;
     }
     clearManagerRoutes();
@@ -90,13 +92,24 @@ watch(
 );
 const loading = ref(false);
 let subscribers = 0;
-let refreshPromise: Promise<void> | null = null;
+let refreshRequest: { generation: number; promise: Promise<void> } | null =
+  null;
 let generation = 0;
 let interval: ReturnType<typeof setInterval> | undefined;
 let scheduled: ReturnType<typeof setTimeout> | undefined;
 let stopWatch: (() => void) | undefined;
 let stopTopics: (() => void) | undefined;
-let lastRefreshError = '';
+const refreshError = ref('');
+const refreshing = ref(false);
+let refreshFailures = 0;
+let nextBackgroundRefreshAt = 0;
+
+function resetRefreshState(): void {
+  refreshError.value = '';
+  refreshing.value = false;
+  refreshFailures = 0;
+  nextBackgroundRefreshAt = 0;
+}
 
 const managerRequestErrorMessage = (status: number): string => {
   if (status === 403) return 'Нет доступа к разделу «Клиенты»';
@@ -105,20 +118,8 @@ const managerRequestErrorMessage = (status: number): string => {
   return 'Не удалось выполнить действие. Попробуйте ещё раз.';
 };
 
-const notifyRefreshError = (cause: unknown): void => {
-  const message =
-    cause instanceof Error ? cause.message : 'Не удалось загрузить обращения';
-
-  if (message === lastRefreshError) return;
-
-  lastRefreshError = message;
-  showErrorNotification(message, {
-    error: cause,
-    source: 'manager.inquiries.refresh'
-  });
-};
-
 function revokeManagerAccess(): void {
+  resetRefreshState();
   clearManagerRoutes();
   allowed.value = false;
   widgetSettingsAvailability.value = 'checking';
@@ -392,12 +393,16 @@ function mergeInquiry(item: ManagerInquiry) {
     inquiries.value[index] = item;
 }
 
-export async function refreshManagerInquiries(): Promise<void> {
+export async function refreshManagerInquiries(
+  options: { background?: boolean } = {}
+): Promise<void> {
   if (!authedUser.value?.id || !chatAccess.value.client) return;
-  if (refreshPromise) return refreshPromise;
+  if (refreshRequest?.generation === generation) return refreshRequest.promise;
+  if (options.background && Date.now() < nextBackgroundRefreshAt) return;
   const currentGeneration = generation;
   loading.value = !inquiries.value.length;
-  refreshPromise = (async () => {
+  refreshing.value = true;
+  const pending = (async () => {
     let accessChecked = false;
 
     try {
@@ -411,7 +416,7 @@ export async function refreshManagerInquiries(): Promise<void> {
         clearManagerRoutes();
         inquiries.value = [];
         managers.value = [];
-        lastRefreshError = '';
+        resetRefreshState();
         return;
       }
       void loadWidgetSites().catch((): void => {});
@@ -436,24 +441,35 @@ export async function refreshManagerInquiries(): Promise<void> {
           : item;
       });
       managers.value = people;
-      lastRefreshError = '';
+      resetRefreshState();
     } catch (cause) {
       if (currentGeneration !== generation) return;
 
       if (cause instanceof ManagerRequestError && cause.accessDenied) {
-        lastRefreshError = '';
+        resetRefreshState();
 
         return;
       }
 
       if (!accessChecked) widgetSettingsAvailability.value = 'unavailable';
-      notifyRefreshError(cause);
+      refreshError.value = inquiries.value.length
+        ? 'Не удалось обновить обращения. Показаны последние загруженные данные.'
+        : 'Не удалось загрузить обращения.';
+      // Ошибки фонового опроса остаются в диагностике managerRequest, но не перекрывают весь чат.
+      refreshFailures = Math.min(refreshFailures + 1, 4);
+      nextBackgroundRefreshAt =
+        Date.now() + Math.min(60_000, 10_000 * 2 ** (refreshFailures - 1));
     } finally {
-      if (currentGeneration === generation) loading.value = false;
-      refreshPromise = null;
+      if (currentGeneration === generation) {
+        loading.value = false;
+        refreshing.value = false;
+      }
+      if (refreshRequest?.generation === currentGeneration)
+        refreshRequest = null;
     }
   })();
-  return refreshPromise;
+  refreshRequest = { generation: currentGeneration, promise: pending };
+  return pending;
 }
 
 export async function loadInquiry(id: string): Promise<InquiryDetail> {
@@ -501,10 +517,9 @@ export function useManagerInboxSubscription() {
         allowed.value = false;
         resolved.value = false;
         widgetSettingsAvailability.value = 'checking';
-        lastRefreshError = '';
-        void (refreshPromise || Promise.resolve()).then(
-          refreshManagerInquiries
-        );
+        loading.value = false;
+        resetRefreshState();
+        void refreshManagerInquiries({ background: true });
       },
       { immediate: true }
     );
@@ -516,10 +531,16 @@ export function useManagerInboxSubscription() {
           .join(','),
       () => {
         clearTimeout(scheduled);
-        scheduled = setTimeout(() => void refreshManagerInquiries(), 400);
+        scheduled = setTimeout(
+          () => void refreshManagerInquiries({ background: true }),
+          400
+        );
       }
     );
-    interval = setInterval(() => void refreshManagerInquiries(), 10000);
+    interval = setInterval(
+      () => void refreshManagerInquiries({ background: true }),
+      10000
+    );
   });
   onUnmounted(() => {
     if (--subscribers > 0) return;
@@ -528,6 +549,8 @@ export function useManagerInboxSubscription() {
     clearInterval(interval);
     clearTimeout(scheduled);
     generation++;
+    loading.value = false;
+    resetRefreshState();
     clearManagerRoutes();
     inquiries.value = [];
     managers.value = [];
@@ -549,6 +572,8 @@ export function useManagerInquiries() {
       () => widgetSettingsAvailability.value
     ),
     loading,
+    refreshing,
+    refreshError,
     byTopic: computed(
       () => new Map(inquiries.value.map(item => [item.topic_id, item]))
     ),

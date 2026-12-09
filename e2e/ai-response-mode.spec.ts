@@ -53,14 +53,7 @@ test('раздел агентов доступен только в настол�
       isTauri: { value: true, configurable: true },
       __TAURI_INTERNALS__: { configurable: true, value: {
         metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
-        invoke: async (command: string): Promise<null> => {
-            if (command === 'desktop_agent_models') {
-              (window as any).agentModelRequests =
-                ((window as any).agentModelRequests || 0) + 1;
-              throw 'Для локального агента не настроено подключение к ИИ.';
-            }
-            return null;
-          },
+        invoke: async (): Promise<null> => null,
         transformCallback: (): number => 0,
         unregisterCallback: (): void => {}
       } }
@@ -84,23 +77,10 @@ test('раздел агентов доступен только в настол�
     ).toHaveCount(0);
     const model = page.locator('.ai-composer-settings__trigger:visible');
     await expect(model).toHaveAttribute('title', 'Модель А');
-    expect(
-      await page.evaluate(() => (window as any).agentModelRequests || 0)
-    ).toBe(0);
     await agents.click();
-    await model.click();
-    await expect(
-      page
-        .getByRole('alert')
-        .filter({ hasText: 'Для локального агента не настроено' })
-    ).toBeVisible();
+    await expect(model).toHaveAttribute('title', 'Модель А');
     await tabs.getByRole('tab', { name: 'Чаты', exact: true }).click();
     await expect(model).toHaveAttribute('title', 'Модель А');
-    await expect(
-      page
-        .getByRole('alert')
-        .filter({ hasText: 'Для локального агента не настроено' })
-    ).toHaveCount(0);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/' + organizationQuery);

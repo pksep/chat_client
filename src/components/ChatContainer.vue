@@ -465,10 +465,9 @@ const {
   open: openAiInfo,
   close: closeAiInfo
 } = useAiConversationInfo();
-const { isVoiceModeOpen: isAiVoiceCallActive, activeSessionId: aiSessionId } =
-  useAiAssistant();
+const { activeSessionId: aiSessionId } = useAiAssistant();
 const shouldShowHeader = computed(
-  () => state.isActiveHeader || isCallActive.value || isAiVoiceCallActive.value
+  () => state.isActiveHeader || isCallActive.value
 );
 
 const users = computed(() => getUsersList());

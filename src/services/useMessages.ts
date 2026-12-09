@@ -72,7 +72,7 @@ import {
 } from './useShadowChatSync';
 import type { ShadowReadStateValue } from './useShadowChatSync';
 import { isUnreadTrackableMessageForUser } from '../utils/messageTracking';
-import { compareMessages, getMessageTimestamp } from '../utils/messageOrder';
+import { getMessageTimestamp, sortMessages } from '../utils/messageOrder';
 import { parseMessageEx } from '../utils/messageReplyQuote';
 import { mergeMessageSnapshots } from '../utils/merge-message-snapshots';
 import { mergeMessageReceipts } from '../utils/message-delivery-status';
@@ -1352,11 +1352,11 @@ const updateTopicMessageStores = (
   const existingVisibleMessages = messagesStore[topicId] || [];
   const nextFullMessages = applyReactionOverlaysToMessages(
     topicId,
-    [...transform([...existingFullMessages])].sort(compareMessages)
+    sortMessages(transform([...existingFullMessages]))
   );
   const nextVisibleMessages = applyReactionOverlaysToMessages(
     topicId,
-    [...transform([...existingVisibleMessages])].sort(compareMessages)
+    sortMessages(transform([...existingVisibleMessages]))
   );
 
   replaceFullMessagesForTopic(topicId, nextFullMessages);
@@ -2633,14 +2633,16 @@ export const saveMessagesToLocal = (
   }
   const sortedMessages = applyReactionOverlaysToMessages(
     topicId,
-    dedupeMessagesForTopic(filteredMessages).sort(compareMessages)
+    sortMessages(dedupeMessagesForTopic(filteredMessages))
   );
   const visibleSource = opts?.visibleMessages
     ? applyReactionOverlaysToMessages(
         topicId,
-        dedupeMessagesForTopic(
-          filterDeletedMessagesForTopic(topicId, opts.visibleMessages)
-        ).sort(compareMessages)
+        sortMessages(
+          dedupeMessagesForTopic(
+            filterDeletedMessagesForTopic(topicId, opts.visibleMessages)
+          )
+        )
       )
     : sortedMessages;
   const boundedMessages = clampMessagesForUi(

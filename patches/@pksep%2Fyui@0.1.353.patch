@@ -11,7 +11,6 @@ diff --git a/node_modules/@pksep/yui/.bun-tag-f160bfd1f0cfa405 b/.bun-tag-f160bf
 new file mode 100644
 index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
 diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
-index 237a4b0119319a49fdfc364e3d967fd661d221ea..0bf07c9205f60b5569c4f636fcac3c245114c875 100644
 --- a/dist/sep-yui.mjs
 +++ b/dist/sep-yui.mjs
 @@ -10826,7 +10826,7 @@ const aAg = ["data-testid"], dAg = ["data-testid"], cAg = ["open", "data-testid"
@@ -134,3 +133,88 @@ index 237a4b0119319a49fdfc364e3d967fd661d221ea..0bf07c9205f60b5569c4f636fcac3c24
                        onClick: td
                      }, [
                        mg(Ug, {
+@@ -120669,6 +120689,7 @@
+   props: /* @__PURE__ */ Si({
+     stickers: {},
+     attachmentDraftKey: {},
++    attachmentCaptionBusy: { type: Boolean },
+     layout: {},
+     suspended: { type: Boolean },
+     attachmentMode: {},
+@@ -121280,6 +121301,7 @@
+         z.files.map((O) => Bn(O))
+       ), eA(z.files, z.onlyMedia);
+     }, id = () => {
++      if (e.attachmentCaptionBusy) return;
+       gI != null && gI.value && (o("unmount-send", {
+         content: gI.value.getHTML(),
+         files: W.value.length ? Yn(W.value) : void 0,
+@@ -121651,6 +121673,7 @@
+       addSpanLink: q,
+       focus: Rl,
+       editor: gI,
++      attachmentCaptionOpen: gg(() => G.value && !et.value && !e.suspended),
+       emitAttachFiles: vi,
+       queueAttachFiles: eA,
+       preloadEmojiPicker: em
+@@ -122156,8 +122179,11 @@
+                       _: 1
+                     }, 8, ["type", "size"])) : yg("", !0)
+                   ]),
++                  !et.value && z.$slots["attachment-right-action"] ? (v(), _("div", TrI, [
++                    rI(z.$slots, "attachment-right-action")
++                  ])) : yg("", !0),
+                   mg(SI, {
+-                    disabled: pg.value,
++                    disabled: pg.value || e.attachmentCaptionBusy,
+                     class: "toolbar-button right",
+                     size: P(tC).small,
+                     onClick: id
+diff --git a/dist/components/ContentEditor/ContentEditor.vue.d.ts b/dist/components/ContentEditor/ContentEditor.vue.d.ts
+--- a/dist/components/ContentEditor/ContentEditor.vue.d.ts
++++ b/dist/components/ContentEditor/ContentEditor.vue.d.ts
+@@ -10,6 +10,9 @@
+     attachmentDraftKey: {
+         type: import('vue').PropType<string>;
+     };
++    attachmentCaptionBusy: {
++        type: import('vue').PropType<boolean>;
++    };
+     layout: {
+         type: import('vue').PropType<"auto" | "desktop">;
+     };
+@@ -125,6 +128,7 @@
+ }>, {
+     addSpanLink: (content: string, attrs?: Record<string, string>) => void;
+     focus: () => void;
++    attachmentCaptionOpen: import('vue').ComputedRef<boolean>;
+     editor: import('vue').ShallowRef<import('@tiptap/vue-3').Editor | undefined, import('@tiptap/vue-3').Editor | undefined>;
+     emitAttachFiles: (files: FileList | File[], onlyMedia?: boolean) => Promise<void>;
+     queueAttachFiles: (files: FileList | File[], onlyMedia: boolean) => Promise<void>;
+@@ -143,6 +147,9 @@
+     attachmentDraftKey: {
+         type: import('vue').PropType<string>;
+     };
++    attachmentCaptionBusy: {
++        type: import('vue').PropType<boolean>;
++    };
+     layout: {
+         type: import('vue').PropType<"auto" | "desktop">;
+     };
+diff --git a/dist/components/ContentEditor/interfaces/content-editor.d.ts b/dist/components/ContentEditor/interfaces/content-editor.d.ts
+--- a/dist/components/ContentEditor/interfaces/content-editor.d.ts
++++ b/dist/components/ContentEditor/interfaces/content-editor.d.ts
+@@ -18,11 +18,13 @@
+     'mobile-trailing-action'?: () => unknown;
+     'desktop-left-action'?: () => unknown;
+     'desktop-right-action'?: () => unknown;
++    'attachment-right-action'?: () => unknown;
+ }
+ export interface IContentEditorProps {
+     stickers?: readonly IStickerPickerItem[];
+     /** Разделяет несохранённые вложения разных черновиков в одном экземпляре редактора. */
+     attachmentDraftKey?: string;
++    attachmentCaptionBusy?: boolean;
+     /** Keeps the full toolbar in narrow embedded surfaces. Default: responsive. */
+     layout?: 'auto' | 'desktop';
+     /** Hides attachment dialogs while an embedding surface is collapsed. Keeps files. */

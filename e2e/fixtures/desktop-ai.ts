@@ -49,23 +49,10 @@ export async function openDesktopAi(page: Page): Promise<void> {
           unregisterCallback: (): void => {},
           invoke: async (
             command: string,
-            args: { attachments?: unknown } = {}
+            args: { previousDirectory?: string } = {}
           ): Promise<unknown> => {
             if (command === 'get_telemetry_os') return 'windows';
-            if (command === 'desktop_agent_models') return { models: [] };
-            if (command === 'desktop_agent_pick_directory')
-              return {
-                directory: 'C:/Projects/Example',
-                sessionId: 'image-test',
-                configOptions: []
-              };
-            if (command === 'desktop_agent_prompt') {
-              sessionStorage.setItem(
-                'test-agent-images',
-                JSON.stringify(args.attachments)
-              );
-              return { stopReason: 'end_turn', responseText: 'Получено' };
-            }
+            if (command === 'desktop_workspace_pick') return args.previousDirectory ? 'C:/Projects/Other' : 'C:/Projects/Example';
             return null;
           }
         }

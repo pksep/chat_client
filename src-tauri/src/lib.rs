@@ -1,7 +1,5 @@
 #[cfg(desktop)]
-mod desktop_agent;
-#[cfg(desktop)]
-mod desktop_agent_process;
+mod desktop_workspace;
 
 use serde::Serialize;
 use std::process::Command;
@@ -213,10 +211,8 @@ fn desktop_restart<R: Runtime>(app: AppHandle<R>) {
 
 #[cfg(desktop)]
 #[tauri::command]
-fn desktop_update_prepare<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
-    desktop_files::desktop_update_prepare()?;
-    app.state::<std::sync::Arc<desktop_agent::DesktopAgentState>>()
-        .ensure_idle_for_update()
+fn desktop_update_prepare() -> Result<(), String> {
+    desktop_files::desktop_update_prepare()
 }
 
 #[cfg(desktop)]
@@ -610,9 +606,7 @@ pub fn run() {
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
     let builder = builder
-        .manage(std::sync::Arc::new(
-            desktop_agent::DesktopAgentState::default(),
-        ))
+        .manage(desktop_workspace::DesktopWorkspaceState::default())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .manage(desktop_media_permissions::DesktopMediaPermissions::default())
@@ -690,29 +684,15 @@ pub fn run() {
             desktop_screen_capture::desktop_screen_capture_stop,
             desktop_screen_capture::desktop_screen_capture_ack,
             #[cfg(desktop)]
-            desktop_agent::desktop_agent_models,
+            desktop_workspace::desktop_workspace_pick,
             #[cfg(desktop)]
-            desktop_agent::desktop_agent_translate_notes,
+            desktop_workspace::desktop_workspace_restore,
             #[cfg(desktop)]
-            desktop_agent::desktop_agent_pick_directory,
+            desktop_workspace::desktop_workspace_close,
             #[cfg(desktop)]
-            desktop_agent::desktop_agent_resume_directory,
+            desktop_workspace::desktop_workspace_execute,
             #[cfg(desktop)]
-            desktop_agent::desktop_agent_configure,
-            #[cfg(desktop)]
-            desktop_agent::desktop_agent_prompt,
-            #[cfg(desktop)]
-            desktop_agent::desktop_agent_read_image,
-            #[cfg(desktop)]
-            desktop_agent::desktop_agent_read_output,
-            #[cfg(desktop)]
-            desktop_agent::desktop_agent_cancel,
-            #[cfg(desktop)]
-            desktop_agent::desktop_agent_answer_permission,
-            #[cfg(desktop)]
-            desktop_agent::desktop_agent_disconnect,
-            #[cfg(desktop)]
-            desktop_agent::desktop_agent_reset,
+            desktop_workspace::desktop_workspace_read_output,
             show_windows_notification,
             #[cfg(desktop)]
             desktop_call_toasts::desktop_call_toast_show,
@@ -810,11 +790,6 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("Не удалось создать приложение Tauri")
         .run(|_app, _event| {
-            #[cfg(desktop)]
-            if matches!(_event, tauri::RunEvent::Exit) {
-                _app.state::<std::sync::Arc<desktop_agent::DesktopAgentState>>()
-                    .shutdown();
-            }
             #[cfg(debug_assertions)]
             if matches!(_event, tauri::RunEvent::Exit | tauri::RunEvent::ExitRequested { .. }) {
                 eprintln!("Завершение цикла Tauri: {_event:?}");

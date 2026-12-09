@@ -1,3 +1,26 @@
+## [1.65.1](https://github.com/pksep/chat_client/compare/v1.65.0...v1.65.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **chat:** restore forward order and retry pending copies ([#534](https://github.com/pksep/chat_client/issues/534)) [skip ci] ([42d85df](https://github.com/pksep/chat_client/commit/42d85dfbb95576630208d68e0ef6eec60f1013e7))
+* **manager:** back off background refresh and keep failures local ([#533](https://github.com/pksep/chat_client/issues/533)) [skip ci] ([498ee44](https://github.com/pksep/chat_client/commit/498ee44608fac457637c78aa010e2cae520af3a3))
+* **manager:** back off background refresh and keep failures local [skip ci] ([c4d1f1f](https://github.com/pksep/chat_client/commit/c4d1f1fffd3e40d2a6dc1fce32f91863b66b8537))
+
+# [1.65.0](https://github.com/pksep/chat_client/compare/v1.64.2...v1.65.0) (2026-12-08)
+
+
+### Features
+
+* use the shared SEP agent for desktop workspaces ([4cbdfa6](https://github.com/pksep/chat_client/commit/4cbdfa6e24ebfc9310ae69773d3d29729a1d9781))
+
+## [1.64.2](https://github.com/pksep/chat_client/compare/v1.64.1...v1.64.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **chat:** restore dictation in attachment captions [skip ci] ([5ca4d53](https://github.com/pksep/chat_client/commit/5ca4d53632d775c21fd510e27daa068943f4d776))
+
 ## [1.64.1](https://github.com/pksep/chat_client/compare/v1.64.0...v1.64.1) (2026-12-04)
 
 

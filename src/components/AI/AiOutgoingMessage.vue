@@ -80,8 +80,17 @@ function isLegacy(file: AiMessageAttachment): file is AiAttachmentReference {
   return !file.attachmentId && !!file.transferToken;
 }
 
+const remoteAttachments = computed(() =>
+  (props.message.attachments ?? []).map((reference, index) => {
+    const original = props.message.localFiles?.[index]?.file;
+
+    return original?.name === reference.name && original.size === reference.size &&
+      original.type === reference.contentType ? undefined : reference;
+  })
+);
+
 const legacy = computed(() =>
-  (props.message.attachments ?? []).filter(isLegacy)
+  remoteAttachments.value.filter((file): file is AiAttachmentReference => !!file && isLegacy(file))
 );
 
 function loadLegacy(file: AiAttachmentReference): Promise<string> {
@@ -151,7 +160,8 @@ const media = computed<IMedia[]>(() => {
     timestamp: props.message.timestamp ?? 0
   };
   const result: IMedia[] = [];
-  for (const [index, file] of (props.message.attachments || []).entries()) {
+  for (const [index, file] of remoteAttachments.value.entries()) {
+    if (!file) continue;
     if (file.attachmentId)
       result.push(
         aiMessageMedia(

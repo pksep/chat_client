@@ -3,6 +3,7 @@ import { isSafeAiErrorMessage } from './aiErrorMessages';
 export type MastraStreamEvent = {
   type?: string;
   runId?: string;
+  data?: unknown;
   payload?: Record<string, any>;
 };
 

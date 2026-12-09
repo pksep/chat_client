@@ -664,8 +664,13 @@
   flex-basis: 18px;
 }
 
-.ai-assistant button.toolbar-button.button-yui-kit:is(.ai-assistant__dictation-button, .ai-assistant__stop-button),
-.chat__input-editor button.toolbar-button.button-yui-kit.ai-assistant__dictation-button {
+.ai-assistant
+  button.toolbar-button.button-yui-kit:is(
+    .ai-assistant__dictation-button,
+    .ai-assistant__stop-button
+  ),
+:is(.chat__input-editor, .attach-modal__toolbar)
+  button.toolbar-button.button-yui-kit.ai-assistant__dictation-button {
   box-sizing: border-box;
   display: inline-grid;
   place-items: center;
@@ -676,21 +681,30 @@
   padding: 0;
 }
 
-:is(.ai-assistant, .chat__input-editor)
-  button.toolbar-button.button-yui-kit.ai-assistant__dictation-button:not(:disabled) {
+:is(.ai-assistant, .chat__input-editor, .attach-modal__toolbar)
+  button.toolbar-button.button-yui-kit.ai-assistant__dictation-button:not(
+    :disabled
+  ) {
   background-color: var(--table-surface-search);
   color: var(--text-secondary);
 }
 
-:is(.ai-assistant, .chat__input-editor)
-  button.toolbar-button.button-yui-kit.ai-assistant__dictation-button:not(:disabled):hover {
+:is(.ai-assistant, .chat__input-editor, .attach-modal__toolbar)
+  button.toolbar-button.button-yui-kit.ai-assistant__dictation-button:not(
+    :disabled
+  ):hover {
   background-color: var(--action-secondary-pressed-bg);
   color: var(--text-brand);
 }
 
-:is(.ai-assistant, .chat__input-editor)
-  button.toolbar-button.button-yui-kit.ai-assistant__dictation-button[data-dictation-phase='recording']:not(:disabled),
-.ai-assistant button.toolbar-button.button-yui-kit.ai-assistant__stop-button:not(:disabled) {
+:is(.ai-assistant, .chat__input-editor, .attach-modal__toolbar)
+  button.toolbar-button.button-yui-kit.ai-assistant__dictation-button[data-dictation-phase='recording']:not(
+    :disabled
+  ),
+.ai-assistant
+  button.toolbar-button.button-yui-kit.ai-assistant__stop-button:not(
+    :disabled
+  ) {
   background-color: var(--action-primary-bg);
 }
 
@@ -1195,28 +1209,6 @@
   overflow-wrap: anywhere;
 }
 
-.ai-assistant__agent-approval {
-  display: grid;
-  gap: 6px;
-  padding: 10px 12px;
-  margin-block-end: 8px;
-  border: 1px solid var(--border-table);
-  border-radius: 10px;
-  background: var(--surface-overlay);
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
-}
-
-.ai-assistant__agent-approval pre {
-  max-height: 8rem;
-  overflow: auto;
-}
-
-.ai-assistant__agent-approval .ai-assistant__approval {
-  grid-column: auto;
-  justify-content: flex-end;
-}
-
 @keyframes ai-thinking {
   50% {
     opacity: 0.35;
@@ -1397,150 +1389,6 @@
 .ai-assistant__composer .v3-emojis button.ai-assistant__emoji--dragging {
   cursor: grabbing;
   opacity: 0.65;
-}
-
-.ai-assistant__voice-overlay {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  z-index: 20;
-  display: grid;
-  grid-template-rows: 1fr auto;
-  place-items: center;
-  width: min(700px, calc(100vw - 56px));
-  height: min(570px, calc(100vh - 56px));
-  padding: 55px 35px 9px;
-  border-radius: 25px;
-  background: var(--surface-overlay);
-  border: 0.5px solid var(--border-table);
-  box-shadow: 0 12px 42px rgb(28 38 53 / 9%);
-  transform: translate(-50%, -50%);
-  transition: all 0.2s ease;
-}
-
-.ai-assistant__voice-minimize {
-  position: absolute;
-  top: 18px;
-  right: 18px;
-  z-index: 2;
-}
-
-.ai-assistant__voice-notice {
-  position: absolute;
-  right: 24px;
-  bottom: 88px;
-  left: 24px;
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.4;
-  text-align: center;
-}
-
-.ai-assistant__voice-visual {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 220px;
-  height: 220px;
-  isolation: isolate;
-}
-
-.ai-assistant__voice-orb {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  display: grid;
-  place-items: center;
-  width: 156px;
-  height: 156px;
-  border: 0;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle at 35% 28%,
-    #ffffffcc 0%,
-    #9cbeff38 52%,
-    #548cf600 100%
-  );
-  box-shadow: none;
-  transform: translate(-50%, -50%);
-  animation: ai-orb-breathe 5.6s ease-in-out infinite;
-}
-
-.ai-assistant__voice-orb::after {
-  content: '';
-  position: absolute;
-  border-radius: 50%;
-}
-
-.ai-assistant__voice-orb::before {
-  display: none;
-}
-
-.ai-assistant__voice-orb::after {
-  inset: -38px;
-  z-index: -1;
-  background: radial-gradient(
-    circle,
-    #77a6ff61 0%,
-    #9cbeff29 46%,
-    #f2f7ff00 74%
-  );
-  filter: blur(16px);
-  animation: ai-orb-halo 6.4s ease-in-out infinite;
-}
-
-.ai-assistant__voice-orb-core {
-  display: none;
-}
-
-.ai-assistant__voice-avatar {
-  z-index: 2;
-  width: 100px;
-  height: 100px;
-  filter: drop-shadow(0 16px 18px rgb(39 74 139 / 16%));
-}
-
-.ai-assistant__voice-visual--listening .ai-assistant__voice-orb {
-  animation-duration: 4.8s;
-}
-
-.ai-assistant__voice-visual--thinking .ai-assistant__voice-orb {
-  animation-duration: 3.8s;
-}
-
-.ai-assistant__voice-visual--speaking .ai-assistant__voice-orb {
-  animation-duration: 2.9s;
-}
-
-.ai-assistant__voice-visual--error .ai-assistant__voice-orb {
-  filter: saturate(0.72);
-}
-
-.ai-assistant__voice-visual--idle .ai-assistant__voice-orb {
-  opacity: 0.72;
-  filter: saturate(0.65);
-  animation-duration: 7s;
-}
-
-@keyframes ai-orb-breathe {
-  0%,
-  100% {
-    opacity: 0.82;
-    transform: translate(-50%, -50%);
-  }
-
-  50% {
-    opacity: 1;
-    transform: translate(-50%, -50%);
-  }
-}
-
-@keyframes ai-orb-halo {
-  50% {
-    opacity: 0.72;
-    transform: scale(1.06);
-  }
 }
 
 .menu-bottom-nav__ai-shell {
@@ -1820,10 +1668,7 @@
     animation: none;
   }
 
-  .ai-avatar__motion,
-  .ai-assistant__voice-orb,
-  .ai-assistant__voice-orb::before,
-  .ai-assistant__voice-orb::after {
+  .ai-avatar__motion {
     animation: none;
   }
 
@@ -2091,25 +1936,6 @@
     line-height: 20px;
   }
 
-  .ai-assistant__voice-overlay {
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    padding: 105px 24px calc(20px + env(safe-area-inset-bottom, 0px));
-    border-radius: 0;
-    box-shadow: none;
-    transform: none;
-  }
-
-  .ai-assistant__voice-actions {
-    gap: 50px;
-  }
-
-  .ai-assistant__voice-actions button {
-    width: 52px;
-    height: 52px;
-  }
 }
 
 @media screen and (width <= 480px) {

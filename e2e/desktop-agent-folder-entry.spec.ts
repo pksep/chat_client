@@ -2,7 +2,13 @@ import { expect, test } from './fixtures/ai-history';
 
 test.setTimeout(90_000);
 
-for (const outcome of ['cancel', 'error', 'connected'] as const) {
+for (const outcome of [
+  'cancel',
+  'error',
+  'connected',
+  'shared',
+  'saved'
+] as const) {
   test(`выбор папки только во вкладке агентов Tauri: ${outcome}`, async ({
     page
   }, testInfo) => {
@@ -20,6 +26,43 @@ for (const outcome of ['cancel', 'error', 'connected'] as const) {
     await page.route(api + '/auth/session', route =>
       route.fulfill({ json: { id: 'local-ui-test-user', name: 'Тест' } })
     );
+    let returnedFile: unknown;
+    if (outcome === 'shared' || outcome === 'saved') {
+      const id = '8ed14d31-cdf3-4de3-a410-90f29cd3a21e';
+      await page.route(`**/desktop-workspace/${id}/result`, route => {
+        returnedFile = route.request().postDataJSON();
+        return route.fulfill({ json: { received: true } });
+      });
+      await page.route('**/desktop-workspace/stream', route => {
+        const request = route.request().postDataJSON();
+        expect(request.requestContext.desktopWorkspaceId).toMatch(
+          /^[0-9a-f-]{36}$/
+        );
+        if (outcome === 'saved')
+          expect(request.requestContext.threadId).toBe('saved-project');
+        const event = {
+          type: 'data-desktop-workspace',
+          data: {
+            id,
+            workspaceId: request.requestContext.desktopWorkspaceId,
+            input: { operation: 'read', path: 'report.txt' }
+          }
+        };
+        return route.fulfill({
+          contentType: 'text/event-stream',
+          body: [
+            event,
+            {
+              type: 'text-delta',
+              payload: { text: 'Локальный результат получен.' }
+            },
+            { type: 'finish' }
+          ]
+            .map(chunk => `data: ${JSON.stringify(chunk)}\n\n`)
+            .join('')
+        });
+      });
+    }
     await page.addInitScript(
       ({ api, outcome }) => {
         const user = { id: 'local-ui-test-user', name: 'Тест' };
@@ -46,6 +89,28 @@ for (const outcome of ['cancel', 'error', 'connected'] as const) {
             source: 'chat_credentials'
           })
         );
+        if (outcome === 'saved') {
+          localStorage.setItem(
+            'sep:chat:ai-assistant:v1',
+            JSON.stringify({
+              sessions: [
+                {
+                  id: 'saved-project',
+                  kind: 'agent',
+                  agentOwnerId: user.id,
+                  title: 'Сохранённый проект',
+                  description: 'Тест',
+                  time: '10:00',
+                  messages: [],
+                  project: {
+                    directory: 'C:/Projects/Example',
+                    sessionId: 'retired-session'
+                  }
+                }
+              ]
+            })
+          );
+        }
         sessionStorage.setItem('menu-collapse', 'false');
         Object.defineProperties(window, {
           isTauri: { value: true, configurable: true },
@@ -60,47 +125,27 @@ for (const outcome of ['cancel', 'error', 'connected'] as const) {
               unregisterCallback: () => {},
               invoke: async (
                 command: string,
-                args: { preferredModel?: string } = {}
-              ) => {
+                args: { previousDirectory?: string } = {}
+              ): Promise<unknown> => {
                 if (command === 'get_telemetry_os') return 'windows';
-                if (command === 'desktop_agent_models')
-                  return {
-                    models: [
-                      {
-                        value: 'native-qa-model',
-                        name: 'Локальная модель',
-                        defaultEffort: 'low',
-                        efforts: [{ value: 'low', name: 'low' }]
-                      }
-                    ]
-                  };
-                if (command !== 'desktop_agent_pick_directory') return null;
+                if (command === 'desktop_workspace_execute')
+                  return { text: 'Текст локального отчёта' };
+                if (command.startsWith('desktop_agent_'))
+                  throw new Error('Устаревшая настольная команда: ' + command);
+                if (command !== 'desktop_workspace_pick') return null;
+
                 (window as any).qaFolderRequests =
                   ((window as any).qaFolderRequests || 0) + 1;
-                (window as any).qaPreferredNativeModel = args.preferredModel;
+                if (
+                  outcome === 'saved' &&
+                  args.previousDirectory !== 'C:/Projects/Example'
+                )
+                  throw new Error('Не подставлена папка сохранённого диалога.');
                 if (outcome === 'cancel') return null;
                 if (outcome === 'error')
-                  throw 'Для локального агента не настроено подключение к ИИ.';
-                return {
-                  directory: 'C:/Projects/Example',
-                  sessionId: 'qa-native-session',
-                  configOptions: [
-                    {
-                      id: 'model',
-                      category: 'model',
-                      currentValue: 'native-qa-model',
-                      options: [
-                        { value: 'native-qa-model', name: 'Локальная модель' }
-                      ]
-                    },
-                    {
-                      id: 'effort',
-                      category: 'thought_level',
-                      currentValue: 'low',
-                      options: [{ value: 'low', name: 'low' }]
-                    }
-                  ]
-                };
+                  throw 'Не удалось открыть папку проекта.';
+
+                return 'C:/Projects/Example';
               }
             }
           }
@@ -110,7 +155,8 @@ for (const outcome of ['cancel', 'error', 'connected'] as const) {
     );
 
     await page.setViewportSize({ width: 1100, height: 800 });
-    await page.goto('/ai?organization=' + encodeURIComponent(api));
+    const path = outcome === 'saved' ? '/ai/saved-project' : '/ai';
+    await page.goto(path + '?organization=' + encodeURIComponent(api));
     const assistant = page.getByTestId('AI-Assistant');
     const folder = assistant.getByRole('button', {
       name: 'Выбрать папку проекта',
@@ -122,6 +168,24 @@ for (const outcome of ['cancel', 'error', 'connected'] as const) {
     await expect(model).toHaveAttribute('title', 'Модель А', {
       timeout: 60_000
     });
+    if (outcome === 'saved') {
+      await expect(tabs.getByRole('tab', { name: 'Агенты' })).toHaveAttribute(
+        'aria-selected',
+        'true'
+      );
+      await editor.fill('Прочитай report.txt');
+      await assistant
+        .locator('.chat__input .toolbar-button.right:visible')
+        .click();
+      await expect(
+        assistant.getByText('Локальный результат получен.')
+      ).toBeVisible();
+      expect(returnedFile).toMatchObject({
+        result: { success: true, text: 'Текст локального отчёта' }
+      });
+      return;
+    }
+
     await expect(folder).toHaveCount(0);
     await expect(
       tabs.getByRole('tab', { name: 'Чаты', exact: true })
@@ -138,20 +202,14 @@ for (const outcome of ['cancel', 'error', 'connected'] as const) {
     await expect
       .poll(() => page.evaluate(() => (window as any).qaFolderRequests))
       .toBe(1);
-    expect(
-      await page.evaluate(() => (window as any).qaPreferredNativeModel)
-    ).not.toBe('model-a');
 
-    if (outcome !== 'connected') {
+    if (outcome === 'cancel' || outcome === 'error') {
       await expect(folder).toBeEnabled();
       await expect(editor).toHaveText('Черновик агента');
       await expect(agents).toHaveAttribute('aria-selected', 'true');
       if (outcome === 'error')
         await expect(
-          page.getByText(
-            'Для локального агента не настроено подключение к ИИ.',
-            { exact: true }
-          )
+          page.getByText('Не удалось открыть папку проекта.', { exact: true })
         ).toBeVisible();
       await chats.click();
       await expect(folder).toHaveCount(0);
@@ -168,7 +226,22 @@ for (const outcome of ['cancel', 'error', 'connected'] as const) {
         exact: true
       })
     ).toHaveText('Example');
-    await expect(model).toHaveAttribute('title', 'Локальная модель');
+    await expect(model).toHaveAttribute('title', 'Модель А');
+    if (outcome === 'shared') {
+      await expect(
+        assistant.getByRole('button', { name: 'Сменить папку проекта' })
+      ).toBeEnabled();
+      await editor.fill('Прочитай report.txt');
+      await assistant
+        .locator('.chat__input .toolbar-button.right:visible')
+        .click();
+      await expect(
+        assistant.getByText('Локальный результат получен.')
+      ).toBeVisible({ timeout: 20_000 });
+      expect(returnedFile).toMatchObject({
+        result: { success: true, text: 'Текст локального отчёта' }
+      });
+    }
     await expect(editor).not.toContainText('Черновик обычного ИИ-чата');
     await chats.click();
     await expect(

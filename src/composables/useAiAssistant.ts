@@ -2,7 +2,6 @@ import { chatAssistantId } from '../services/ai-agent-route';
 import { requireAiAccess, useChatAccess } from './useChatAccess';
 import { getChatAuthSession } from '../utils/stored-chat-session';
 import { getAuthUser } from './useAuth';
-import type { VoiceReplyOptions } from '../services/voiceReply';
 import {
   fetchAiResponseCatalog,
   type ResponseCatalog,
@@ -59,14 +58,13 @@ import {
   getDesktopAgentChat,
   loadDesktopAgentChat,
   persistDesktopAgentMessages,
-  resetDesktopAgentContext,
-  sendDesktopAgentPrompt,
   setDesktopAgentOption,
   type AgentOption,
   type AgentProject,
   type DesktopAgentChat,
   type DesktopAgentModel
 } from './useDesktopAgentChats';
+import { stageAiAttachments } from '../services/aiAttachments';
 
 export type AiAssistantTab = 'agents' | 'chats' | 'tasks';
 export type AiAssistantView = 'agents' | 'chat' | 'tasks';
@@ -181,19 +179,20 @@ interface MastraRuntime {
     replyTo?: AIMessageReference,
     modelInput?: string,
     onAccepted?: () => void,
-    voice?: VoiceReplyOptions,
-    localMessageId?: string
+    localMessageId?: string,
+    localFiles?: AIMessage['localFiles']
   ) => Promise<AiSubmissionResult>;
   resolveToolApproval: (
     decision: 'approve' | 'decline',
     onFinish?: () => void,
     abortSignal?: AbortSignal,
-    onAccepted?: () => void,
-    voice?: VoiceReplyOptions
+    onAccepted?: () => void
   ) => Promise<AiSubmissionResult>;
   clearMessages: () => Promise<void>;
   deleteConversation: () => Promise<void>;
   dispose: () => void;
+  stopResponse: () => void;
+  waitForHistory: () => Promise<void>;
   toggleMessagePin: (messageIndex: number) => Promise<void>;
   deleteMessages: (messageIndexes: number[]) => Promise<void>;
   editMessageAndResend: (
@@ -291,9 +290,6 @@ const hasDesktopAgentTab = computed(
 const activeTab = ref<AiAssistantTab>('chats');
 const activeView = ref<AiAssistantView>('chat');
 const activeSessionId = ref<string | null>(null);
-const isVoiceModeOpen = ref(false);
-const isVoiceModalVisible = ref(false);
-const voiceCallStartedAt = ref<number | null>(null);
 const permissionMode = ref<AiPermissionMode>(initialState.permissionMode);
 const responseMode = ref<AiResponseMode>(initialState.responseMode);
 const responseCatalog = ref<ResponseCatalog>();
@@ -437,37 +433,6 @@ const persist = (): void => {
   }
 };
 
-/** Начинает голосовой разговор или возвращает уже активный разговор на экран. */
-const startVoiceCall = (): void => {
-  if (!useChatAccess().access.value.ai) return;
-  if (activeView.value === 'agents' && !activeAgentChat.value?.connected) {
-    showErrorNotification('Сначала подключите папку проекта.');
-    return;
-  }
-  if (!isVoiceModeOpen.value) {
-    voiceCallStartedAt.value = Date.now();
-  }
-  isVoiceModeOpen.value = true;
-  isVoiceModalVisible.value = true;
-};
-
-/** Сворачивает окно, не прерывая запись, ответы и отсчёт времени. */
-const hideVoiceCall = (): void => {
-  if (isVoiceModeOpen.value) isVoiceModalVisible.value = false;
-};
-
-/** Возвращает активный голосовой разговор на экран. */
-const showVoiceCall = (): void => {
-  if (isVoiceModeOpen.value) isVoiceModalVisible.value = true;
-};
-
-/** Завершает голосовой разговор и сбрасывает его длительность. */
-const stopVoiceCall = (): void => {
-  isVoiceModeOpen.value = false;
-  isVoiceModalVisible.value = false;
-  voiceCallStartedAt.value = null;
-};
-
 watch(
   () => useChatAccess().access.value.ai,
   allowed => {
@@ -475,7 +440,6 @@ watch(
       void refreshAutomations();
       return;
     }
-    stopVoiceCall();
     for (const runtime of runtimes.values()) runtime.dispose();
     for (const stop of runtimeWatchers.values()) stop();
     runtimes.clear();
@@ -803,7 +767,7 @@ const syncSession = (sessionId: string, runtime: MastraRuntime): void => {
   if (!session) return;
 
   const pendingApproval = runtime.pendingApproval.value;
-  if (pendingApproval?.toolName.startsWith('automation_')) {
+  if (session.kind !== 'agent' && pendingApproval?.toolName.startsWith('automation_')) {
     session.kind = 'task';
   }
   const lastSourceIndex = runtime.messages.value.length - 1;
@@ -814,6 +778,7 @@ const syncSession = (sessionId: string, runtime: MastraRuntime): void => {
       message.loading &&
       !message.content.trim() &&
       !message.outputAttachments?.length &&
+      !message.projectFiles?.length &&
       !message.actionTask
     )
       return [];
@@ -840,7 +805,9 @@ const syncSession = (sessionId: string, runtime: MastraRuntime): void => {
         replyTo: message.replyTo,
         actionTask: message.actionTask,
         attachments: visibleAiMessageAttachments(message, seenAttachments),
-        outputAttachments: message.outputAttachments
+        outputAttachments: message.outputAttachments,
+        projectFiles: message.projectFiles,
+        localFiles: message.localFiles
       }
     ];
   });
@@ -894,20 +861,31 @@ const ensureRuntime = async (sessionId: string): Promise<MastraRuntime> => {
   if (pendingRuntime) return pendingRuntime;
 
   const runtimePromise = loadMastra()
-    .then(({ useMastra }) => {
+    .then(async ({ useMastra }): Promise<MastraRuntime> => {
       if (!useChatAccess().access.value.ai)
         throw new Error('Нет доступа к ИИ-ассистенту');
       const loadedRuntime = runtimes.get(sessionId);
       if (loadedRuntime) return loadedRuntime;
 
+      const session = getSession(sessionId);
+      const project = session?.kind === 'agent' ? await loadAgentSession(session) : undefined;
       const runtime = useMastra({
         agentId: chatAssistantId,
         chatId: sessionId,
+        localHistoryKey: project?.storageKey,
+        desktopWorkspace: project ? () => {
+          const id = project.project?.workspaceId;
+          return id ? { id, ownerId: project.ownerId } : undefined;
+        } : undefined,
         initializeServerHistory:
           getSession(sessionId)?.initializeServerHistory === true,
         approvalMode: permissionMode,
         responseMode,
-        resolveMessageModel
+        resolveMessageModel: project ? async (): Promise<ResponseModelSelection | undefined> => {
+          const id = project.configOptions.find(option => option.category === 'model')?.currentValue;
+          const effort = project.configOptions.find(option => option.category === 'thought_level')?.currentValue;
+          return id ? { id, ...(effort && effort !== 'default' ? { effort } : {}) } : undefined;
+        } : resolveMessageModel
       }) as MastraRuntime;
       runtimes.set(sessionId, runtime);
 
@@ -921,12 +899,18 @@ const ensureRuntime = async (sessionId: string): Promise<MastraRuntime> => {
           runtime.historyBusy,
           runtime.preparationStatus
         ],
-        () => syncSession(sessionId, runtime),
+        (): void => {
+          if (project) {
+            project.messages = runtime.messages.value;
+            project.running = runtime.messages.value.some(message => message.loading && !message.actionTask);
+          }
+          syncSession(sessionId, runtime);
+        },
         { deep: true, immediate: true }
       );
       runtimeWatchers.set(sessionId, stop);
 
-      void fetchAiConversationInfo(sessionId)
+      if (!project) void fetchAiConversationInfo(sessionId)
         .then(applyConversationInfo)
         .catch((): void => {
           // Новый диалог ещё не создан на сервере. Его сообщения сохраняются штатным протоколом.
@@ -1027,6 +1011,10 @@ watch(
 function syncAgentChat(chat: DesktopAgentChat): void {
   const session = getSession(chat.id);
   if (!session || session.kind !== 'agent') return;
+  if (chat.project?.workspaceId) {
+    session.project = chat.project;
+    return;
+  }
 
   session.messages = chat.messages.flatMap((message, index) =>
     message.loading && !message.content.trim()
@@ -1052,33 +1040,9 @@ function syncAgentChat(chat: DesktopAgentChat): void {
         ]
   );
 
-  let activity = sessionActivities[chat.id];
-  if (!activity && chat.error) {
-    beginSessionActivity(session);
-    activity = sessionActivities[chat.id];
-  }
-
-  const progress = chat.permissions.length
-    ? ACTIVITY_CONFIRMATION_REQUIRED
-    : chat.toolTitle || 'Подготавливаю ответ';
-
-  if (activity) {
-    activity.title = session.title;
-    if (chat.error) setActivityStatus(activity, 'error', chat.error);
-    else if (chat.running) {
-      setActivityStatus(
-        activity,
-        chat.permissions.length ? 'attention' : 'running',
-        progress
-      );
-    }
-  }
-
   const last = session.messages.findLast(message => message.text.trim());
   session.project = chat.project ?? undefined;
-  session.description = shorten(
-    chat.error || (chat.running ? progress : last?.text || 'Новый чат')
-  );
+  session.description = shorten(last?.text || 'Новый чат');
   session.time = last?.time ?? session.time;
 }
 
@@ -1087,14 +1051,7 @@ function observeAgentChat(chat: DesktopAgentChat): void {
   observedAgentChats.set(
     chat.id,
     watch(
-      () => [
-        chat.messages,
-        chat.project,
-        chat.running,
-        chat.toolTitle,
-        chat.permissions.length,
-        chat.error
-      ],
+      () => [chat.messages, chat.project],
       (): void => syncAgentChat(chat),
       { deep: true, immediate: true }
     )
@@ -1142,7 +1099,9 @@ async function chooseAgentDirectory(
       return;
 
     const current = previous ? await loadAgentSession(previous) : undefined;
-    // Текущий процесс держит папку и модель до конца запроса.
+    if (current?.messages.some(message => message.pendingToolApproval))
+      throw new Error('Подтвердите или отклоните действие перед сменой папки.');
+    // Папка активного запроса остаётся доступной до завершения работы.
     reuseChat = Boolean(current && !current.running && !current.busy);
     chat =
       reuseChat && current
@@ -1153,7 +1112,6 @@ async function chooseAgentDirectory(
     const project = await connectDesktopAgentChat(
       chat,
       preferredAgentModel.value,
-      () => permissionMode.value === 'automatic',
       { previousDirectory: current?.project?.directory }
     );
     if (!project) return;
@@ -1185,6 +1143,7 @@ async function chooseAgentDirectory(
       observeAgentChat(chat);
     }
     await applyAgentPreference(chat);
+    await (await ensureRuntime(chat.id)).waitForHistory();
 
     return chat;
   } finally {
@@ -1276,50 +1235,43 @@ async function sendAgentMessage(
   if (activeSessionId.value !== chat.id) return null;
   if (chat.busy || chat.running) return null;
 
-  if (!chat.connected) {
+  if (!chat.connected || !chat.project?.workspaceId) {
     if (!chat.project) throw new Error('Сначала подключите папку проекта.');
 
-    await connectDesktopAgentChat(
+    const connection = await connectDesktopAgentChat(
       chat,
       preferredAgentModel.value,
-      (): boolean => permissionMode.value === 'automatic',
       { savedProject: chat.project }
     );
-    if (!chat.connected || activeSessionId.value !== chat.id) return null;
-  }
-
-  let previousMessages: AIMessage[] | undefined;
-  if (editId) {
-    const index = chat.messages.findIndex(
-      message => message.id === editId && message.role === 'user'
-    );
-    if (index < 0) return null;
-    previousMessages = chat.messages.slice(0, index);
-    await resetDesktopAgentContext(chat);
+    if (!connection || !chat.connected || activeSessionId.value !== chat.id) return null;
   }
 
   await applyAgentPreference(chat);
-  if (activeSessionId.value !== chat.id) return null;
+  const runtime = await ensureRuntime(chat.id);
+  const modelInput = buildVisibleInput(text, []);
+  if (!modelInput && files.length === 0) return null;
 
-  const result = await sendDesktopAgentPrompt(
-    chat,
-    text,
-    files,
-    replyTo,
-    (): void => {
-      beginSessionActivity(session);
-      onAccepted?.();
-    },
-    previousMessages
-  );
-  const activity = sessionActivities[chat.id];
-  if (result.accepted && activity) {
-    if (chat.error) setActivityStatus(activity, 'error', chat.error);
-    else if (result.cancelled)
-      setActivityStatus(activity, 'attention', 'Ответ остановлен');
-    else setActivityStatus(activity, 'success', 'Ответ готов');
+  const attachments = files.length ? await stageAiAttachments(files) : [];
+  if (activeSessionId.value !== chat.id) return null;
+  const message = buildVisibleInput(text, attachments);
+  beginSessionActivity(session);
+  chat.startedAt = Date.now();
+  try {
+    if (editId) {
+      const index = getRuntimeMessageIndex(chat.id, editId, runtime);
+      if (index >= 0) await runtime.editMessageAndResend(index, message, attachments, replyTo, onAccepted);
+      return null;
+    }
+
+    const decision = approvalDecisionFromMessage(message);
+    const result = decision && runtime.pendingApproval.value
+      ? await runtime.resolveToolApproval(decision, undefined, undefined, onAccepted)
+      : await runtime.sendMessage(message, undefined, undefined, attachments, replyTo, undefined, onAccepted, undefined, files.map(file => ({ file })));
+    return result.responseText;
+  } finally {
+    chat.startedAt = null;
+    syncSession(chat.id, runtime);
   }
-  return result.responseText;
 }
 
 const activeTask = computed(
@@ -1353,11 +1305,8 @@ const activeTitle = computed((): string => {
 });
 
 const isThinking = computed(() => {
-  if (activeView.value === 'agents') {
-    return !!(
-      activeAgentChat.value?.running || activeAgentChat.value?.loadingHistory
-    );
-  }
+  if (activeAgentChat.value?.loadingHistory) return true;
+
   const runtime = activeRuntime.value;
   return Boolean(
     (activeSessionId.value && pendingMessages.has(activeSessionId.value)) ||
@@ -1370,24 +1319,21 @@ const isThinking = computed(() => {
 });
 
 const preparationStatus = computed(() => {
-  if (activeView.value === 'agents') {
-    return activeAgentChat.value?.loadingHistory
-      ? 'Загружаю историю'
-      : activeAgentChat.value?.toolTitle || 'Подготавливаю ответ';
-  }
-  return activeRuntime.value?.isInitializing.value ||
+  return activeAgentChat.value?.loadingHistory ||
+    activeRuntime.value?.isInitializing.value ||
     pendingVisibleMessage.value
     ? 'Загружаю историю'
     : activeRuntime.value?.preparationStatus.value || 'Подготавливаю ответ';
 });
+
+function stopAgentResponse(): void {
+  const chat = activeAgentChat.value;
+  if (chat) runtimes.get(chat.id)?.stopResponse();
+}
 const conversationError = computed((): string | null => {
-  const isAgent = activeView.value === 'agents';
-  const messages = isAgent
-    ? activeAgentChat.value?.messages
-    : activeRuntime.value?.messages.value;
-  const error = isAgent
-    ? activeAgentChat.value?.error
-    : activeRuntime.value?.lastError.value;
+  const runtime = activeRuntime.value;
+  const messages = runtime?.messages.value;
+  const error = runtime?.lastError.value;
   if (!error) return null;
 
   const lastMessage = messages?.at(-1);
@@ -1424,8 +1370,7 @@ const setViewedSession = (sessionId: string | null): void => {
   if (previous !== sessionId && previous) {
     const activity = sessionActivities[previous];
     const awaitingApproval =
-      runtimes.get(previous)?.pendingApproval.value ||
-      getDesktopAgentChat(previous)?.permissions.length;
+      runtimes.get(previous)?.pendingApproval.value;
 
     if (
       activity?.status === 'running' ||
@@ -1524,6 +1469,7 @@ const selectSession = (sessionId: string): void => {
           if (activeSessionId.value === sessionId && chat.connected) {
             await applyAgentPreference(chat);
           }
+          if (chat.project?.workspaceId) await ensureRuntime(chat.id);
         })
       : ensureRuntime(sessionId);
   void history.catch(error => {
@@ -1630,8 +1576,7 @@ const sendMessage = async (
   attachments: AiAttachmentReference[] = [],
   replyTo?: AIMessageReference,
   modelInput?: string,
-  onAccepted?: () => void,
-  voice?: VoiceReplyOptions
+  onAccepted?: () => void
 ): Promise<string | null> => {
   const submittedView = activeView.value;
   if (submittedView === 'agents') {
@@ -1652,9 +1597,7 @@ const sendMessage = async (
       activeView.value !== submittedView
     )
       return null;
-    const approvalDecision = voice
-      ? null
-      : approvalDecisionFromMessage(visibleInput);
+    const approvalDecision = approvalDecisionFromMessage(visibleInput);
     if (approvalDecision && runtime.pendingApproval.value) {
       if (isThinking.value) return null;
 
@@ -1713,7 +1656,6 @@ const sendMessage = async (
       replyTo,
       modelInput,
       onAccepted,
-      voice,
       localMessageId
     );
     return result.responseText;
@@ -1737,8 +1679,7 @@ const sendSuggestedPrompt = async (
 
 const updateApproval = async (
   messageId: string,
-  state: 'approved' | 'rejected',
-  voice?: VoiceReplyOptions
+  state: 'approved' | 'rejected'
 ): Promise<string | null> => {
   const sessionId = activeSessionId.value;
   if (!sessionId) return null;
@@ -1749,11 +1690,7 @@ const updateApproval = async (
   approvalStates[messageId] = state;
   syncSession(sessionId, runtime);
   const result = await runtime.resolveToolApproval(
-    state === 'approved' ? 'approve' : 'decline',
-    undefined,
-    undefined,
-    undefined,
-    voice
+    state === 'approved' ? 'approve' : 'decline'
   );
   await refreshAutomations();
 
@@ -1764,7 +1701,7 @@ const updateApproval = async (
 const toggleMessagePin = async (messageId: string): Promise<void> => {
   const sessionId = activeSessionId.value;
   if (!sessionId || isThinking.value) return;
-  if (activeSession.value?.kind === 'agent') {
+  if (activeSession.value?.kind === 'agent' && !activeSession.value.project?.workspaceId) {
     const chat = await loadAgentSession(activeSession.value);
     const message = chat.messages.find(item => item.id === messageId);
     if (message) {
@@ -1786,10 +1723,8 @@ const toggleMessagePin = async (messageId: string): Promise<void> => {
 const deleteMessages = async (messageIds: string[]): Promise<void> => {
   const sessionId = activeSessionId.value;
   if (!sessionId || isThinking.value || messageIds.length === 0) return;
-  if (activeSession.value?.kind === 'agent') {
+  if (activeSession.value?.kind === 'agent' && !activeSession.value.project?.workspaceId) {
     const chat = await loadAgentSession(activeSession.value);
-    await resetDesktopAgentContext(chat);
-    await applyAgentPreference(chat);
     chat.messages = chat.messages.filter(
       message => !message.id || !messageIds.includes(message.id)
     );
@@ -1864,6 +1799,7 @@ const deleteSession = async (sessionId: string): Promise<void> => {
       const chat = await loadAgentSession(session);
       if (chat.busy || chat.running)
         throw new Error('Дождитесь завершения операции.');
+      if (chat.project?.workspaceId) await (await ensureRuntime(sessionId)).deleteConversation();
       chat.messages = [];
       await persistDesktopAgentMessages(chat);
       await discardDesktopAgentChat(chat);
@@ -2022,16 +1958,13 @@ const selectTask = (taskId: string): string | null => {
 const clearSession = async (sessionId: string): Promise<void> => {
   const session = getSession(sessionId);
   if (!session) return;
-  if (session.kind === 'agent') {
+  if (session.kind === 'agent' && !session.project?.workspaceId) {
     try {
       const chat = await loadAgentSession(session);
       if (chat.busy || chat.running)
         throw new Error('Дождитесь завершения операции.');
-      await resetDesktopAgentContext(chat);
-      await applyAgentPreference(chat);
       chat.messages = [];
       await persistDesktopAgentMessages(chat);
-      chat.error = null;
       delete sessionActivities[sessionId];
     } catch (error) {
       showErrorNotification(getAiErrorMessage(error));
@@ -2123,6 +2056,7 @@ export const useAiAssistant = () => {
     setAgentModel,
     setAssistantEffort,
     sendAgentMessage,
+    stopAgentResponse,
     visibleMessages,
     activeTask,
     isActiveTaskSession,
@@ -2133,15 +2067,8 @@ export const useAiAssistant = () => {
     taskBusy,
     resolveActionTask,
     backgroundActivities,
-    isVoiceModeOpen,
-    isVoiceModalVisible,
-    voiceCallStartedAt,
     permissionMode,
     responseMode,
-    startVoiceCall,
-    hideVoiceCall,
-    showVoiceCall,
-    stopVoiceCall,
     startNewSession,
     startNewTask,
     selectSession,

@@ -53,27 +53,46 @@ const getMessageStableSortKey = (
 };
 
 export const compareMessages = (left: IMessage, right: IMessage): number => {
-  const leftEx = getOrderMetadata(left);
-  const rightEx = getOrderMetadata(right);
-  const leftBatchId = leftEx.forwardBatchId;
-  const rightBatchId = rightEx.forwardBatchId;
-
-  if (
-    typeof leftBatchId === 'string' &&
-    leftBatchId === rightBatchId &&
-    typeof leftEx.forwardBatchOrder === 'number' &&
-    typeof rightEx.forwardBatchOrder === 'number'
-  ) {
-    return leftEx.forwardBatchOrder - rightEx.forwardBatchOrder;
-  }
-
   const timeDiff = getMessageTimestamp(left) - getMessageTimestamp(right);
 
   if (timeDiff !== 0) {
     return timeDiff;
   }
 
-  return getMessageStableSortKey(left, leftEx).localeCompare(
-    getMessageStableSortKey(right, rightEx)
+  return getMessageStableSortKey(left, getOrderMetadata(left)).localeCompare(
+    getMessageStableSortKey(right, getOrderMetadata(right))
   );
+};
+
+export const sortMessages = (messages: IMessage[]): IMessage[] => {
+  messages.sort(compareMessages);
+  const batches = new Map<
+    string,
+    { index: number; order: number; message: IMessage }[]
+  >();
+  messages.forEach((message, index) => {
+    const { forwardBatchId, forwardBatchOrder } = getOrderMetadata(message);
+    if (
+      typeof forwardBatchId !== 'string' ||
+      typeof forwardBatchOrder !== 'number' ||
+      !Number.isFinite(forwardBatchOrder)
+    ) {
+      return;
+    }
+    const key = JSON.stringify([message.senderUserId, forwardBatchId]);
+    const batch = batches.get(key) ?? [];
+    batch.push({ index, order: forwardBatchOrder, message });
+    batches.set(key, batch);
+  });
+
+  // Копии занимают позиции своей группы, а сообщения между ними остаются на месте.
+  for (const batch of batches.values()) {
+    if (batch.length < 2) continue;
+    const positions = batch.map(item => item.index);
+    batch.sort((left, right) => left.order - right.order);
+    batch.forEach((item, index) => {
+      messages[positions[index]] = item.message;
+    });
+  }
+  return messages;
 };

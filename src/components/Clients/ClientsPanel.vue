@@ -99,6 +99,29 @@
       </template>
     </ChatsToolbar>
     <template v-if="!isCollapse">
+      <div
+        v-if="refreshError && allowed && !showSettings && !isManagingFolders"
+        class="clients-panel__refresh-error"
+        role="status"
+        data-testid="Clients-RefreshError"
+      >
+        <span>{{ refreshError }}</span>
+        <Tooltip
+          hint="Обновить обращения"
+          position="bottom-center"
+          type="black"
+        >
+          <Button
+            :type="ButtonTypeEnum.ghost"
+            :size="SizesEnum.little"
+            :disabled="refreshing"
+            aria-label="Обновить обращения"
+            @click="refresh()"
+          >
+            <Icon :name="IconNameEnum.refresh" :width="20" :height="20" />
+          </Button>
+        </Tooltip>
+      </div>
       <p v-if="!allowed && !loading" class="clients-panel__empty">
         Раздел недоступен для вашей роли
       </p>
@@ -124,6 +147,7 @@
         !showSettings &&
         !isManagingFolders &&
         allowed &&
+        !refreshError &&
         !loading &&
         !topics.length &&
         !isCollapse
@@ -173,6 +197,9 @@ const {
   inquiries,
   allowed,
   loading: inquiriesLoading,
+  refreshing,
+  refreshError,
+  refresh,
   widgetSettingsAvailability
 } = useManagerInquiries();
 const showSettings = ref(false);
@@ -437,5 +464,24 @@ const openTopic = (topic: ITopic) => {
   color: var(--text-secondary);
   font-size: 14px;
   padding: 10px;
+}
+.clients-panel__refresh-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.clients-panel__refresh-error > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.clients-panel__refresh-error :deep(.button-yui-kit) {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  padding: 0;
 }
 </style>

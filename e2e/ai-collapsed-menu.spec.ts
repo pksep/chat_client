@@ -76,6 +76,7 @@ test.beforeEach(async ({ page }, testInfo) => {
             sessions: [
               {
                 id: chatSessionId,
+                historyScope: JSON.stringify([organizationUrl, 'local-ui-test-user']),
                 title: 'Рабочий чат',
                 description: 'Тест',
                 time: '10:00',
@@ -1308,108 +1309,110 @@ test('Tauri открывает обычный чат, а явный выбор �
   page
 }, testInfo): Promise<void> => {
   test.skip(testInfo.project.use.isMobile, 'Проверка настольной панели ИИ');
+  const operationId = '446786d2-21f8-457c-8e59-03395e2f26c0';
+  const reply = (events: unknown[]): string =>
+    events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('');
+  let delivered = 0;
+
+  await page.route('**/response-models', route => route.fulfill({
+    json: {
+      models: [
+        { id: 'flash', name: 'DeepSeek V4.1 Flash', efforts: ['default', 'high'], defaultEffort: 'default' },
+        { id: 'pro', name: 'DeepSeek V4 Pro', efforts: [] }
+      ],
+      defaults: { quick: 'flash', advanced: 'pro' }
+    }
+  }));
+  await page.route('**/api/agents/generalAgent/stream**', route => {
+    const { requestContext } = route.request().postDataJSON();
+    expect(requestContext.desktopWorkspaceId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(requestContext.modelSelection).toEqual({ id: 'flash', effort: 'high' });
+
+    const events = requestContext.approvalMode === 'automatic'
+      ? [
+          { type: 'text-delta', payload: { text: 'Текст получен из вложения' } },
+          { type: 'finish' }
+        ]
+      : [{
+          type: 'tool-call-approval',
+          runId: 'workspace-write-run',
+          payload: {
+            toolCallId: 'workspace-write-call',
+            toolName: 'desktop_workspace_write',
+            args: { operation: 'create', path: 'test.txt', text: 'Тест' }
+          }
+        }];
+
+    if (requestContext.approvalMode === 'automatic')
+      expect(requestContext.attachments).toMatchObject([{ name: 'example.txt' }]);
+
+    return route.fulfill({ contentType: 'text/event-stream', body: reply(events) });
+  });
+  await page.route('**/api/agents/generalAgent/approve-tool-call**', route => {
+    const request = route.request().postDataJSON();
+    expect(request.toolCallId).toBe('workspace-write-call');
+
+    return route.fulfill({
+      contentType: 'text/event-stream',
+      body: reply([
+        {
+          type: 'data-desktop-workspace',
+          data: {
+            id: operationId,
+            workspaceId: request.requestContext.desktopWorkspaceId,
+            input: { operation: 'create', path: 'test.txt', text: 'Тест' }
+          }
+        },
+        { type: 'text-delta', payload: { text: 'Файл записан' } },
+        { type: 'finish' }
+      ])
+    });
+  });
+  await page.route('**/desktop-workspace/' + operationId + '/result', route => {
+    expect(route.request().postDataJSON().result).toEqual({ success: true, file: 'test.txt' });
+    delivered += 1;
+    return route.fulfill({ json: { received: true } });
+  });
+  await page.route('**/media/ai-attachments/upload-target', route => {
+    const uploadUrl = new URL('/qa-ai-upload', route.request().url()).href;
+    return route.fulfill({ json: { uploadUrl, attachmentToken: 'test-stage' } });
+  });
+  await page.route('**/qa-ai-upload', route => {
+    expect(route.request().postDataBuffer()?.toString()).toBe('Текст получен из вложения');
+    return route.fulfill({ status: 200, body: '' });
+  });
+  await page.route('**/media/ai-attachments/complete', route => route.fulfill({
+    json: {
+      name: 'example.txt',
+      contentType: 'text/plain',
+      size: Buffer.byteLength('Текст получен из вложения'),
+      transferToken: 'x'.repeat(64),
+      expiresAt: Date.now() + 60_000
+    }
+  }));
+
   await page.addInitScript((): void => {
     sessionStorage.setItem('menu-collapse', 'false');
-    const model = {
-      id: 'model',
-      category: 'model',
-      currentValue: 'opencode-go/deepseek-v4.1-flash',
-      options: [
-        {
-          value: 'opencode-go/deepseek-v4.1-flash',
-          name: 'DeepSeek V4.1 Flash'
-        },
-        { value: 'opencode-go/deepseek-v4-pro', name: 'DeepSeek V4 Pro' }
-      ]
-    };
-    const effort = {
-      id: 'effort',
-      category: 'thought_level',
-      currentValue: 'default',
-      options: [
-        { value: 'default', name: 'Default' },
-        { value: 'high', name: 'High' }
-      ]
-    };
-    let promptResult = '';
-    let pushEvent: ((event: unknown) => void) | undefined;
-    let finishPrompt: ((value: unknown) => void) | undefined;
     Object.defineProperties(window, {
       isTauri: { value: true, configurable: true },
       __TAURI_INTERNALS__: {
+        configurable: true,
         value: {
           metadata: {
             currentWindow: { label: 'main' },
             currentWebview: { label: 'main' }
           },
-          invoke: async (
-            command: string,
-            args: {
-              events?: { onmessage: (event: unknown) => void };
-              value?: string;
-              preferredModel?: string;
-              allow?: boolean;
-              configId?: string;
-              attachments?: { name: string; mimeType: string; text?: string }[];
-            } = {}
-          ): Promise<unknown> => {
-            if (command === 'desktop_agent_models') {
-              return {
-                models: model.options.map(option => ({
-                  ...option,
-                  efforts: option.value.endsWith('deepseek-v4-pro')
-                    ? []
-                    : effort.options,
-                  defaultEffort: 'default'
-                }))
-              };
-            }
-            if (command === 'desktop_agent_pick_directory') {
-              pushEvent = args.events?.onmessage;
-              if (args.preferredModel) model.currentValue = args.preferredModel;
-              return {
-                directory: 'C:/Projects/Example',
-                configOptions: structuredClone([model, effort])
-              };
-            }
-            if (command === 'desktop_agent_configure') {
-              if (args.configId === 'model')
-                model.currentValue = args.value ?? '';
-              if (args.configId === 'effort')
-                effort.currentValue = args.value ?? '';
-              return structuredClone([model, effort]);
-            }
-            if (command === 'desktop_agent_prompt') {
-              const file = args.attachments?.[0];
-              promptResult =
-                file?.name === 'example.txt' && file.mimeType === 'text/plain'
-                  ? file.text ?? ''
-                  : 'Файл записан';
-              return new Promise<unknown>(resolve => {
-                finishPrompt = resolve;
-                pushEvent?.({
-                  type: 'permission',
-                  requestId: '1',
-                  toolCall: { title: 'Создать test.txt' }
-                });
-              });
-            }
-            if (command === 'desktop_agent_answer_permission' && args.allow) {
-              pushEvent?.({
-                type: 'update',
-                update: {
-                  sessionUpdate: 'agent_message_chunk',
-                  content: { type: 'text', text: promptResult }
-                }
-              });
-              finishPrompt?.({ stopReason: 'end_turn' });
-            }
+          invoke: async (command: string): Promise<unknown> => {
+            if (command === 'desktop_workspace_pick') return 'C:/Projects/Example';
+            if (command === 'desktop_workspace_execute') return { file: 'test.txt' };
+            if (command.startsWith('desktop_agent_'))
+              throw new Error('Устаревшая настольная команда: ' + command);
+
             return 0;
           },
           transformCallback: (): number => 0,
           unregisterCallback: (): void => {}
-        },
-        configurable: true
+        }
       }
     });
   });
@@ -1512,10 +1515,13 @@ test('Tauri открывает обычный чат, а явный выбор �
   await prompt.press('Enter');
   await expect(agents.locator('.ai-assistant__conversation').getByText('Создай тестовый файл', { exact: true })).toBeVisible();
   await expect(prompt).not.toContainText('Создай тестовый файл');
-  await expect(agents.getByText('Создать test.txt')).toBeVisible();
-  await agents.getByRole('button', { name: 'Разрешить один раз' }).click();
+  const confirm = agents.getByRole('button', { name: 'Подтвердить', exact: true });
+  await expect(confirm).toBeVisible();
+  expect(delivered).toBe(0);
+  await confirm.click();
   await expect(agents.getByText('Файл записан')).toBeVisible();
-  await expect(agents.getByLabel('Запрос разрешения')).toHaveCount(0);
+  expect(delivered).toBe(1);
+  await expect(confirm).toHaveCount(0);
 
   await permission.click();
   await agents
@@ -1544,7 +1550,7 @@ test('Tauri открывает обычный чат, а явный выбор �
   ).toBeVisible();
   await attachment.locator('button.toolbar-button.right').click();
   await expect(agents.getByText('Текст получен из вложения')).toBeVisible();
-  await expect(agents.getByLabel('Запрос разрешения')).toHaveCount(0);
+  await expect(confirm).toHaveCount(0);
 
   await chatsTab.click();
   await expect(chatsTab).toHaveAttribute('aria-selected', 'true');
