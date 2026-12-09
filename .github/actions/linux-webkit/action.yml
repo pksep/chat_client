@@ -13,6 +13,8 @@ runs:
         key: linux-webrtc-ubuntu22-x64-${{ hashFiles('.github/scripts/build-linux-webkit.sh', '.github/scripts/build-linux-rtc-dependencies.sh', '.github/scripts/install-linux-webkit-build-deps.sh', '.github/scripts/librice-borrow-turn-config.patch') }}
     - uses: dtolnay/rust-toolchain@stable
       if: steps.runtime.outputs.cache-hit != 'true'
+      with:
+        components: rust-src
     - name: Build WebKitGTK with sandboxed WebRTC
       if: steps.runtime.outputs.cache-hit != 'true'
       shell: bash
