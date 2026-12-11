@@ -1377,19 +1377,22 @@ const activeTitle = computed((): string => {
   return activeSession.value?.title || 'СЭПи';
 });
 
-const isThinking = computed(() => {
+const isResponseBusy = computed<boolean>(() => {
   if (activeAgentChat.value?.loadingHistory) return true;
 
   const runtime = activeRuntime.value;
   return Boolean(
     (activeSessionId.value && pendingMessages.has(activeSessionId.value)) ||
-      runtime?.isInitializing.value ||
       runtime?.historyBusy.value ||
       runtime?.messages.value.some(
         message => message.loading && !message.actionTask
       )
   );
 });
+
+const isThinking = computed<boolean>(
+  () => isResponseBusy.value || !!activeRuntime.value?.isInitializing.value
+);
 
 const preparationStatus = computed(() => {
   return activeAgentChat.value?.loadingHistory ||
@@ -2150,6 +2153,7 @@ export const useAiAssistant = () => {
     isActiveTaskSession,
     activeTitle,
     isThinking,
+    isResponseBusy,
     preparationStatus,
     conversationError,
     taskBusy,

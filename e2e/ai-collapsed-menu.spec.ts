@@ -1393,6 +1393,12 @@ test('показывает чистый индикатор работы и тё�
   });
 
   let releaseStream: (() => void) | undefined;
+  const historyRequested = page.waitForRequest('**/conversations/' + CHAT_SESSION_ID);
+  const historyGate = Promise.withResolvers<void>();
+  await page.route('**/conversations/' + CHAT_SESSION_ID, async route => {
+    await historyGate.promise;
+    await route.fallback();
+  });
   await page.route(
     'http://127.0.0.1:4111/api/agents/generalAgent/stream',
     async route => {
@@ -1414,6 +1420,7 @@ test('показывает чистый индикатор работы и тё�
       '.ai-assistant__editor [contenteditable="true"]'
     );
     await expect(editor).toBeVisible({ timeout: 30_000 });
+    await historyRequested;
     await editor.fill('Проверь фоновый статус');
     await expect(
       page.locator('.ai-assistant__editor .toolbar-button.right:visible')
@@ -1425,6 +1432,7 @@ test('показывает чистый индикатор работы и тё�
         request.url() === 'http://127.0.0.1:4111/api/agents/generalAgent/stream'
     );
     await editor.press('Enter');
+    historyGate.resolve();
     await streamRequest;
 
     await page
@@ -1446,6 +1454,7 @@ test('показывает чистый индикатор работы и тё�
     await expect(toggle).toHaveCSS('background-color', 'rgb(96, 104, 132)');
     await expect(toggle).toHaveCSS('color', 'rgb(255, 255, 255)');
   } finally {
+    historyGate.resolve();
     releaseStream?.();
   }
 });

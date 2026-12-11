@@ -757,6 +757,7 @@ const {
   activeSession,
   pendingMessageNavigation,
   isThinking,
+  isResponseBusy,
   visibleMessages,
   preparationStatus,
   conversationError,
@@ -1137,13 +1138,17 @@ const showDictation = computed<boolean>(
       !canStopAgent.value)
 );
 
-const sendUnavailable = computed<boolean>(
-  () =>
-    isThinking.value ||
+const sendUnavailable = computed<boolean>(() => {
+  const canWaitForHistory = activeView.value === 'chat' && !editingMessage.value;
+  const busy = canWaitForHistory ? isResponseBusy.value : isThinking.value;
+
+  return (
+    busy ||
     isUploadingAttachments.value ||
     (activeView.value === 'agents' &&
       (isChoosingAgentDirectory.value || !!activeAgentChat.value?.busy))
-);
+  );
+});
 
 function handleCompactEnter(event: KeyboardEvent): void {
   if (
