@@ -746,7 +746,7 @@ test('фотография, видео, файл и стикер использ�
 }) => {
   const api = createPinFixtureApi();
   const errors = await openPinnedFixture(page, { api });
-  const base = 'http://localhost:5173/e2e/fixtures';
+  const base = new URL('/e2e/fixtures', page.url()).href;
   const messages = api.rows.slice(0, 4).map(row => ({
     ...row,
     text: '',

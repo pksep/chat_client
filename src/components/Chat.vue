@@ -96,16 +96,17 @@
         <p>Выберите чат</p>
       </div>
     </template>
-    <SliderModal
-      v-if="mediaViewer"
-      :open="mediaViewerOpen"
-      :items="mediaViewer.items"
-      :default-index="mediaViewer.index"
-      @close="closeMediaViewer"
-      @keydown.escape.stop="closeMediaViewer"
-      @touchstart.stop
-      @touchend.stop
-    />
+    <Teleport v-if="mediaViewer" to="body">
+      <SliderModal
+        :open="mediaViewerOpen"
+        :items="mediaViewer.items"
+        :default-index="mediaViewer.index"
+        @close="closeMediaViewer"
+        @keydown.escape.stop="closeMediaViewer"
+        @touchstart.stop
+        @touchend.stop
+      />
+    </Teleport>
   </section>
 </template>
 

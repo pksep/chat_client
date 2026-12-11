@@ -45,6 +45,12 @@ const file = {
   size: 1024,
   type: MediaType.File
 };
+const reply = new URLSearchParams(location.search).has('reply')
+  ? {
+      authorLabel: 'Собеседник',
+      text: 'Уточни, пожалуйста, когда исправление будет готово и можно будет проверить его в приложении.'
+    }
+  : undefined;
 const rows = [
   { id: 'photo-message', text: '<p>через скачать всё нет</p>', media: photos },
   { id: 'text-message', text: '<p>Текст для копирования</p>', media: [] },
@@ -91,6 +97,7 @@ createApp({
           messageId: row.id,
           topicId: row.topicId,
           media: row.media,
+          replyMessage: row.id === 'text-message' ? reply : undefined,
           time: '12:12',
           isRead: true,
           isMeSender: true,

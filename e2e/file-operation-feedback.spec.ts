@@ -461,6 +461,36 @@ test('время и статус подписи выровнены как у т�
   await page.screenshot({ path: test.info().outputPath('caption-320.png') });
 });
 
+test('время и статус короткого ответа остаются в правом нижнем углу', async ({
+  page
+}) => {
+  await open(page, false, '?reply');
+  const article = page.getByTestId('text-message-Article');
+  const quote = article.locator('.message-reference-reply');
+  const time = article.getByTestId('text-message-Time');
+  await expect(quote).toBeVisible();
+  await expect(time.locator('.message-status-icons')).toBeVisible();
+
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(() => (document.body.style.padding = '16px'));
+    await expect
+      .poll(() =>
+        time.evaluate(element => {
+          const bubble = element.closest('article')!;
+          const bounds = bubble.getBoundingClientRect();
+          const metadata = element.getBoundingClientRect();
+          const { paddingRight, paddingBottom } = getComputedStyle(bubble);
+          return Math.max(
+            Math.abs(bounds.right - metadata.right - parseFloat(paddingRight)),
+            Math.abs(bounds.bottom - metadata.bottom - parseFloat(paddingBottom))
+          );
+        })
+      )
+      .toBeLessThan(1);
+  }
+});
+
 test('фото и файлы показывают пометку после изменения или удаления подписи', async ({
   page
 }) => {
