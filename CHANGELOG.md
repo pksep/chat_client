@@ -1,3 +1,16 @@
+## [1.66.4](https://github.com/pksep/chat_client/compare/v1.66.3...v1.66.4) (2026-12-11)
+
+
+### Bug Fixes
+
+* **chat:** align attachment captions and Tauri startup [skip ci] ([11c436e](https://github.com/pksep/chat_client/commit/11c436ead04ade6fb6bb682b2a0761cce08f620e))
+* **chat:** align the folder management heading [skip ci] ([c7bc453](https://github.com/pksep/chat_client/commit/c7bc45315ad385f7642d619f760c44af20f820e1))
+* **chat:** align timestamps and keep desktop startup in bounds [skip ci] ([18427c9](https://github.com/pksep/chat_client/commit/18427c9d44e4264309c3c55a9ed2d6b9d297359a))
+* **chat:** exclude client inquiries from chat search [skip ci] ([928acd0](https://github.com/pksep/chat_client/commit/928acd0d3c90214b55ecfeed614d99cebf67f9f6))
+* **chat:** remove dividers under all section headers [skip ci] ([bd6636e](https://github.com/pksep/chat_client/commit/bd6636e72688344c17adb61e22fd6040ae170d04))
+* **chat:** remove the divider above chat search [skip ci] ([2178ea4](https://github.com/pksep/chat_client/commit/2178ea4e5cdb9f7362e0f12805f4e25a3f638ae7))
+* **chat:** stabilize Tauri startup and polish the web install dialog [skip ci] ([1bbc779](https://github.com/pksep/chat_client/commit/1bbc779f0d319ea811085af252557afa69855f22))
+
 ## [1.66.3](https://github.com/pksep/chat_client/compare/v1.66.2...v1.66.3) (2026-12-09)
 
 
