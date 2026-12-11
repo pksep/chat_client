@@ -1,3 +1,15 @@
+## [1.66.7](https://github.com/pksep/chat_client/compare/v1.66.6...v1.66.7) (2026-12-11)
+
+
+### Bug Fixes
+
+* **chat:** adapt the assistant to narrow windows [skip ci] ([f53a15f](https://github.com/pksep/chat_client/commit/f53a15f8a4a5602e69100d46e45175cca53c1c65))
+* **chat:** preserve fresh previews and wait for notification replies [skip ci] ([fccbd1f](https://github.com/pksep/chat_client/commit/fccbd1f1a0974128fdf89143e4f6b920317a543f))
+* **chat:** send original files when forwarding messages to the assistant ([027d4ab](https://github.com/pksep/chat_client/commit/027d4abe9f4446fc01061eed679cf35b65b11636))
+* **chat:** share folder toolbar spacing and anchor the mobile update button [skip ci] ([1f7dc6e](https://github.com/pksep/chat_client/commit/1f7dc6e78523f1738d15e3d96d65df72a2e94587))
+* **chat:** show message previews before opening agent conversations ([768c6d3](https://github.com/pksep/chat_client/commit/768c6d399f9c1a8a542d32443845ed8b45be935d))
+* **desktop:** notify on background assistant replies and open the correct conversation ([7a33a14](https://github.com/pksep/chat_client/commit/7a33a14e34d2ee65b87f757d53ce4ce60a6810e2))
+
 ## [1.66.6](https://github.com/pksep/chat_client/compare/v1.66.5...v1.66.6) (2026-12-11)
 
 
