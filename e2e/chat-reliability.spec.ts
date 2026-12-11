@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { openFixture, openTopic } from './fixtures/topic-performance-page';
 
-test('время остаётся рядом с последней строкой текста при свободном месте', async ({
+test('время входящего сообщения остаётся в правом нижнем углу', async ({
   page
 }) => {
   await openFixture(page, { count: 2 });
@@ -38,25 +38,21 @@ test('время остаётся рядом с последней строко�
 
   for (const { id } of rows) {
     const row = page.locator(`[data-message-id="${id}"]`);
-    await expect(row.locator('.message-time--flow')).toBeVisible();
-    const layout = await row.evaluate(element => {
-      const lastLine = element.querySelector(
-        '.message-content__html p:last-child'
-      )!;
-      const time = element.querySelector('[data-testid$="-TimeText"]')!;
-      const range = document.createRange();
-      range.selectNodeContents(lastLine);
-      const textRect = Array.from(range.getClientRects()).at(-1)!;
-      const timeRect = time.getBoundingClientRect();
+    const time = row.locator('.message-time');
+    await expect(time).toBeVisible();
+    await expect(time.locator('.message-status-icons')).toHaveCount(0);
+    const insets = await time.evaluate(element => {
+      const article = element.closest('article')!;
+      const bubble = article.getBoundingClientRect();
+      const metadata = element.getBoundingClientRect();
+      const { paddingRight, paddingBottom } = getComputedStyle(article);
       return {
-        gap: timeRect.left - textRect.right,
-        centerDelta: Math.abs(
-          (timeRect.bottom + timeRect.top - textRect.bottom - textRect.top) / 2
-        )
+        right: bubble.right - metadata.right - parseFloat(paddingRight),
+        bottom: bubble.bottom - metadata.bottom - parseFloat(paddingBottom)
       };
     });
-    expect(layout.gap).toBeGreaterThanOrEqual(4);
-    expect(layout.centerDelta).toBeLessThan(5);
+    expect(Math.abs(insets.right), id).toBeLessThan(1.5);
+    expect(Math.abs(insets.bottom), id).toBeLessThan(1.5);
   }
 });
 

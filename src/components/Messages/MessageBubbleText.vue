@@ -90,12 +90,6 @@
           <div
             v-if="!hasReactions"
             class="message-time message-time--inline"
-            :class="{
-              'message-time--flow':
-                !hasReplyReference &&
-                !props.linkPreview &&
-                !$slots['after-message']
-            }"
             :data-testid="`${props.dataTestid}-Time`"
           >
             <PinIcon
