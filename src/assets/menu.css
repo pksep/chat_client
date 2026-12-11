@@ -72,9 +72,13 @@
   font-size: 14px;
 }
 
+:root {
+  --chats-toolbar-gap: 10px;
+}
+
 .chats-toolbar {
   display: grid;
-  gap: 10px;
+  gap: var(--chats-toolbar-gap);
 }
 
 .chats-toolbar__headline {
@@ -143,7 +147,7 @@
   width: 100%;
   padding-left: 10px;
   display: grid;
-  gap: 10px;
+  gap: var(--chats-toolbar-gap);
 }
 
 .calls-page__content .calls-page__search-shell .search-yui-kit__input,

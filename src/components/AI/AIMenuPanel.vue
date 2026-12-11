@@ -38,7 +38,8 @@
         {{ activeAiFolder?.name || 'ИИ-Ассистент' }}
       </h2>
       <WinterDecoration
-        v-if="isMobile && !props.isCollapse && !activeAiFolder"
+        v-if="isMobile && !props.isCollapse"
+        v-show="!activeAiFolder"
         variant="mobile-menu"
       />
       <Button
@@ -104,41 +105,39 @@
       </Teleport>
     </MenuSectionHeading>
 
-    <div v-if="!props.isCollapse" class="ai-menu-panel__search-shell">
-      <MenuSearch
-        class="ai-menu-panel__search"
-        :model-value="query"
-        @update:model-value="value => (query = value)"
-      />
+    <ChatsToolbarControls v-if="isMobile && !props.isCollapse" v-model="query">
+      <template #folders>
+        <ChatFolderRail
+          mobile
+          tabs
+          scope="ai"
+          :folders="aiFolders"
+          :topics="[]"
+          :loading="isFoldersLoading"
+          :selected-folder-id="activeAiFolderId"
+          is-active
+          :is-managing="false"
+          @select="selectAiFolder"
+          @manage="openFolderManager"
+        >
+          <template #filters>
+            <ChatsToolbarFilters
+              :model-value="activeTab"
+              :options="sectionTabs"
+              tablist-label="Разделы ИИ"
+              data-testid="AI-MenuPanel"
+              @update:model-value="handleTab"
+            />
+          </template>
+        </ChatFolderRail>
+      </template>
+    </ChatsToolbarControls>
+    <div v-else-if="!props.isCollapse" class="ai-menu-panel__search-shell">
+      <MenuSearch v-model="query" class="ai-menu-panel__search" />
     </div>
 
-    <ChatFolderRail
-      v-if="isMobile && !props.isCollapse"
-      mobile
-      tabs
-      scope="ai"
-      :folders="aiFolders"
-      :topics="[]"
-      :loading="isFoldersLoading"
-      :selected-folder-id="activeAiFolderId"
-      is-active
-      :is-managing="false"
-      @select="selectAiFolder"
-      @manage="openFolderManager"
-    >
-      <template #filters>
-        <ChatsToolbarFilters
-          :model-value="activeTab"
-          :options="sectionTabs"
-          tablist-label="Разделы ИИ"
-          data-testid="AI-MenuPanel"
-          @update:model-value="handleTab"
-        />
-      </template>
-    </ChatFolderRail>
-
     <div
-      v-else-if="!props.isCollapse && !query.trim()"
+      v-if="!isMobile && !props.isCollapse && !query.trim()"
       class="ai-menu-panel__tabs"
       role="tablist"
       aria-label="Разделы ИИ"
@@ -573,6 +572,7 @@ import type {
 import ChatFoldersPanel from '../Menu/ChatFoldersPanel.vue';
 import ChatFolderRail from '../Menu/ChatFolderRail.vue';
 import ChatsToolbarFilters from '../Menu/ChatsToolbarFilters.vue';
+import ChatsToolbarControls from '../Menu/ChatsToolbarControls.vue';
 import TopicFolderContextMenu from '../ContactList/TopicFolderContextMenu.vue';
 import {
   Button,

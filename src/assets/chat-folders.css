@@ -467,10 +467,6 @@
   height: 24px;
 }
 
-.chats-toolbar--with-folders {
-  gap: 10px;
-}
-
 .chats-toolbar__folders {
   min-width: 0;
 }
@@ -1153,7 +1149,7 @@ dialog.chat-folder-delete-modal .confirm__modal__title {
     content: none;
   }
 
-  .mobile-list-container__toolbar.chats-toolbar--with-folders .search-icon {
+  .chats-toolbar__controls:has(> .chats-toolbar__folders) .search-icon {
     top: 8px;
     color: var(--text-disabled);
     background: currentColor;
@@ -1161,7 +1157,7 @@ dialog.chat-folder-delete-modal .confirm__modal__title {
     mask: url('./chat-folder-search.svg') center / contain no-repeat;
   }
 
-  .mobile-list-container__toolbar.chats-toolbar--with-folders .search-icon > g {
+  .chats-toolbar__controls:has(> .chats-toolbar__folders) .search-icon > g {
     visibility: hidden;
   }
 

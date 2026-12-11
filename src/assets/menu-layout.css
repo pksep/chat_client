@@ -214,13 +214,11 @@
   }
 
   .mobile-list-container .ai-menu-panel.ai-menu-panel--with-folders {
-    grid-template-rows:
-      var(--menu-section-heading-height)
-      calc(var(--menu-section-search-height) + 10px) 43px minmax(0, 1fr);
+    grid-template-rows: var(--menu-section-heading-height) auto minmax(0, 1fr);
   }
 
-  .mobile-list-container .ai-menu-panel__search-shell {
-    padding-inline: 16px;
+  .ai-menu-panel--with-folders > .chats-toolbar__controls {
+    margin-top: var(--chats-toolbar-gap);
   }
 
   .mobile-list-container:has(> .menu-update) .ai-menu-panel {

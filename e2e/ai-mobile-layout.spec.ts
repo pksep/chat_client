@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures/ai-history';
+import { expect, test, type Locator } from './fixtures/ai-history';
 
 const SESSION_ID = 'ai-mobile-layout';
 const HEADER = 'ChatContainer-ChatContainer-Header-Header';
@@ -60,18 +60,58 @@ test.beforeEach(async ({ page }, testInfo) => {
   }, SESSION_ID);
 });
 
+async function toolbarGeometry(section: Locator): Promise<Record<string, number | string>> {
+  return section.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    const search = element.querySelector('.menu-section-search')!.getBoundingClientRect();
+    const searchIcon = getComputedStyle(element.querySelector('.menu-section-search .search-icon')!);
+    const rail = element.querySelector('.chat-folder-rail--tabs')!.getBoundingClientRect();
+    const filters = element.querySelector('.chats-toolbar__filters')!;
+    const tab = filters.firstElementChild!.getBoundingClientRect();
+    const folder = element.querySelector('.chat-folder-rail__item')!;
+    const folderBox = folder.getBoundingClientRect();
+    const divider = getComputedStyle(folder, '::before');
+    const list = element.querySelector('.chat-list, .ai-menu-panel__list')!.getBoundingClientRect();
+
+    return {
+      searchLeft: search.left - bounds.left,
+      searchTop: search.top - bounds.top,
+      searchWidth: search.width,
+      searchIconTop: searchIcon.top,
+      searchIconMask: searchIcon.maskImage,
+      searchGap: rail.top - search.bottom,
+      railWidth: rail.width,
+      railHeight: rail.height,
+      listGap: list.top - rail.bottom,
+      tabsLeft: tab.left - bounds.left,
+      tabHeight: tab.height,
+      tabPadding: getComputedStyle(filters.firstElementChild!).padding,
+      tabsGap: getComputedStyle(filters).columnGap,
+      folderGap: folderBox.left - filters.getBoundingClientRect().right,
+      folderHeight: folderBox.height,
+      folderPadding: getComputedStyle(folder).padding,
+      dividerLeft: divider.left,
+      dividerTop: divider.top,
+      dividerHeight: divider.height,
+      dividerWidth: divider.width
+    };
+  });
+}
+
 test('папки и разделы ИИ располагаются в одной строке под поиском', async ({ page }) => {
   const folder = {
     id: 'ai-test-folder', name: 'Проект', icon: 'folder', scope: 'ai',
     topicIds: [], aiItems: [{ type: 'session', id: SESSION_ID }],
     createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z'
   };
-  await page.route('**/chat-folders', route => route.fulfill({ json: [folder] }));
+  const folders = [folder, { ...folder, id: 'chat-test-folder', scope: 'chats', aiItems: [] }];
+  await page.route('**/chat-folders', route => route.fulfill({ json: folders }));
   await page.addInitScript(saved => {
     const api = encodeURIComponent('http://127.0.0.1:65530');
-    localStorage.setItem(`chat_folders:${api}:local-ui-test-user`, JSON.stringify([saved]));
-  }, folder);
+    localStorage.setItem(`chat_folders:${api}:local-ui-test-user`, JSON.stringify(saved));
+  }, folders);
   await page.setViewportSize({ width: 390, height: 640 });
+  await page.clock.setSystemTime(new Date(2026, 11, 11, 12));
   await page.goto(`/ai/${SESSION_ID}`);
 
   const shortcut = page.getByRole('button', { name: 'Сводка по чатам за сегодня' });
@@ -79,7 +119,7 @@ test('папки и разделы ИИ располагаются в одной
   expect((await shortcut.boundingBox())!.height).toBeLessThanOrEqual(32);
   await page.getByTestId(`${HEADER}-BackButton`).click();
   const panel = page.getByTestId('AI-MenuPanel').filter({ visible: true });
-  const search = panel.locator('.ai-menu-panel__search');
+  const search = panel.locator('.menu-section-search');
   const filters = panel.locator('.chats-toolbar__filters');
   const project = panel.getByRole('button', { name: 'Проект', exact: true });
   await expect(project).toBeVisible();
@@ -90,8 +130,16 @@ test('папки и разделы ИИ располагаются в одной
   expect(filtersBox.y).toBeCloseTo(folderBox.y, 0);
   expect(filtersBox.x + filtersBox.width).toBeLessThan(folderBox.x);
   expect(await project.evaluate(el => getComputedStyle(el, '::before').width)).toBe('1px');
-  await project.click();
+  const chats = page.locator('.mobile-list-container__section--chats');
+  const ai = page.locator('.mobile-list-container__section--ai');
+  await expect(chats.locator('.chat-folder-rail__item').first()).toBeAttached();
+  for (const width of [320, 404, 768]) {
+    await page.setViewportSize({ width, height: 640 });
+    await expect.poll(() => toolbarGeometry(ai)).toEqual(await toolbarGeometry(chats));
+  }
+  await project.tap();
   await expect(project).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => toolbarGeometry(ai)).toEqual(await toolbarGeometry(chats));
   await filters.getByRole('tab', { name: 'Чаты' }).click();
   await expect(project).toHaveAttribute('aria-pressed', 'false');
 });
