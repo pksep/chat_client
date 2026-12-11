@@ -168,6 +168,7 @@ import type { IMessageBubbleProps } from './interface/interface';
 import { SliderModal } from '@pksep/yui';
 import { downloadBrowserFilesWithFeedback } from '../../services/browser-download-feedback';
 import { createLiveSliderItem } from '../../utils/live-slider-item';
+import { useOpenConversationMedia } from '../../composables/useConversationMediaViewer';
 import { MediaType } from '@pksep/zod-shared-chat';
 import { IMedia } from '../interfaces/interfaces';
 import MessageContextMenu from './MessageContextMenu.vue';
@@ -257,6 +258,7 @@ const {
   getDownloadMediaPath,
   getRemoteThumbnailUrl,
   getSliderMediaPath,
+  getSliderPlaybackPath,
   isSliderContentUrl
 } = useMessageMedia();
 const isContextMenuOpen = computed(
@@ -296,6 +298,8 @@ const sliderElements = ref<
 >([]);
 const defaultIndexSlider = ref<number>(0);
 const isSliderOpen = ref(false);
+const openConversationMedia = useOpenConversationMedia();
+let mounted = true;
 const { addHandler: addBackHandler, removeHandler: removeBackHandler } =
   useBackButton();
 
@@ -317,6 +321,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  mounted = false;
   removeBackHandler(closeSlider);
 });
 
@@ -385,6 +390,7 @@ const buildSliderItem = (
 
     return {
       path: sliderPath,
+      playbackPath: getSliderPlaybackPath(media),
       mediaType:
         media.type === MediaType.Image
           ? 'image'
@@ -456,6 +462,8 @@ const setSliderElement = async (
   }
 
   const selectedMedia = medias[defaultIndex];
+  const topicId = props.topicId;
+  const messageId = props.messageId;
 
   if (!selectedMedia) {
     return;
@@ -470,6 +478,13 @@ const setSliderElement = async (
     if (ready.includes(false)) return;
   }
   if (!(await prepareInquiryMedias(openingMedias))) return;
+  if (
+    !mounted ||
+    props.topicId !== topicId ||
+    props.messageId !== messageId ||
+    props.isSelectionMode
+  )
+    return;
 
   if (
     selectedMedia.type === MediaType.File &&
@@ -520,15 +535,14 @@ const setSliderElement = async (
 
   const sliderMedias = medias.filter(isSliderContentMedia);
 
-  sliderElements.value = await Promise.all(
-    sliderMedias.map(media => buildSliderItem(media))
-  );
-
-  const correctedIndex = sliderMedias.findIndex(
-    media => media === selectedMedia
-  );
-
-  defaultIndexSlider.value = correctedIndex !== -1 ? correctedIndex : 0;
+  const items = sliderMedias.map(buildSliderItem);
+  const index = Math.max(sliderMedias.indexOf(selectedMedia), 0);
+  if (openConversationMedia) {
+    openConversationMedia(items, index);
+    return;
+  }
+  sliderElements.value = items;
+  defaultIndexSlider.value = index;
 
   await nextTick();
   isSliderOpen.value = true;

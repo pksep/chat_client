@@ -3,6 +3,26 @@ import { expect, test } from '@playwright/test';
 test.setTimeout(90_000);
 test.skip(({ isMobile }) => isMobile, 'Проверка окна настольного клиента');
 
+test('поиск групп для пересылки исключает одноимённые обращения клиентов', async ({
+  page
+}) => {
+  await page.route('**/__forward-modal', route =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="app"></div>'
+    })
+  );
+  await page.goto('/__forward-modal');
+  await page.evaluate(async () => {
+    const fixture = await import('/e2e/fixtures/forward-modal-harness.ts');
+    await fixture.mountForwardModalFixture(0, true);
+  });
+  const modal = page.locator('dialog.message-forward-modal');
+  await modal.getByRole('button', { name: 'Группы' }).click();
+  await modal.locator('input').fill('Тест');
+  await expect(modal.locator('.contact-selector__item')).toHaveCount(2);
+});
+
 for (const height of [800, 640, 400]) {
   test(`пересылка помещается под хедером Tauri при высоте ${height}`, async ({
     page

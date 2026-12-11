@@ -33,6 +33,12 @@
         font:600 12px system-ui,sans-serif;
       }
       #desktop-chrome-bootstrap[hidden] { display:none }
+      #desktop-chrome-bootstrap:not([hidden]) ~ #startup-shell,
+      #desktop-chrome-bootstrap:not([hidden]) ~ #app .app-startup-shell {
+        top:var(--desktop-titlebar-height,36px);
+        height:calc(100dvh - var(--desktop-titlebar-height,36px));
+        min-height:calc(100dvh - var(--desktop-titlebar-height,36px));
+      }
       #desktop-chrome-bootstrap img { width:20px; height:20px; pointer-events:none }
       #desktop-chrome-bootstrap nav { display:flex; gap:2px; margin-left:auto }
       #desktop-chrome-bootstrap button {

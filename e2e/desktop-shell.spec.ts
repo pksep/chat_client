@@ -2,6 +2,27 @@ import { devices, expect, test, type Page } from '@playwright/test';
 
 test.setTimeout(90_000);
 
+test('загрузочный экран располагается под заголовком окна до запуска Vue', async ({
+  page
+}) => {
+  await page.addInitScript({
+    path: 'src-tauri/src/desktop_chrome_bootstrap.js'
+  });
+  await page.route('**/src/bootstrap.ts', route => route.fulfill({ body: '' }));
+  await page.goto('/');
+  const titleBar = page.getByTestId('DesktopTitleBarBootstrap');
+  const skeleton = page.locator('#startup-shell');
+  await expect(titleBar).toBeVisible();
+  await expect(skeleton).toBeVisible();
+  const title = await titleBar.boundingBox();
+  const startup = await skeleton.boundingBox();
+  expect(startup?.y).toBeCloseTo((title?.y ?? 0) + (title?.height ?? 0), 0);
+  expect((startup?.y ?? 0) + (startup?.height ?? 0)).toBeCloseTo(
+    page.viewportSize()!.height,
+    0
+  );
+});
+
 async function openShell(
   page: Page,
   options: {

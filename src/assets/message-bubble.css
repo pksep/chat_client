@@ -607,6 +607,14 @@
   margin-right: 0;
 }
 
+.message-content--text .message-time--flow {
+  display: inline-flex;
+  float: none;
+  height: auto;
+  line-height: 1;
+  vertical-align: baseline;
+}
+
 .message-time--bottom {
   margin-top: 4px;
 }

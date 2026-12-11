@@ -96,11 +96,6 @@
   }
 }
 
-.chats-toolbar > .line {
-  margin: 0 0 0 10px;
-  width: calc(100% - 10px);
-}
-
 .chats-toolbar__title {
   cursor: pointer;
   text-align: center;
@@ -133,10 +128,6 @@
     padding-left: 0;
   }
 
-  .menu--collapse .chats-toolbar > .line {
-    margin: 0;
-    width: 100%;
-  }
 }
 
 .chats-toolbar__controls {

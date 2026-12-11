@@ -650,11 +650,6 @@ svg.icon-yui-kit.contact-list__read-icon {
     padding-top: 72px;
   }
 
-  .chats-toolbar > .line {
-    margin: 0 !important;
-    width: 100% !important;
-  }
-
   .chats-toolbar__controls {
     padding-left: 16px !important;
     padding-right: 16px;

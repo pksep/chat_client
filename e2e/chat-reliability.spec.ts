@@ -1,6 +1,65 @@
 import { expect, test } from '@playwright/test';
 import { openFixture, openTopic } from './fixtures/topic-performance-page';
 
+test('время остаётся рядом с последней строкой текста при свободном месте', async ({
+  page
+}) => {
+  await openFixture(page, { count: 2 });
+  await openTopic(page, 0);
+  const rows = [
+    { id: 'time-short', text: '<p>Короткий ответ</p>' },
+    {
+      id: 'time-long',
+      text: '<p>Первая строка длинного ответа.</p><p>Готово</p>'
+    }
+  ];
+  await page.evaluate(rows => {
+    const fixture = (window as any).topicPerformance;
+    for (const row of rows) {
+      fixture.emitChatEvent({
+        type: 'newMessage',
+        payload: {
+          ...row,
+          topicId: fixture.topics[0].id,
+          type: 'TEXT',
+          senderUserId: 'peer-0',
+          senderUser: { id: 'peer-0', name: 'Собеседник' },
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          status: 'DELIVERED',
+          media: [],
+          reactions: [],
+          messageRead: [],
+          isReadByMe: true
+        }
+      });
+    }
+  }, rows);
+
+  for (const { id } of rows) {
+    const row = page.locator(`[data-message-id="${id}"]`);
+    await expect(row.locator('.message-time--flow')).toBeVisible();
+    const layout = await row.evaluate(element => {
+      const lastLine = element.querySelector(
+        '.message-content__html p:last-child'
+      )!;
+      const time = element.querySelector('[data-testid$="-TimeText"]')!;
+      const range = document.createRange();
+      range.selectNodeContents(lastLine);
+      const textRect = Array.from(range.getClientRects()).at(-1)!;
+      const timeRect = time.getBoundingClientRect();
+      return {
+        gap: timeRect.left - textRect.right,
+        centerDelta: Math.abs(
+          (timeRect.bottom + timeRect.top - textRect.bottom - textRect.top) / 2
+        )
+      };
+    });
+    expect(layout.gap).toBeGreaterThanOrEqual(4);
+    expect(layout.centerDelta).toBeLessThan(5);
+  }
+});
+
 test('новое socket-сообщение в открытой истории добавляется без следующей прокрутки', async ({
   page
 }) => {

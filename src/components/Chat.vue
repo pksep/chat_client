@@ -96,6 +96,16 @@
         <p>Выберите чат</p>
       </div>
     </template>
+    <SliderModal
+      v-if="mediaViewer"
+      :open="mediaViewerOpen"
+      :items="mediaViewer.items"
+      :default-index="mediaViewer.index"
+      @close="closeMediaViewer"
+      @keydown.escape.stop="closeMediaViewer"
+      @touchstart.stop
+      @touchend.stop
+    />
   </section>
 </template>
 
@@ -109,6 +119,8 @@ import {
   useTemplateRef,
   watch
 } from 'vue';
+import { SliderModal } from '@pksep/yui';
+import { provideConversationMediaViewer } from '../composables/useConversationMediaViewer';
 import { useResizeState } from '../composables/useResizeState';
 import ContactListMobile from './ContactList/MobileList.vue';
 import type { IMessageListProps } from './interfaces/message-list';
@@ -164,6 +176,17 @@ const messageListRef = useTemplateRef<any>('messageListRef');
 const aiAssistantRef = useTemplateRef<any>('aiAssistantRef');
 
 const route = useUrlWatcher();
+const { mediaViewer, mediaViewerOpen, closeMediaViewer } =
+  provideConversationMediaViewer();
+useBackButtonHandler(
+  () => !!mediaViewer.value,
+  closeMediaViewer,
+  BackButtonPriority.overlay
+);
+watch(
+  [() => route.value.type, () => route.value.id, () => authUser.value?.id],
+  closeMediaViewer
+);
 const isPinnedListOpen = computed(
   () => !!route.value.id && pinnedMessagesViewTopicId.value === route.value.id
 );

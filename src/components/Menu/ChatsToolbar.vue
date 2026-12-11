@@ -92,7 +92,6 @@
       </ContextMenu>
     </MenuSectionHeading>
 
-    <Line :data-testid="`${props.dataTestid}-ChatsToolbar-Line`" />
 
     <div class="chats-toolbar__controls">
       <MenuSearch
@@ -131,7 +130,6 @@ import {
   IconNameEnum,
   SizesEnum
 } from '@pksep/yui';
-import Line from '../UI/Line.vue';
 import MenuSectionHeading from '../UI/MenuSectionHeading.vue';
 import MenuSearch from '../UI/MenuSearch.vue';
 import { useContextMenu } from '../../composables/useContextMenu';
