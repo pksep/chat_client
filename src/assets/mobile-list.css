@@ -113,6 +113,10 @@
 }
 
 @media screen and (width <=768px) {
+  .chat__mobile-list-layer > .mobile-list-container {
+    grid-row: 1 / -1;
+  }
+
   .mobile-list-container {
     --mobile-list-height: 0px;
     height: 100%;
@@ -121,6 +125,12 @@
     &::-webkit-scrollbar {
       width: 0;
     }
+  }
+
+  .mobile-list-container:has(> .menu-update) {
+    box-sizing: border-box;
+    grid-template-rows: minmax(0, 1fr) max-content;
+    padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
   }
 
   .mobile-list-container__section::-webkit-scrollbar {

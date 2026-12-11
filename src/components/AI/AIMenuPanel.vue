@@ -104,20 +104,6 @@
       </Teleport>
     </MenuSectionHeading>
 
-    <ChatFolderRail
-      v-if="isMobile && !props.isCollapse"
-      mobile
-      tabs
-      scope="ai"
-      :folders="aiFolders"
-      :topics="[]"
-      :selected-folder-id="activeAiFolderId"
-      is-active
-      :is-managing="false"
-      @select="selectAiFolder"
-      @manage="openFolderManager"
-    />
-
     <div v-if="!props.isCollapse" class="ai-menu-panel__search-shell">
       <MenuSearch
         class="ai-menu-panel__search"
@@ -126,39 +112,47 @@
       />
     </div>
 
+    <ChatFolderRail
+      v-if="isMobile && !props.isCollapse"
+      mobile
+      tabs
+      scope="ai"
+      :folders="aiFolders"
+      :topics="[]"
+      :loading="isFoldersLoading"
+      :selected-folder-id="activeAiFolderId"
+      is-active
+      :is-managing="false"
+      @select="selectAiFolder"
+      @manage="openFolderManager"
+    >
+      <template #filters>
+        <ChatsToolbarFilters
+          :model-value="activeTab"
+          :options="sectionTabs"
+          tablist-label="Разделы ИИ"
+          data-testid="AI-MenuPanel"
+          @update:model-value="handleTab"
+        />
+      </template>
+    </ChatFolderRail>
+
     <div
-      v-if="!props.isCollapse && !query.trim()"
+      v-else-if="!props.isCollapse && !query.trim()"
       class="ai-menu-panel__tabs"
       role="tablist"
       aria-label="Разделы ИИ"
     >
       <button
-        v-if="hasDesktopAgentTab"
+        v-for="tab in sectionTabs"
+        :key="tab.value"
         type="button"
-        :class="{ 'ai-menu-panel__tab--active': activeTab === 'agents' }"
+        :class="{ 'ai-menu-panel__tab--active': activeTab === tab.value }"
         role="tab"
-        :aria-selected="activeTab === 'agents'"
-        @click="handleTab('agents')"
+        :aria-selected="activeTab === tab.value"
+        @click="handleTab(tab.value)"
       >
-        Агенты
-      </button>
-      <button
-        type="button"
-        :class="{ 'ai-menu-panel__tab--active': activeTab === 'chats' }"
-        role="tab"
-        :aria-selected="activeTab === 'chats'"
-        @click="handleTab('chats')"
-      >
-        Чаты
-      </button>
-      <button
-        type="button"
-        :class="{ 'ai-menu-panel__tab--active': activeTab === 'tasks' }"
-        role="tab"
-        :aria-selected="activeTab === 'tasks'"
-        @click="handleTab('tasks')"
-      >
-        Задачи
+        {{ tab.label }}
       </button>
     </div>
 
@@ -578,6 +572,7 @@ import type {
 } from '../../services/useChatSDK/chat-folder';
 import ChatFoldersPanel from '../Menu/ChatFoldersPanel.vue';
 import ChatFolderRail from '../Menu/ChatFolderRail.vue';
+import ChatsToolbarFilters from '../Menu/ChatsToolbarFilters.vue';
 import TopicFolderContextMenu from '../ContactList/TopicFolderContextMenu.vue';
 import {
   Button,
@@ -1023,10 +1018,6 @@ const handleCollapsedItemContextMenu = (
     openActivePopover(sessionMenuId(item.sessionId), event);
 };
 
-const isMobileViewport = (): boolean =>
-  typeof window !== 'undefined' &&
-  window.matchMedia('(max-width: 768px)').matches;
-
 const openAssistant = (sessionId: string | null = null): void => {
   navigateToAI(sessionId);
 };
@@ -1060,12 +1051,29 @@ const handleSelectTaskSession = (sessionId: string): void => {
   openAssistant(sessionId);
 };
 
+const allSectionTabs: { value: AiAssistantTab; label: string }[] = [
+  { value: 'agents', label: 'Агенты' },
+  { value: 'chats', label: 'Чаты' },
+  { value: 'tasks', label: 'Задачи' }
+];
+
+const sectionTabs = computed(() =>
+  allSectionTabs.filter(
+    tab => tab.value !== 'agents' || hasDesktopAgentTab.value
+  )
+);
+
 const handleTab = (tab: AiAssistantTab): void => {
+  if (isMobile.value) {
+    selectAiFolder(null);
+    query.value = '';
+  }
+
   selectedCollapsedTaskId.value = null;
   setTab(tab);
   closeActivePopover();
 
-  if (tab === 'agents' || !isMobileViewport()) {
+  if (tab === 'agents' || !isMobile.value) {
     openAssistant();
   }
 };

@@ -199,6 +199,12 @@ test('RuStore: кнопка обновления проходит загрузк
     .boundingBox())!;
   expect(buttonBox.width).toBe(231);
   expect(buttonBox.height).toBe(40);
+  if (isMobile) {
+    const banner = (await page.locator('.mobile-list-container > .menu-update').boundingBox())!;
+    const list = (await page.locator('.mobile-list-container__content:visible').boundingBox())!;
+    expect(banner.height).toBeLessThanOrEqual(52);
+    expect(list.y + list.height).toBeCloseTo(banner.y, 0);
+  }
   expect(navBox.y - buttonBox.y - buttonBox.height).toBeCloseTo(10, 0);
   if (isMobile)
     await page.screenshot({

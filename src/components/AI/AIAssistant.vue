@@ -397,6 +397,7 @@
         @change.capture="validateAttachmentSelection"
         @drop.capture="validateAttachmentSelection"
         @paste.capture="validateAttachmentSelection"
+        @keydown.enter.capture="handleCompactEnter"
       >
         <ContentEditor
           ref="contentEditorRef"
@@ -404,12 +405,7 @@
           :attachment-draft-key="composerKey"
           :active-attach-file="true"
           :active-send="!!activeForwardDraft"
-          :disable-send-on-enter="
-            isThinking ||
-            isUploadingAttachments ||
-            (activeView === 'agents' &&
-              (isChoosingAgentDirectory || !!activeAgentChat?.busy))
-          "
+          :disable-send-on-enter="sendUnavailable"
           @unmount-send="handleSend"
           @unmount-attach-file="queueComposerFiles"
         >
@@ -519,7 +515,7 @@
               </div>
             </div>
             <AiDictationButton
-              v-if="placement.variant === 'mobile'"
+              v-if="placement.variant === 'mobile' && showDictation"
               :key="`${placement.slot}-dictation`"
               mobile
               :disabled="dictationDisabled"
@@ -542,6 +538,7 @@
           </template>
           <template #desktop-right-action>
             <AiDictationButton
+              v-if="showDictation"
               :disabled="dictationDisabled"
               :label="dictationButtonLabel"
               :phase="dictationPhase"
@@ -617,6 +614,7 @@ import {
 import {
   onKeyStroke,
   useDocumentVisibility,
+  useMediaQuery,
   useWindowFocus
 } from '@vueuse/core';
 import { getIsAppWindowActive } from '../../services/useAppVisibility';
@@ -1128,6 +1126,51 @@ const activeForwardDraft = computed(() =>
     ? pendingAiForwardDraft.value
     : null
 );
+
+const compactComposer = useMediaQuery('(max-width: 768px)');
+const showDictation = computed<boolean>(
+  () =>
+    !compactComposer.value ||
+    !!dictationPhase.value ||
+    (!stripHtml(draft.value) &&
+      !activeForwardDraft.value &&
+      !canStopAgent.value)
+);
+
+const sendUnavailable = computed<boolean>(
+  () =>
+    isThinking.value ||
+    isUploadingAttachments.value ||
+    (activeView.value === 'agents' &&
+      (isChoosingAgentDirectory.value || !!activeAgentChat.value?.busy))
+);
+
+function handleCompactEnter(event: KeyboardEvent): void {
+  if (
+    event.isComposing ||
+    event.keyCode === 229 ||
+    !event.code ||
+    event.shiftKey ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    !window.matchMedia('(max-width: 480px) and (pointer: fine)').matches ||
+    !(event.target instanceof Node) ||
+    !contentEditorRef.value?.editor?.view.dom.contains(event.target) ||
+    sendUnavailable.value
+  )
+    return;
+
+  const send = composerHost.value?.querySelector<HTMLButtonElement>(
+    '.right-buttons button.toolbar-button.right'
+  );
+  if (!send?.getClientRects().length || send.disabled) return;
+
+  event.preventDefault();
+  event.stopPropagation();
+  if (!event.repeat) send.click();
+}
+
 const {
   isOpen: messageContextOpen,
   position: messageContextPosition,

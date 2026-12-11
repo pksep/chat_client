@@ -185,7 +185,7 @@ const accessibleLabel = computed(
 
 @media screen and (width <= 768px) {
   .menu-update {
-    padding: 10px 16px calc(84px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 16px;
   }
 }
 

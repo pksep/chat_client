@@ -60,6 +60,42 @@ test.beforeEach(async ({ page }, testInfo) => {
   }, SESSION_ID);
 });
 
+test('папки и разделы ИИ располагаются в одной строке под поиском', async ({ page }) => {
+  const folder = {
+    id: 'ai-test-folder', name: 'Проект', icon: 'folder', scope: 'ai',
+    topicIds: [], aiItems: [{ type: 'session', id: SESSION_ID }],
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z'
+  };
+  await page.route('**/chat-folders', route => route.fulfill({ json: [folder] }));
+  await page.addInitScript(saved => {
+    const api = encodeURIComponent('http://127.0.0.1:65530');
+    localStorage.setItem(`chat_folders:${api}:local-ui-test-user`, JSON.stringify([saved]));
+  }, folder);
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.goto(`/ai/${SESSION_ID}`);
+
+  const shortcut = page.getByRole('button', { name: 'Сводка по чатам за сегодня' });
+  await expect(shortcut).toBeVisible({ timeout: 60_000 });
+  expect((await shortcut.boundingBox())!.height).toBeLessThanOrEqual(32);
+  await page.getByTestId(`${HEADER}-BackButton`).click();
+  const panel = page.getByTestId('AI-MenuPanel').filter({ visible: true });
+  const search = panel.locator('.ai-menu-panel__search');
+  const filters = panel.locator('.chats-toolbar__filters');
+  const project = panel.getByRole('button', { name: 'Проект', exact: true });
+  await expect(project).toBeVisible();
+  const searchBox = (await search.boundingBox())!;
+  const filtersBox = (await filters.boundingBox())!;
+  const folderBox = (await project.boundingBox())!;
+  expect(searchBox.y + searchBox.height).toBeLessThanOrEqual(filtersBox.y);
+  expect(filtersBox.y).toBeCloseTo(folderBox.y, 0);
+  expect(filtersBox.x + filtersBox.width).toBeLessThan(folderBox.x);
+  expect(await project.evaluate(el => getComputedStyle(el, '::before').width)).toBe('1px');
+  await project.click();
+  await expect(project).toHaveAttribute('aria-pressed', 'true');
+  await filters.getByRole('tab', { name: 'Чаты' }).click();
+  await expect(project).toHaveAttribute('aria-pressed', 'false');
+});
+
 for (const theme of ['theme-light', 'theme-dark']) {
   for (const width of [320, 390, 480, 481, 600, 768]) {
     test(`${theme}: сообщения и редактор на ширине ${width}`, async ({
@@ -94,8 +130,11 @@ for (const theme of ['theme-light', 'theme-dark']) {
         element.classList.remove('theme-light', 'theme-dark');
         element.classList.add(className);
       }, theme);
+      const microphone = editor.locator('.ai-assistant__dictation-button:visible');
+      await expect(microphone).toHaveCount(1);
       await editor.locator('[contenteditable="true"]').click();
       await page.keyboard.insertText('Покажи результаты работ');
+      await expect(microphone).toHaveCount(0);
       await expect(
         editor.locator('.toolbar-button.right:visible')
       ).toBeEnabled();
@@ -135,6 +174,7 @@ for (const theme of ['theme-light', 'theme-dark']) {
       await editor.locator('.toolbar-button.right:visible').click();
       await expect(page.locator('[data-message-id]')).toHaveCount(2);
       await expect(page.locator('.ai-assistant__thinking')).toHaveCount(0);
+      await expect(microphone).toHaveCount(1);
       await page.screenshot({ path: testInfo.outputPath('conversation.png') });
       await expect(page.getByTestId(`${HEADER}-CallIcon`)).toHaveCount(0);
       await expect(editor.locator('.ai-assistant__voice-trigger')).toHaveCount(
