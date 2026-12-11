@@ -2,6 +2,47 @@ import { devices, expect, test, type Page } from '@playwright/test';
 
 test.setTimeout(90_000);
 
+test('скелетон под заголовком старого загрузчика при перезагрузке Tauri', async ({
+  page
+}) => {
+  await page.addInitScript(() => {
+    document.addEventListener(
+      'DOMContentLoaded',
+      () => {
+        const header = document.createElement('header');
+        header.id = 'desktop-chrome-bootstrap';
+        header.style.cssText = 'position:fixed;inset:0 0 auto;height:36px';
+        document.body.prepend(header);
+      },
+      { once: true }
+    );
+  });
+  await page.route('**/src/bootstrap.ts', route =>
+    route.fulfill({ contentType: 'text/javascript', body: '' })
+  );
+
+  const shell = page.locator('#startup-shell');
+  const header = page.locator('#desktop-chrome-bootstrap');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await expect(header).toBeVisible();
+  await expect
+    .poll(() => shell.boundingBox())
+    .toMatchObject({ y: 36, height: 764 });
+
+  await page.setViewportSize({ width: 648, height: 397 });
+  await page.reload();
+  await expect(header).toBeVisible();
+  await expect
+    .poll(() => shell.boundingBox())
+    .toMatchObject({ y: 36, height: 361 });
+
+  await header.evaluate(element => element.setAttribute('hidden', ''));
+  await expect
+    .poll(() => shell.boundingBox())
+    .toMatchObject({ y: 0, height: 397 });
+});
+
 test('загрузочный экран располагается под заголовком окна до запуска Vue', async ({
   page
 }) => {

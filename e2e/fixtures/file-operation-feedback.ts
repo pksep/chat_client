@@ -6,7 +6,11 @@ import NotificationStack from '../../src/components/UI/NotificationStack.vue';
 import { setConfig } from '../../src/services/useConfig';
 import { setAuthUser } from '../../src/composables/useAuth';
 import { useTopics } from '../../src/composables/useTopics';
-import { saveMessagesToLocal } from '../../src/services/useMessages';
+import {
+  editMessageFromLocal,
+  getClientMessageById,
+  saveMessagesToLocal
+} from '../../src/services/useMessages';
 import { registerNativeFileBridge } from '../../src/services/native-file-bridge';
 import {
   showNotification,
@@ -80,9 +84,10 @@ createApp({
     h(
       'main',
       { style: 'max-width:600px;display:grid;gap:40px' },
-      rows.map(row =>
-        h(MessageBubble, {
-          message: row.text,
+      rows.map(row => {
+        const message = getClientMessageById(row.topicId, row.id);
+        return h(MessageBubble, {
+          message: message?.text ?? row.text,
           messageId: row.id,
           topicId: row.topicId,
           media: row.media,
@@ -90,10 +95,11 @@ createApp({
           isRead: true,
           isMeSender: true,
           isDialog: true,
+          isEdit: message?.isEdit,
           messageStatus: row.status,
           dataTestid: row.id
-        })
-      )
+        });
+      })
     ),
     h(NotificationStack)
   ]
@@ -103,6 +109,12 @@ createApp({
 Object.assign(window, {
   fileOperationFixture: {
     photos,
+    editCaption: (messageId: string, text: string) => {
+      const topicId = 'operation-fixture-topic';
+      const message = getClientMessageById(topicId, messageId);
+      if (!message) throw new Error('Сообщение для проверки отсутствует');
+      editMessageFromLocal(topicId, { ...message, text, isEdit: true });
+    },
     closeNotification,
     startOperationNotification,
     notification: (type: MessageTypeEnum, description: string) =>

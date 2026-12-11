@@ -392,41 +392,111 @@ for (const dark of [false, true]) {
   });
 }
 
-test('время подписи остаётся внизу пузыря при узкой ширине', async ({
+test('время и статус подписи выровнены как у текстового сообщения', async ({
   page
 }) => {
   await open(page, false);
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(() => (document.body.style.padding = '16px'));
-    const caption = page.locator('.message-media__caption');
-    const bounds = await caption.evaluate(element => {
-      const caption = element.getBoundingClientRect();
-      const text = element
-        .querySelector('.message-media__caption-text')!
-        .getBoundingClientRect();
-      const time = element
-        .querySelector('.message-media__caption-time')!
-        .getBoundingClientRect();
+    const bounds = await page.evaluate(() => {
+      const measure = (id: string) => {
+        const article = document.querySelector(
+          `[data-testid="${id}-Article"]`
+        )!;
+        const bubble = article.getBoundingClientRect();
+        const time = article
+          .querySelector('.message-time')!
+          .getBoundingClientRect();
+        const status = article
+          .querySelector('.message-status-icons')!
+          .getBoundingClientRect();
+        const tail = article.querySelector('.message-bubble-tail')!;
+        const tailBounds = tail.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(
+          article.querySelector('.message-content__html > p')!
+        );
+        const lines = [...range.getClientRects()];
+        const lastLine = lines.at(-1)!;
+        return {
+          rightInset: bubble.right - time.right,
+          bottomInset: bubble.bottom - time.bottom,
+          statusInset: time.right - status.right,
+          statusOffset: status.top - time.top,
+          tailOverhang: tailBounds.right - bubble.right,
+          tailBottomOffset: tailBounds.bottom - bubble.bottom,
+          tailColor: getComputedStyle(tail).color,
+          surfaceOverflow: getComputedStyle(article).overflow,
+          lineOffset:
+            (time.top + time.bottom - lastLine.top - lastLine.bottom) / 2,
+          overlapsText: lines.some(
+            line =>
+              line.right > time.left &&
+              line.top < time.bottom &&
+              line.bottom > time.top
+          )
+        };
+      };
       return {
-        caption: { right: caption.right, bottom: caption.bottom },
-        text: { right: text.right, bottom: text.bottom },
-        time: {
-          left: time.left,
-          right: time.right,
-          bottom: time.bottom,
-          top: time.top
-        }
+        caption: measure('photo-message'),
+        plain: measure('text-message')
       };
     });
-    expect(bounds.time.right).toBeLessThanOrEqual(bounds.caption.right - 14);
-    expect(bounds.caption.bottom - bounds.time.bottom).toBeCloseTo(11.5, 0);
-    expect(
-      bounds.text.right <= bounds.time.left ||
-        bounds.text.bottom <= bounds.time.top
-    ).toBe(true);
+    expect(bounds.caption.rightInset).toBeCloseTo(15, 1);
+    expect(bounds.caption.bottomInset).toBeCloseTo(10, 1);
+    expect(bounds.caption.statusInset).toBeCloseTo(bounds.plain.statusInset, 1);
+    expect(bounds.caption.statusOffset).toBeCloseTo(bounds.plain.statusOffset, 1);
+    expect(bounds.caption.tailOverhang).toBeCloseTo(bounds.plain.tailOverhang, 1);
+    expect(bounds.caption.tailBottomOffset).toBeCloseTo(bounds.plain.tailBottomOffset, 1);
+    expect(bounds.caption.tailColor).toBe(bounds.plain.tailColor);
+    expect(bounds.caption.surfaceOverflow).toBe('visible');
+    expect(bounds.caption.overlapsText).toBe(false);
+    if (width === 1280) {
+      expect(
+        Math.abs(bounds.caption.lineOffset - bounds.plain.lineOffset)
+      ).toBeLessThanOrEqual(1);
+    }
   }
   await page.screenshot({ path: test.info().outputPath('caption-320.png') });
+});
+
+test('фото и файлы показывают пометку после изменения или удаления подписи', async ({
+  page
+}) => {
+  await open(page, false);
+  await page.setViewportSize({ width: 320, height: 900 });
+  for (const id of ['photo-message', 'file-message']) {
+    const label = page.getByTestId(`${id}-Edited`);
+    const caption = page.getByTestId(`${id}-MessageText`);
+    await expect(label).toHaveCount(0);
+
+    await page.evaluate(id => {
+      (window as any).fileOperationFixture.editCaption(id, '<p>Новая подпись</p>');
+    }, id);
+    await expect(caption).toHaveText('Новая подпись');
+    await expect(
+      page.getByTestId(`${id}-Time`).getByTestId(`${id}-Edited`)
+    ).toHaveText('изменено');
+
+    await page.evaluate(id => {
+      (window as any).fileOperationFixture.editCaption(id, '');
+    }, id);
+    await expect(caption).toHaveCount(0);
+    await expect(label).toHaveText('изменено');
+    await expect(label).toBeVisible();
+    if (id === 'file-message') {
+      const overlapsFileSize = await label.evaluate(element => {
+        const time = element.closest('.message-time')!.getBoundingClientRect();
+        const size = element
+          .closest('.message__article')!
+          .querySelector('.message-content__file__size')!
+          .getBoundingClientRect();
+        return time.top < size.bottom && time.bottom > size.top;
+      });
+      expect(overlapsFileSize).toBe(false);
+    }
+  }
 });
 
 test('ошибка сохранения не показывается как успех, повтор работает', async ({

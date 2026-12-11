@@ -139,6 +139,9 @@
               style="width: 15px; height: 15px; margin-right: -2px"
               v-if="props.isPin"
             />
+            <span v-if="showEdited" :data-testid="`${props.dataTestid}-Edited`"
+              >изменено</span
+            >
             <span :data-testid="`${props.dataTestid}-TimeText`">{{
               props.time
             }}</span>
@@ -165,6 +168,9 @@
             style="width: 15px; height: 15px; margin-right: -2px"
             v-if="props.isPin"
           />
+          <span v-if="showEdited" :data-testid="`${props.dataTestid}-Edited`"
+            >изменено</span
+          >
           <span :data-testid="`${props.dataTestid}-TimeText`">{{
             props.time
           }}</span>
@@ -192,6 +198,9 @@
               style="width: 15px; height: 15px; margin-right: -2px"
               v-if="props.isPin"
             />
+            <span v-if="showEdited" :data-testid="`${props.dataTestid}-Edited`"
+              >изменено</span
+            >
             <span :data-testid="`${props.dataTestid}-TimeText`">{{
               props.time
             }}</span>
@@ -285,6 +294,7 @@ const hasCaption = computed(() =>
 const hasMediaFiles = computed(() =>
   Boolean(props.media?.some(media => media.type !== MediaType.File))
 );
+const showEdited = computed(() => props.isEdit && !hasMediaFiles.value);
 const hasInlineCaption = computed(
   () => hasCaption.value && !hasMediaFiles.value
 );
@@ -466,7 +476,8 @@ const messageArticleStyles = computed(() => [
     'message__no-author': props.isMeSender,
     message__article__file: true,
     'message__article__file--single': docFiles.value.length === 1,
-    'message__article__file--caption': hasInlineCaption.value
+    'message__article__file--caption': hasInlineCaption.value,
+    'message__article__file--edited': showEdited.value
   }
 ]);
 </script>

@@ -81,6 +81,7 @@
         v-if="!props.loader && docFiles.length > 0"
         v-bind="props"
         :link-preview="linkPreview"
+        :continues-with-next="props.continuesWithNext || mediaFiles.length > 0"
         :is-read="hasExternalChannel ? false : props.isRead"
         :message-status="hasExternalChannel ? undefined : props.messageStatus"
         @navigate-message="handleNavigateMessage"

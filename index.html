@@ -446,14 +446,18 @@
         background: var(--surface-main);
       }
 
+      #desktop-chrome-bootstrap:not([hidden]) ~ .startup-shell {
+        --desktop-content-top: var(--desktop-titlebar-height, 36px);
+      }
+
       .startup-shell {
         position: fixed;
-        inset: 0;
+        inset: var(--desktop-content-top, 0px) 0 0;
         z-index: 2600;
         display: grid;
         grid-template-columns: 435px minmax(0, 1fr);
-        height: 100dvh;
-        min-height: 100dvh;
+        height: calc(100dvh - var(--desktop-content-top, 0px));
+        min-height: calc(100dvh - var(--desktop-content-top, 0px));
         background: var(--surface-main);
         color: #111827;
         font-family:
@@ -1082,13 +1086,12 @@
       @media screen and (width <=768px) {
         .startup-shell {
           grid-template-columns: minmax(0, 1fr);
-          height: 100dvh;
         }
 
         .startup-shell__content {
           display: grid;
           grid-template-rows: auto auto auto minmax(0, 1fr) auto;
-          min-height: 100dvh;
+          min-height: calc(100dvh - var(--desktop-content-top, 0px));
           padding: calc(10px + env(safe-area-inset-top, 0px)) 0 0;
           border-right: 0;
           background: var(--surface-input-primary);

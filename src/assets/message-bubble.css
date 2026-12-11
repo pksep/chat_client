@@ -486,15 +486,20 @@
   width: fit-content;
   cursor: pointer;
   gap: 0;
-  overflow: hidden;
   padding: 0;
+}
+
+.message-media__surface {
+  display: grid;
+  overflow: hidden;
+  border-radius: inherit;
 }
 
 .message__article__media--caption {
   background-color: var(--message-background-color, var(--surface-overlay));
 }
 
-.message__article__media>.message__article-initals {
+.message-media__surface > .message__article-initals {
   padding: 10px 15px;
 }
 
@@ -566,8 +571,12 @@
   padding-bottom: 10px;
 }
 
-.message__article__file--caption .message-time {
+.message__article__file--caption .message-time,
+.message__article__file--edited .message-time {
   position: static;
+}
+
+.message__article__file--caption .message-time {
   padding-left: 5px;
 }
 
@@ -1499,29 +1508,10 @@ div.message-content__file {
 }
 
 .message-media__caption {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: 10px;
-  row-gap: 2px;
-  max-width: 100%;
-  align-items: end;
   width: 100%;
   box-sizing: border-box;
-  padding: 6.5px 15px 11.5px;
   background-color: var(--message-background-color, var(--surface-overlay));
   cursor: text;
-}
-
-.message-media__caption .message-media__caption-text {
-  display: block;
-  flex: 1 1 auto;
-  min-width: 0;
-  line-height: 17px;
-  font-size: 14px;
-}
-
-.message-media__caption-text>* {
-  margin: 0;
 }
 
 .message-file__caption {
@@ -1532,24 +1522,6 @@ div.message-content__file {
 
 .message-file__caption>* {
   margin: 0;
-}
-
-.message-media__caption-time {
-  float: none;
-  flex: 0 0 auto;
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--chat-secondary);
-  white-space: nowrap;
-  align-self: end;
-}
-
-.message-media__caption-time .message-status-icons svg,
-.message-media__caption-time svg.icon-yui-kit {
-  font-size: 20px !important;
 }
 
 .message-media__reactions {
@@ -1601,11 +1573,6 @@ div.message-content__file {
   margin-top: 0;
 }
 
-.message-media__caption .message-footer-row {
-  flex: 1 0 100%;
-  margin-top: 4px;
-}
-
 .message-file-stack {
   display: grid;
   gap: 8px;
@@ -1647,9 +1614,13 @@ div.message-content__file {
   display: none;
 }
 
+.message__article__text,
+.message-media__caption {
+  padding: 10px 15px;
+}
+
 .message__article__text {
   user-select: text;
-  padding: 10px 15px;
   overflow: visible;
   max-width: max-content;
 }

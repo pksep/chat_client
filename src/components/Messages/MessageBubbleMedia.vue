@@ -8,122 +8,170 @@
         :style="articleInlineStyle"
         :data-testid="`${props.dataTestid}-Article`"
       >
-        <MessageAuthorMeta
-          v-if="
-            !props.isMeSender && !props.isDialog && !props.continuesFromPrevious
-          "
-          :sender="props.sender"
-          :sender-user="props.senderUser"
-          :sender-role="props.senderRole"
-          :data-testid="`${props.dataTestid}-AuthorMeta`"
-        />
-        <MessageReferenceBlock
-          v-if="props.forwardUser || props.replyMessage"
-          :forward-user="props.forwardUser"
-          :reply-message="props.replyMessage"
-          :message-ex="props.messageEx"
+        <MessageBubbleTail
+          v-if="!props.continuesWithNext"
           :is-me-sender="props.isMeSender"
-          :reference-width="replyReferenceWidth"
-          @navigate-message="$emit('navigate-message')"
         />
-        <div
-          :class="[
-            {
-              'message-content--media-with-caption-container': hasInlineCaption
-            }
-          ]"
-          @click.stop="$emit('set-slider', mediaFiles, 0)"
-        >
+        <div class="message-media__surface">
+          <MessageAuthorMeta
+            v-if="
+              !props.isMeSender && !props.isDialog && !props.continuesFromPrevious
+            "
+            :sender="props.sender"
+            :sender-user="props.senderUser"
+            :sender-role="props.senderRole"
+            :data-testid="`${props.dataTestid}-AuthorMeta`"
+          />
+          <MessageReferenceBlock
+            v-if="props.forwardUser || props.replyMessage"
+            :forward-user="props.forwardUser"
+            :reply-message="props.replyMessage"
+            :message-ex="props.messageEx"
+            :is-me-sender="props.isMeSender"
+            :reference-width="replyReferenceWidth"
+            @navigate-message="$emit('navigate-message')"
+          />
           <div
             :class="[
-              `message-content message-content-${mediaFiles.length}-item`,
-              'message-content--media',
-              { 'message-content--media-with-caption': hasInlineCaption }
+              {
+                'message-content--media-with-caption-container': hasInlineCaption
+              }
             ]"
-            :data-testid="`${props.dataTestid}-Content`"
+            @click.stop="$emit('set-slider', mediaFiles, 0)"
           >
             <div
-              v-for="(media, i) in mediaFiles"
-              :key="media.id"
-              :data-message-media-id="media.id"
-              class="message-content__media"
-              :style="getPreviewContainerStyle(media, i)"
-              :data-testid="`${props.dataTestid}-MediaContainer`"
-              @contextmenu.prevent
+              :class="[
+                `message-content message-content-${mediaFiles.length}-item`,
+                'message-content--media',
+                { 'message-content--media-with-caption': hasInlineCaption }
+              ]"
+              :data-testid="`${props.dataTestid}-Content`"
             >
-              <video
-                v-if="shouldRenderLocalVideoPreview(media)"
-                :src="media.localPath"
-                :poster="media.localThumbnailPath || VIDEO_FALLBACK_THUMBNAIL"
-                :style="previewStyle"
-                :width="getPreviewWidth(media, i)"
-                :height="getPreviewHeight(media, i)"
-                muted
-                playsinline
-                preload="metadata"
-                draggable="true"
-                @loadedmetadata="prepareLocalVideoPreview(media, $event)"
-                @loadeddata="captureVideoPreviewMetrics(media, $event)"
-                @dragstart="handleMediaImageDragStart"
-                @click.stop="handleMediaClick(i)"
-                @contextmenu.prevent
-              />
-
               <div
-                v-else-if="!shouldLoadMedia"
-                class="message-content__media-placeholder"
-                :style="previewStyle"
-                aria-hidden="true"
-                @click.stop="handleMediaClick(i)"
+                v-for="(media, i) in mediaFiles"
+                :key="media.id"
+                :data-message-media-id="media.id"
+                class="message-content__media"
+                :style="getPreviewContainerStyle(media, i)"
+                :data-testid="`${props.dataTestid}-MediaContainer`"
                 @contextmenu.prevent
-              />
-
-              <img
-                v-else
-                :src="getFeedMediaPath(media)"
-                :alt="
-                  props.sender ? `${props.sender} изображение` : 'Изображение'
-                "
-                :style="previewStyle"
-                :width="getPreviewWidth(media, i)"
-                :height="getPreviewHeight(media, i)"
-                loading="lazy"
-                fetchpriority="low"
-                decoding="async"
-                draggable="true"
-                @load="captureImagePreviewMetrics(media, $event)"
-                @error="recoverImagePreview(media, $event)"
-                @dragstart="handleMediaImageDragStart"
-                @click.stop="handleMediaClick(i)"
-                @contextmenu.prevent
-              />
-
-              <div
-                v-if="shouldShowMediaLoading(media)"
-                class="message-content__media-loading"
               >
-                <LoadingIcon
-                  :is-loaded="false"
-                  :percent="
-                    media.isLoading ? media.uploadPercent ?? null : null
-                  "
+                <video
+                  v-if="shouldRenderLocalVideoPreview(media)"
+                  :src="media.localPath"
+                  :poster="media.localThumbnailPath || VIDEO_FALLBACK_THUMBNAIL"
+                  :style="previewStyle"
+                  :width="getPreviewWidth(media, i)"
+                  :height="getPreviewHeight(media, i)"
+                  muted
+                  playsinline
+                  preload="metadata"
+                  draggable="true"
+                  @loadedmetadata="prepareLocalVideoPreview(media, $event)"
+                  @loadeddata="captureVideoPreviewMetrics(media, $event)"
+                  @dragstart="handleMediaImageDragStart"
+                  @click.stop="handleMediaClick(i)"
+                  @contextmenu.prevent
                 />
-              </div>
 
-              <div
-                v-else-if="media.type === MediaType.Video"
-                class="message-content__media-video"
-                @click.stop="handleMediaClick(i)"
-              >
-                <PlayIcon />
-              </div>
+                <div
+                  v-else-if="!shouldLoadMedia"
+                  class="message-content__media-placeholder"
+                  :style="previewStyle"
+                  aria-hidden="true"
+                  @click.stop="handleMediaClick(i)"
+                  @contextmenu.prevent
+                />
 
+                <img
+                  v-else
+                  :src="getFeedMediaPath(media)"
+                  :alt="
+                    props.sender ? `${props.sender} изображение` : 'Изображение'
+                  "
+                  :style="previewStyle"
+                  :width="getPreviewWidth(media, i)"
+                  :height="getPreviewHeight(media, i)"
+                  loading="lazy"
+                  fetchpriority="low"
+                  decoding="async"
+                  draggable="true"
+                  @load="captureImagePreviewMetrics(media, $event)"
+                  @error="recoverImagePreview(media, $event)"
+                  @dragstart="handleMediaImageDragStart"
+                  @click.stop="handleMediaClick(i)"
+                  @contextmenu.prevent
+                />
+
+                <div
+                  v-if="shouldShowMediaLoading(media)"
+                  class="message-content__media-loading"
+                >
+                  <LoadingIcon
+                    :is-loaded="false"
+                    :percent="
+                      media.isLoading ? media.uploadPercent ?? null : null
+                    "
+                  />
+                </div>
+
+                <div
+                  v-else-if="media.type === MediaType.Video"
+                  class="message-content__media-video"
+                  @click.stop="handleMediaClick(i)"
+                >
+                  <PlayIcon />
+                </div>
+
+                <div
+                  v-if="i === mediaFiles.length - 1 && !hasInlineCaption"
+                  class="message-content__media-overlay-time"
+                  data-message-context="message"
+                >
+                  <PinIcon v-if="props.isPin" class="message-media__pin" />
+                  <span
+                    v-if="props.isEdit"
+                    :data-testid="`${props.dataTestid}-Edited`"
+                    >изменено</span
+                  >
+                  <span>{{ props.time }}</span>
+                  <ErrorIcon v-if="showErrorIcon" />
+                  <MessageStatusIcons
+                    v-if="props.isMeSender && !showErrorIcon"
+                    :is-read="props.isRead"
+                    :message-status="props.messageStatus"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+          <div v-if="hasInlineCaption" class="message-media__caption">
+            <div class="message-content message-content--text">
               <div
-                v-if="i === mediaFiles.length - 1 && !hasInlineCaption"
-                class="message-content__media-overlay-time"
-                data-message-context="message"
+                ref="messageHtmlRef"
+                class="message-media__caption-text message-content__html"
+                v-emoji
+                v-html="safeMessageHtml"
+                :data-testid="`${props.dataTestid}-MessageText`"
+                @click="handleMentionUserClick"
+                @copy="copyMessageSelection"
+              ></div>
+              <MessageLinkPreview
+                v-if="props.linkPreview"
+                :preview="props.linkPreview"
+                :data-testid="props.dataTestid"
+              />
+              <div
+                v-if="!hasReactions"
+                class="message-time message-time--inline message-media__caption-time"
+                :data-testid="`${props.dataTestid}-Time`"
               >
                 <PinIcon v-if="props.isPin" class="message-media__pin" />
+                <span
+                  v-if="props.isEdit"
+                  :data-testid="`${props.dataTestid}-Edited`"
+                  >изменено</span
+                >
                 <span>{{ props.time }}</span>
                 <ErrorIcon v-if="showErrorIcon" />
                 <MessageStatusIcons
@@ -133,56 +181,28 @@
                 />
               </div>
             </div>
-          </div>
-        </div>
-        <div
-          v-if="hasInlineCaption"
-          class="message-media__caption message-content--text"
-        >
-          <div
-            ref="messageHtmlRef"
-            class="message-media__caption-text message-content__html"
-            v-emoji
-            v-html="safeMessageHtml"
-            :data-testid="`${props.dataTestid}-MessageText`"
-            @click="handleMentionUserClick"
-            @copy="copyMessageSelection"
-          ></div>
-          <MessageLinkPreview
-            v-if="props.linkPreview"
-            :preview="props.linkPreview"
-            :data-testid="props.dataTestid"
-          />
-          <div
-            v-if="!hasReactions"
-            class="message-time message-time--inline message-media__caption-time"
-            :data-testid="`${props.dataTestid}-Time`"
-          >
-            <PinIcon v-if="props.isPin" class="message-media__pin" />
-            <span>{{ props.time }}</span>
-            <ErrorIcon v-if="showErrorIcon" />
-            <MessageStatusIcons
-              v-if="props.isMeSender && !showErrorIcon"
-              :is-read="props.isRead"
-              :message-status="props.messageStatus"
-            />
-          </div>
-          <div v-else class="message-footer-row message-media__caption-footer">
-            <div class="message-reactions-row">
-              <MessageEmojies :reactions="props.reactions" />
-            </div>
-            <div
-              class="message-time message-time--bottom message-media__caption-time"
-              :data-testid="`${props.dataTestid}-Time`"
-            >
-              <PinIcon v-if="props.isPin" class="message-media__pin" />
-              <span>{{ props.time }}</span>
-              <ErrorIcon v-if="showErrorIcon" />
-              <MessageStatusIcons
-                v-if="props.isMeSender && !showErrorIcon"
-                :is-read="props.isRead"
-                :message-status="props.messageStatus"
-              />
+            <div v-if="hasReactions" class="message-footer-row">
+              <div class="message-reactions-row">
+                <MessageEmojies :reactions="props.reactions" />
+              </div>
+              <div
+                class="message-time message-time--bottom message-media__caption-time"
+                :data-testid="`${props.dataTestid}-Time`"
+              >
+                <PinIcon v-if="props.isPin" class="message-media__pin" />
+                <span
+                  v-if="props.isEdit"
+                  :data-testid="`${props.dataTestid}-Edited`"
+                  >изменено</span
+                >
+                <span>{{ props.time }}</span>
+                <ErrorIcon v-if="showErrorIcon" />
+                <MessageStatusIcons
+                  v-if="props.isMeSender && !showErrorIcon"
+                  :is-read="props.isRead"
+                  :message-status="props.messageStatus"
+                />
+              </div>
             </div>
           </div>
         </div>
@@ -225,6 +245,7 @@ import type { IMessageBubbleProps } from './interface/interface';
 import type { IMedia } from '../interfaces/interfaces';
 import MessageReferenceBlock from './MessageReferenceBlock.vue';
 import MessageAuthorMeta from './MessageAuthorMeta.vue';
+import MessageBubbleTail from './MessageBubbleTail.vue';
 import {
   hasMessageInteractivityCandidates,
   useMentionUserClick
