@@ -215,7 +215,12 @@ test('первый запрос сводки дожидается выбора �
   const editor = page.locator('.ai-assistant__editor .ProseMirror:visible');
   await editor.fill('Дай сводку по чатам за сегодня');
   try {
-    await editor.press('Enter');
+    if (isMobile) {
+      await page.locator('.ai-assistant__editor .toolbar-button.right:visible').click();
+    } else {
+      await editor.press('Enter');
+    }
+
     await expect(page.getByTestId('AI-Assistant').locator('.ai-assistant__message--user')).toContainText('Дай сводку');
     expect(calls).toEqual([]);
   } finally {

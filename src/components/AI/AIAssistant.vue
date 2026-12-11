@@ -397,6 +397,7 @@
         @change.capture="validateAttachmentSelection"
         @drop.capture="validateAttachmentSelection"
         @paste.capture="validateAttachmentSelection"
+        @keydown.enter.capture="handleCompactEnter"
       >
         <ContentEditor
           ref="contentEditorRef"
@@ -404,12 +405,7 @@
           :attachment-draft-key="composerKey"
           :active-attach-file="true"
           :active-send="!!activeForwardDraft"
-          :disable-send-on-enter="
-            isThinking ||
-            isUploadingAttachments ||
-            (activeView === 'agents' &&
-              (isChoosingAgentDirectory || !!activeAgentChat?.busy))
-          "
+          :disable-send-on-enter="sendUnavailable"
           @unmount-send="handleSend"
           @unmount-attach-file="queueComposerFiles"
         >
@@ -519,7 +515,7 @@
               </div>
             </div>
             <AiDictationButton
-              v-if="placement.variant === 'mobile'"
+              v-if="placement.variant === 'mobile' && showDictation"
               :key="`${placement.slot}-dictation`"
               mobile
               :disabled="dictationDisabled"
@@ -542,6 +538,7 @@
           </template>
           <template #desktop-right-action>
             <AiDictationButton
+              v-if="showDictation"
               :disabled="dictationDisabled"
               :label="dictationButtonLabel"
               :phase="dictationPhase"
@@ -617,6 +614,7 @@ import {
 import {
   onKeyStroke,
   useDocumentVisibility,
+  useMediaQuery,
   useWindowFocus
 } from '@vueuse/core';
 import { getIsAppWindowActive } from '../../services/useAppVisibility';
@@ -651,6 +649,7 @@ import AIMessageContextMenu from './AIMessageContextMenu.vue';
 import AIActionPipeline from './AIActionPipeline.vue';
 import {
   type AiAssistantMessage,
+  currentHistoryScope,
   useAiAssistant
 } from '../../composables/useAiAssistant';
 import {
@@ -670,6 +669,7 @@ import {
 import { useAiMessageSearch } from '../../composables/useAiMessageSearch';
 import { useIosPwaFilePicker } from '../../composables/useIosPwaFilePicker';
 import { stageAiAttachments } from '../../services/aiAttachments';
+import { readForwardedChatFiles } from '../../services/aiForwardAttachments';
 import { readAiClipboardImage } from '../../services/aiClipboardImage';
 import type { AIMessageReference, AiMessageSource } from '../../types/messages';
 import { validateAiAttachments } from '../../services/aiAttachmentLimits';
@@ -757,6 +757,7 @@ const {
   activeSession,
   pendingMessageNavigation,
   isThinking,
+  isResponseBusy,
   visibleMessages,
   preparationStatus,
   conversationError,
@@ -1126,6 +1127,55 @@ const activeForwardDraft = computed(() =>
     ? pendingAiForwardDraft.value
     : null
 );
+
+const compactComposer = useMediaQuery('(max-width: 768px)');
+const showDictation = computed<boolean>(
+  () =>
+    !compactComposer.value ||
+    !!dictationPhase.value ||
+    (!stripHtml(draft.value) &&
+      !activeForwardDraft.value &&
+      !canStopAgent.value)
+);
+
+const sendUnavailable = computed<boolean>(() => {
+  const canWaitForHistory = activeView.value === 'chat' && !editingMessage.value;
+  const busy = canWaitForHistory ? isResponseBusy.value : isThinking.value;
+
+  return (
+    busy ||
+    isUploadingAttachments.value ||
+    (activeView.value === 'agents' &&
+      (isChoosingAgentDirectory.value || !!activeAgentChat.value?.busy))
+  );
+});
+
+function handleCompactEnter(event: KeyboardEvent): void {
+  if (
+    event.isComposing ||
+    event.keyCode === 229 ||
+    !event.code ||
+    event.shiftKey ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    !window.matchMedia('(max-width: 480px) and (pointer: fine)').matches ||
+    !(event.target instanceof Node) ||
+    !contentEditorRef.value?.editor?.view.dom.contains(event.target) ||
+    sendUnavailable.value
+  )
+    return;
+
+  const send = composerHost.value?.querySelector<HTMLButtonElement>(
+    '.right-buttons button.toolbar-button.right'
+  );
+  if (!send?.getClientRects().length || send.disabled) return;
+
+  event.preventDefault();
+  event.stopPropagation();
+  if (!event.repeat) send.click();
+}
+
 const {
   isOpen: messageContextOpen,
   position: messageContextPosition,
@@ -1936,6 +1986,10 @@ const handleSend = async (
     submittedDraft;
   const value = stripHtml(submittedHtml);
   const submittedForwardDraft = activeForwardDraft.value;
+  const forwardPrompt =
+    value || (submittedForwardDraft?.media?.length
+      ? 'Прочитай пересланные вложения и кратко изложи их содержание.'
+      : '');
   const submittedReply = replyMessage.value;
   const replyTo: AIMessageReference | undefined = submittedForwardDraft?.origin
     ? { role: 'user', content: submittedForwardDraft.preview, source: submittedForwardDraft.origin, forwardTitle: submittedForwardDraft.title }
@@ -2011,7 +2065,22 @@ const handleSend = async (
   };
   composerSubmissions.set(attempt.key, attempt);
   isUploadingAttachments.value = true;
+  const forwardStillCurrent = (): boolean =>
+    !submittedForwardDraft?.media?.length ||
+    (activeForwardDraft.value === submittedForwardDraft &&
+      !!submittedForwardDraft.historyScope &&
+      submittedForwardDraft.historyScope === currentHistoryScope());
+
   try {
+    if (submittedForwardDraft?.media?.length) {
+      if (!forwardStillCurrent())
+        throw new Error('Перешлите файл из текущей учётной записи.');
+
+      const forwarded = await readForwardedChatFiles(submittedForwardDraft.media, files);
+      if (!isAssistantMounted || composerKey.value !== attempt.key || !forwardStillCurrent()) return;
+      files.unshift(...forwarded);
+    }
+
     if (activeView.value === 'agents') {
       if (
         isChoosingAgentDirectory.value ||
@@ -2038,8 +2107,9 @@ const handleSend = async (
           return;
       }
 
+      if (!forwardStillCurrent()) return;
       const text = submittedForwardDraft
-        ? [submittedForwardDraft.context, value].filter(Boolean).join('\n\n')
+        ? [submittedForwardDraft.context, forwardPrompt].filter(Boolean).join('\n\n')
         : value;
       await sendAgentMessage(
         text,
@@ -2051,7 +2121,7 @@ const handleSend = async (
       return;
     }
     const attachments = files.length > 0 ? await stageAiAttachments(files) : [];
-    if (!isAssistantMounted || composerKey.value !== attempt.key) return;
+    if (!isAssistantMounted || composerKey.value !== attempt.key || !forwardStillCurrent()) return;
     const visibleValue = submittedForwardDraft
       ? [submittedForwardDraft.context, value].filter(Boolean).join('\n\n')
       : value;
@@ -2059,8 +2129,8 @@ const handleSend = async (
       ? [
           'Используй пересланное сообщение как контекст для поручения.',
           submittedForwardDraft.context,
-          value
-            ? `Поручение пользователя:\n${value}`
+          forwardPrompt
+            ? `Поручение пользователя:\n${forwardPrompt}`
             : 'Поручение пользователя:\nПроанализируй сообщение и предложи дальнейшие действия.'
         ].join('\n\n')
       : undefined;

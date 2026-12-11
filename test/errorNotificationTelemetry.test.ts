@@ -7,7 +7,10 @@ const events: Array<{
 }> = [];
 let unavailable = false;
 let nextTrace = 0;
+const flushEvents = mock(async (): Promise<void> => {});
+
 mock.module('../src/services/useTelemetry', () => ({
+  flushTelemetryEvents: flushEvents,
   createTelemetryTraceId: () => `request-${++nextTrace}`,
   recordTelemetryEvent: (event: (typeof events)[number]) => {
     if (unavailable) throw new Error('Телеметрия недоступна');
@@ -29,6 +32,7 @@ afterEach(() => {
   closeNotification();
   events.length = 0;
   unavailable = false;
+  flushEvents.mockClear();
 });
 
 test('плашка связана с таймаутом запроса и сохраняет оба места вызова', () => {
@@ -46,7 +50,8 @@ test('плашка связана с таймаутом запроса и сох
     source: 'manager.inquiries.refresh'
   });
 
-  expect(state.items[0].description).toBe('signal timed out');
+  expect(state.items[0].description).toBe('Сервис не ответил вовремя. Повторите попытку.');
+  expect(flushEvents).toHaveBeenCalledTimes(1);
   expect(events.map(event => event.name)).toEqual([
     'network.request.failed',
     'notification.error.shown'
@@ -60,9 +65,8 @@ test('плашка связана с таймаутом запроса и сох
     method: 'GET',
     elapsedMs: 20003,
     timeoutMs: 20000,
-    notificationStack: expect.arrayContaining([
-      expect.stringContaining('errorNotificationTelemetry.test.ts')
-    ])
+    reasonCode: 'timeout',
+    notificationStack: expect.arrayContaining([expect.stringContaining('showErrorNotification')])
   });
   expect(JSON.stringify(events)).not.toContain('secret');
 });
@@ -74,9 +78,7 @@ test('обычная строковая ошибка записывается б
   expect(events).toHaveLength(1);
   expect(events[0].payload.description).toBe('Не удалось выполнить действие');
   expect(events[0].payload.notificationStack).toEqual(
-    expect.arrayContaining([
-      expect.stringContaining('errorNotificationTelemetry.test.ts')
-    ])
+    expect.arrayContaining([expect.stringContaining('showErrorNotification')])
   );
 });
 
@@ -95,14 +97,26 @@ test('диагностика удаляет секреты из сообщени
     'GET https://user:secret@synthetic.invalid/api/access?token=secret#secret Bearer secret access_token=secret'
   );
   error.stack =
-    'Error\n    at request (https://user:secret@synthetic.invalid/assets/app.js?token=secret#secret)';
+    [
+      'Error',
+      '    at request (https://user:secret@synthetic.invalid/assets/app.js?token=secret#secret)',
+      '    at local (C:\\Users\\secret\\chat.js:5)',
+      '    at local fileC:\\Users\\secret\\chat.js:5',
+      '    at local fileD:/work/secret.js:5'
+    ].join('\n');
   showErrorNotification(error);
 
-  expect(state.items[0].description).toContain('secret');
+  expect(state.items[0].description).toBe('Не удалось выполнить действие. Повторите попытку.');
   expect(JSON.stringify(events)).not.toContain('secret');
   expect(events[0].payload.errorMessage).toContain(
     'https://synthetic.invalid/api/access'
   );
+  expect(events[0].payload.errorStack).toEqual([
+    '    at request (https://synthetic.invalid/assets/app.js)',
+    '    at local ([path]',
+    '    at local file[path]',
+    '    at local file[path]'
+  ]);
 });
 
 test('структурированная ошибка не передаёт заголовки и тело ответа', () => {

@@ -38,7 +38,8 @@
         {{ activeAiFolder?.name || 'ИИ-Ассистент' }}
       </h2>
       <WinterDecoration
-        v-if="isMobile && !props.isCollapse && !activeAiFolder"
+        v-if="isMobile && !props.isCollapse"
+        v-show="!activeAiFolder"
         variant="mobile-menu"
       />
       <Button
@@ -104,61 +105,53 @@
       </Teleport>
     </MenuSectionHeading>
 
-    <ChatFolderRail
-      v-if="isMobile && !props.isCollapse"
-      mobile
-      tabs
-      scope="ai"
-      :folders="aiFolders"
-      :topics="[]"
-      :selected-folder-id="activeAiFolderId"
-      is-active
-      :is-managing="false"
-      @select="selectAiFolder"
-      @manage="openFolderManager"
-    />
-
-    <div v-if="!props.isCollapse" class="ai-menu-panel__search-shell">
-      <MenuSearch
-        class="ai-menu-panel__search"
-        :model-value="query"
-        @update:model-value="value => (query = value)"
-      />
+    <ChatsToolbarControls v-if="isMobile && !props.isCollapse" v-model="query">
+      <template #folders>
+        <ChatFolderRail
+          mobile
+          tabs
+          scope="ai"
+          :folders="aiFolders"
+          :topics="[]"
+          :loading="isFoldersLoading"
+          :selected-folder-id="activeAiFolderId"
+          is-active
+          :is-managing="false"
+          @select="selectAiFolder"
+          @manage="openFolderManager"
+        >
+          <template #filters>
+            <ChatsToolbarFilters
+              :model-value="activeTab"
+              :options="sectionTabs"
+              tablist-label="Разделы ИИ"
+              data-testid="AI-MenuPanel"
+              @update:model-value="handleTab"
+            />
+          </template>
+        </ChatFolderRail>
+      </template>
+    </ChatsToolbarControls>
+    <div v-else-if="!props.isCollapse" class="ai-menu-panel__search-shell">
+      <MenuSearch v-model="query" class="ai-menu-panel__search" />
     </div>
 
     <div
-      v-if="!props.isCollapse && !query.trim()"
+      v-if="!isMobile && !props.isCollapse && !query.trim()"
       class="ai-menu-panel__tabs"
       role="tablist"
       aria-label="Разделы ИИ"
     >
       <button
-        v-if="hasDesktopAgentTab"
+        v-for="tab in sectionTabs"
+        :key="tab.value"
         type="button"
-        :class="{ 'ai-menu-panel__tab--active': activeTab === 'agents' }"
+        :class="{ 'ai-menu-panel__tab--active': activeTab === tab.value }"
         role="tab"
-        :aria-selected="activeTab === 'agents'"
-        @click="handleTab('agents')"
+        :aria-selected="activeTab === tab.value"
+        @click="handleTab(tab.value)"
       >
-        Агенты
-      </button>
-      <button
-        type="button"
-        :class="{ 'ai-menu-panel__tab--active': activeTab === 'chats' }"
-        role="tab"
-        :aria-selected="activeTab === 'chats'"
-        @click="handleTab('chats')"
-      >
-        Чаты
-      </button>
-      <button
-        type="button"
-        :class="{ 'ai-menu-panel__tab--active': activeTab === 'tasks' }"
-        role="tab"
-        :aria-selected="activeTab === 'tasks'"
-        @click="handleTab('tasks')"
-      >
-        Задачи
+        {{ tab.label }}
       </button>
     </div>
 
@@ -578,6 +571,8 @@ import type {
 } from '../../services/useChatSDK/chat-folder';
 import ChatFoldersPanel from '../Menu/ChatFoldersPanel.vue';
 import ChatFolderRail from '../Menu/ChatFolderRail.vue';
+import ChatsToolbarFilters from '../Menu/ChatsToolbarFilters.vue';
+import ChatsToolbarControls from '../Menu/ChatsToolbarControls.vue';
 import TopicFolderContextMenu from '../ContactList/TopicFolderContextMenu.vue';
 import {
   Button,
@@ -640,6 +635,7 @@ type CollapsedAiMenuItem =
 const {
   sessions,
   refreshConversationDirectory,
+  refreshAgentPreviews,
   tasks,
   activeTab,
   hasDesktopAgentTab,
@@ -682,7 +678,10 @@ onMounted(() => {
     if (document.visibilityState === 'visible') void refreshConversationDirectory();
   }, 30_000);
 });
-watch(() => [useChatAccess().access.value.ai, activeTab.value, getAuthUser()?.id, getConfig().CHAT_API_DOMAIN], () => { void refreshConversationDirectory(); }, { immediate: true });
+watch(() => [useChatAccess().access.value.ai, activeTab.value, getAuthUser()?.id, getConfig().CHAT_API_DOMAIN], () => {
+  void refreshConversationDirectory();
+  void refreshAgentPreviews();
+}, { immediate: true });
 onBeforeUnmount(() => {
   clearInterval(historyRefresh);
   window.removeEventListener('focus', refreshConversationDirectory);
@@ -1019,10 +1018,6 @@ const handleCollapsedItemContextMenu = (
     openActivePopover(sessionMenuId(item.sessionId), event);
 };
 
-const isMobileViewport = (): boolean =>
-  typeof window !== 'undefined' &&
-  window.matchMedia('(max-width: 768px)').matches;
-
 const openAssistant = (sessionId: string | null = null): void => {
   navigateToAI(sessionId);
 };
@@ -1056,12 +1051,29 @@ const handleSelectTaskSession = (sessionId: string): void => {
   openAssistant(sessionId);
 };
 
+const allSectionTabs: { value: AiAssistantTab; label: string }[] = [
+  { value: 'agents', label: 'Агенты' },
+  { value: 'chats', label: 'Чаты' },
+  { value: 'tasks', label: 'Задачи' }
+];
+
+const sectionTabs = computed(() =>
+  allSectionTabs.filter(
+    tab => tab.value !== 'agents' || hasDesktopAgentTab.value
+  )
+);
+
 const handleTab = (tab: AiAssistantTab): void => {
+  if (isMobile.value) {
+    selectAiFolder(null);
+    query.value = '';
+  }
+
   selectedCollapsedTaskId.value = null;
   setTab(tab);
   closeActivePopover();
 
-  if (tab === 'agents' || !isMobileViewport()) {
+  if (tab === 'agents' || !isMobile.value) {
     openAssistant();
   }
 };

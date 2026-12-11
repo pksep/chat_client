@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures/ai-history';
+import { expect, test, type Locator } from './fixtures/ai-history';
 
 const SESSION_ID = 'ai-mobile-layout';
 const HEADER = 'ChatContainer-ChatContainer-Header-Header';
@@ -60,6 +60,90 @@ test.beforeEach(async ({ page }, testInfo) => {
   }, SESSION_ID);
 });
 
+async function toolbarGeometry(section: Locator): Promise<Record<string, number | string>> {
+  return section.evaluate(element => {
+    const bounds = element.getBoundingClientRect();
+    const search = element.querySelector('.menu-section-search')!.getBoundingClientRect();
+    const searchIcon = getComputedStyle(element.querySelector('.menu-section-search .search-icon')!);
+    const rail = element.querySelector('.chat-folder-rail--tabs')!.getBoundingClientRect();
+    const filters = element.querySelector('.chats-toolbar__filters')!;
+    const tab = filters.firstElementChild!.getBoundingClientRect();
+    const folder = element.querySelector('.chat-folder-rail__item')!;
+    const folderBox = folder.getBoundingClientRect();
+    const divider = getComputedStyle(folder, '::before');
+    const list = element.querySelector('.chat-list, .ai-menu-panel__list')!.getBoundingClientRect();
+
+    return {
+      searchLeft: search.left - bounds.left,
+      searchTop: search.top - bounds.top,
+      searchWidth: search.width,
+      searchIconTop: searchIcon.top,
+      searchIconMask: searchIcon.maskImage,
+      searchGap: rail.top - search.bottom,
+      railWidth: rail.width,
+      railHeight: rail.height,
+      listGap: list.top - rail.bottom,
+      tabsLeft: tab.left - bounds.left,
+      tabHeight: tab.height,
+      tabPadding: getComputedStyle(filters.firstElementChild!).padding,
+      tabsGap: getComputedStyle(filters).columnGap,
+      folderGap: folderBox.left - filters.getBoundingClientRect().right,
+      folderHeight: folderBox.height,
+      folderPadding: getComputedStyle(folder).padding,
+      dividerLeft: divider.left,
+      dividerTop: divider.top,
+      dividerHeight: divider.height,
+      dividerWidth: divider.width
+    };
+  });
+}
+
+test('папки и разделы ИИ располагаются в одной строке под поиском', async ({ page }) => {
+  const folder = {
+    id: 'ai-test-folder', name: 'Проект', icon: 'folder', scope: 'ai',
+    topicIds: [], aiItems: [{ type: 'session', id: SESSION_ID }],
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z'
+  };
+  const folders = [folder, { ...folder, id: 'chat-test-folder', scope: 'chats', aiItems: [] }];
+  await page.route('**/chat-folders', route => route.fulfill({ json: folders }));
+  await page.addInitScript(saved => {
+    const api = encodeURIComponent('http://127.0.0.1:65530');
+    localStorage.setItem(`chat_folders:${api}:local-ui-test-user`, JSON.stringify(saved));
+  }, folders);
+  await page.setViewportSize({ width: 390, height: 640 });
+  await page.clock.setSystemTime(new Date(2026, 11, 11, 12));
+  await page.goto(`/ai/${SESSION_ID}`);
+
+  const shortcut = page.getByRole('button', { name: 'Сводка по чатам за сегодня' });
+  await expect(shortcut).toBeVisible({ timeout: 60_000 });
+  expect((await shortcut.boundingBox())!.height).toBeLessThanOrEqual(32);
+  await page.getByTestId(`${HEADER}-BackButton`).click();
+  const panel = page.getByTestId('AI-MenuPanel').filter({ visible: true });
+  const search = panel.locator('.menu-section-search');
+  const filters = panel.locator('.chats-toolbar__filters');
+  const project = panel.getByRole('button', { name: 'Проект', exact: true });
+  await expect(project).toBeVisible();
+  const searchBox = (await search.boundingBox())!;
+  const filtersBox = (await filters.boundingBox())!;
+  const folderBox = (await project.boundingBox())!;
+  expect(searchBox.y + searchBox.height).toBeLessThanOrEqual(filtersBox.y);
+  expect(filtersBox.y).toBeCloseTo(folderBox.y, 0);
+  expect(filtersBox.x + filtersBox.width).toBeLessThan(folderBox.x);
+  expect(await project.evaluate(el => getComputedStyle(el, '::before').width)).toBe('1px');
+  const chats = page.locator('.mobile-list-container__section--chats');
+  const ai = page.locator('.mobile-list-container__section--ai');
+  await expect(chats.locator('.chat-folder-rail__item').first()).toBeAttached();
+  for (const width of [320, 404, 768]) {
+    await page.setViewportSize({ width, height: 640 });
+    await expect.poll(() => toolbarGeometry(ai)).toEqual(await toolbarGeometry(chats));
+  }
+  await project.tap();
+  await expect(project).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => toolbarGeometry(ai)).toEqual(await toolbarGeometry(chats));
+  await filters.getByRole('tab', { name: 'Чаты' }).click();
+  await expect(project).toHaveAttribute('aria-pressed', 'false');
+});
+
 for (const theme of ['theme-light', 'theme-dark']) {
   for (const width of [320, 390, 480, 481, 600, 768]) {
     test(`${theme}: сообщения и редактор на ширине ${width}`, async ({
@@ -94,8 +178,11 @@ for (const theme of ['theme-light', 'theme-dark']) {
         element.classList.remove('theme-light', 'theme-dark');
         element.classList.add(className);
       }, theme);
+      const microphone = editor.locator('.ai-assistant__dictation-button:visible');
+      await expect(microphone).toHaveCount(1);
       await editor.locator('[contenteditable="true"]').click();
       await page.keyboard.insertText('Покажи результаты работ');
+      await expect(microphone).toHaveCount(0);
       await expect(
         editor.locator('.toolbar-button.right:visible')
       ).toBeEnabled();
@@ -135,6 +222,7 @@ for (const theme of ['theme-light', 'theme-dark']) {
       await editor.locator('.toolbar-button.right:visible').click();
       await expect(page.locator('[data-message-id]')).toHaveCount(2);
       await expect(page.locator('.ai-assistant__thinking')).toHaveCount(0);
+      await expect(microphone).toHaveCount(1);
       await page.screenshot({ path: testInfo.outputPath('conversation.png') });
       await expect(page.getByTestId(`${HEADER}-CallIcon`)).toHaveCount(0);
       await expect(editor.locator('.ai-assistant__voice-trigger')).toHaveCount(

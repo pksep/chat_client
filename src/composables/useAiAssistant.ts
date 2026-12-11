@@ -48,11 +48,17 @@ import {
 } from '../services/aiConversationInfo';
 import { getConfig } from '../services/useConfig';
 import { playMessageNotificationSound } from '../services/notification-sound';
-import { isTauriRuntime } from '../services/useTauriNotifications';
+import {
+  clearTauriMessageNotification,
+  getTauriMessageNotificationId,
+  isTauriRuntime,
+  showTauriNotification
+} from '../services/useTauriNotifications';
 import { desktopBrowserPlatform } from '../utils/desktop-app-downloads';
 import {
   agentChoices,
   connectDesktopAgentChat,
+  desktopAgentStorageKey,
   discardDesktopAgentChat,
   fetchDesktopAgentModels,
   getDesktopAgentChat,
@@ -149,6 +155,7 @@ export interface AiAssistantActivity {
   updatedAt: number;
   isBackground: boolean;
   requestId?: string;
+  notificationId?: string;
 }
 
 interface PersistedAiState {
@@ -524,7 +531,7 @@ function canViewSession(session: AiAssistantSession): boolean {
   );
 }
 
-function currentHistoryScope(): string | undefined {
+export function currentHistoryScope(): string | undefined {
   const ownerId = getAuthUser()?.id ?? getChatAuthSession()?.user?.id;
   const api = getConfig().CHAT_API_DOMAIN;
 
@@ -558,7 +565,44 @@ function refreshConversationDirectory(): Promise<void> {
   return promise;
 }
 
+function messagePreviewText(message: AIMessage): string {
+  return getVisibleMessageContent(message.actionTask?.title || message.content || '').trim() ||
+    message.outputAttachments?.[0]?.name || message.attachments?.[0]?.name ||
+    message.localFiles?.[0]?.file.name || '';
+}
+
+async function refreshAgentPreviews(): Promise<void> {
+  if (activeTab.value !== 'agents' || !useChatAccess().access.value.ai) return;
+
+  const scope = currentHistoryScope();
+  const sessions = persisted.sessions.filter(session => session.kind === 'agent' && canViewSession(session));
+  for (const session of sessions) {
+    if (activeTab.value !== 'agents' || scope !== currentHistoryScope()) return;
+    if (!session.agentOwnerId || runtimes.has(session.id)) continue;
+
+    try {
+      const key = desktopAgentStorageKey(session.id, session.agentOwnerId);
+      const messagesAtRequest = session.messages;
+      const { messages } = await getChatHistorySnapshot(key);
+      if (
+        scope !== currentHistoryScope() || getSession(session.id) !== session ||
+        runtimes.has(session.id) || session.messages !== messagesAtRequest
+      ) continue;
+
+      const last = messages.findLast(message => messagePreviewText(message));
+      session.description = shorten(last ? messagePreviewText(last) : '');
+      if (last?.timestamp) session.time = formatTime(last.timestamp);
+    } catch {
+      // При недоступной локальной истории сохраняем последнюю подпись из меню.
+    }
+  }
+}
+
 async function loadConversationDirectory(ownerId: string, scope: string, signal: AbortSignal): Promise<void> {
+  const messagesAtRequest = new Map(
+    persisted.sessions.map(session => [session.id, session.messages])
+  );
+
   try {
     const rows = await fetchAiConversationDirectory(ownerId, signal);
     if (signal.aborted || currentHistoryScope() !== scope) return;
@@ -576,18 +620,28 @@ async function loadConversationDirectory(ownerId: string, scope: string, signal:
         if (activeSessionId.value === row.threadId) startNewSession();
         continue;
       }
+      const description = row.preview ? shorten(getVisibleMessageContent(row.preview.text)) : 'Новый чат';
+      const time = formatTime(row.preview?.timestamp ?? row.updatedAt);
       if (existing) {
         existing.historyScope = scope;
         if (row.title) existing.title = row.title;
         existing.muted = row.muted;
+        const runtime = runtimes.get(existing.id);
+        if (row.preview !== undefined && existing.messages === messagesAtRequest.get(existing.id) &&
+          !pendingMessages.has(existing.id) &&
+          !runtime?.pendingApproval.value && !runtime?.isInitializing.value &&
+          !runtime?.taskBusy.value && !runtime?.messages.value.some(message => message.loading)) {
+          existing.description = description;
+          existing.time = time;
+        }
       } else {
         persisted.sessions.unshift({
           id: row.threadId,
           kind: row.kind,
           historyScope: scope,
           title: row.title || 'Чат от ' + new Date(row.updatedAt).toLocaleDateString('ru-RU'),
-          description: '',
-          time: formatTime(row.updatedAt),
+          description: row.preview === undefined ? '' : description,
+          time,
           muted: row.muted,
           messages: []
         });
@@ -621,6 +675,37 @@ const getPendingVisibleMessage = (
     : pending;
 };
 
+const notifyDesktopActivity = (
+  activity: AiAssistantActivity,
+  status: AiAssistantActivityStatus,
+  description: string
+): void => {
+  if (!isTauriRuntime()) return;
+  const session = getSession(activity.sessionId);
+  const accountId = getChatAuthSession()?.user?.id;
+  if (!session || !accountId || accountId !== activitiesOwnerId.value) return;
+
+  const messageId = crypto.randomUUID();
+  const topicId = `ai:${accountId}:${session.id}`;
+  activity.notificationId = messageId;
+  const lastMessage = session.messages.at(-1);
+  const preview = status === 'success' && lastMessage?.role === 'assistant'
+    ? lastMessage.text.trim().slice(0, 200)
+    : '';
+
+  void showTauriNotification({
+    title: session.title === 'СЭПи' ? session.title : `СЭПи · ${session.title}`,
+    body: preview || description,
+    id: getTauriMessageNotificationId(topicId),
+    group: topicId,
+    extra: { type: 'ai_message', topicId, threadId: session.id, messageId, accountId },
+    stillRelevant: () => getChatAuthSession()?.user?.id === accountId &&
+      useChatAccess().access.value.ai && getSession(session.id) === session && !session.muted &&
+      sessionActivities[session.id]?.notificationId === messageId &&
+      activity.isBackground && viewedSessionId.value !== session.id
+  }).catch(error => console.warn('Не удалось показать уведомление СЭПи:', error));
+};
+
 const setActivityStatus = (
   activity: AiAssistantActivity,
   status: AiAssistantActivityStatus,
@@ -643,6 +728,7 @@ const setActivityStatus = (
     !getSession(activity.sessionId)?.muted
   ) {
     void playMessageNotificationSound();
+    notifyDesktopActivity(activity, status, description);
   }
 
   activity.status = status;
@@ -812,35 +898,26 @@ const syncSession = (sessionId: string, runtime: MastraRuntime): void => {
     ];
   });
 
-  const lastMessage = runtime.messages.value
-    .slice()
-    .reverse()
-    .find(
-      message =>
-        message.actionTask ||
-        message.content.trim() ||
-        message.outputAttachments?.length
-    );
+  const lastMessage = runtime.messages.value.findLast(message => messagePreviewText(message));
   const isLoading =
     runtime.historyBusy.value ||
     runtime.messages.value.some(message => message.loading);
 
   const pending = getPendingVisibleMessage(session);
 
-  session.description =
-    runtime.isInitializing.value || pending
+  const preview = lastMessage && shorten(messagePreviewText(lastMessage));
+  if (session.kind === 'agent') {
+    if (preview) session.description = preview;
+    else if (!runtime.isInitializing.value && !isLoading) session.description = 'Новый чат';
+    if (lastMessage?.timestamp) session.time = formatTime(lastMessage.timestamp);
+  } else {
+    session.description = runtime.isInitializing.value || pending
       ? 'Загрузка истории…'
       : isLoading
         ? runtime.preparationStatus.value
-        : shorten(
-            getVisibleMessageContent(
-              lastMessage?.actionTask?.title ||
-                lastMessage?.content ||
-                lastMessage?.outputAttachments?.[0]?.name ||
-                'Новый чат'
-            )
-          );
-  session.time = formatTime(pending?.timestamp ?? lastMessage?.timestamp);
+        : preview || 'Новый чат';
+    session.time = formatTime(pending?.timestamp ?? lastMessage?.timestamp);
+  }
   syncSessionActivity(sessionId, runtime);
 };
 
@@ -1304,19 +1381,22 @@ const activeTitle = computed((): string => {
   return activeSession.value?.title || 'СЭПи';
 });
 
-const isThinking = computed(() => {
+const isResponseBusy = computed<boolean>(() => {
   if (activeAgentChat.value?.loadingHistory) return true;
 
   const runtime = activeRuntime.value;
   return Boolean(
     (activeSessionId.value && pendingMessages.has(activeSessionId.value)) ||
-      runtime?.isInitializing.value ||
       runtime?.historyBusy.value ||
       runtime?.messages.value.some(
         message => message.loading && !message.actionTask
       )
   );
 });
+
+const isThinking = computed<boolean>(
+  () => isResponseBusy.value || !!activeRuntime.value?.isInitializing.value
+);
 
 const preparationStatus = computed(() => {
   return activeAgentChat.value?.loadingHistory ||
@@ -1383,7 +1463,19 @@ const setViewedSession = (sessionId: string | null): void => {
 
   viewedSessionId.value = sessionId;
   const viewed = sessionId && sessionActivities[sessionId];
-  if (viewed) viewed.isBackground = false;
+  if (viewed) markActivityRead(viewed.sessionId, viewed.notificationId);
+};
+
+const markActivityRead = (sessionId: string, notificationId?: string): void => {
+  const activity = sessionActivities[sessionId];
+  const ownerId = getChatAuthSession()?.user?.id;
+  if (!activity || !ownerId || ownerId !== activitiesOwnerId.value ||
+      activity.notificationId !== notificationId) return;
+
+  activity.isBackground = false;
+  if (notificationId) {
+    void clearTauriMessageNotification(`ai:${ownerId}:${sessionId}`, notificationId, 'ai_message');
+  }
 };
 
 const beginSessionActivity = (session: AiAssistantSession): void => {
@@ -1592,8 +1684,10 @@ const sendMessage = async (
   if (currentSession) {
     if (pendingMessages.has(currentSession.id)) return null;
     const runtime = await ensureRuntime(currentSession.id);
+    await runtime.waitForHistory();
+
     if (
-      activeSessionId.value !== currentSession.id ||
+      activeSession.value !== currentSession ||
       activeView.value !== submittedView
     )
       return null;
@@ -2028,6 +2122,7 @@ export const useAiAssistant = () => {
   startAutomationPolling();
   return {
     refreshConversationDirectory,
+    refreshAgentPreviews,
     sessions: computed(() => persisted.sessions.filter(canViewSession)),
     tasks: computed(() => persisted.tasks),
     activeTab,
@@ -2062,6 +2157,7 @@ export const useAiAssistant = () => {
     isActiveTaskSession,
     activeTitle,
     isThinking,
+    isResponseBusy,
     preparationStatus,
     conversationError,
     taskBusy,
@@ -2087,6 +2183,9 @@ export const useAiAssistant = () => {
     deleteMessages,
     editMessageAndResend,
     setViewedSession,
+    markActivityRead,
+    isCurrentActivityNotification: (sessionId: string, id: string): boolean =>
+      sessionActivities[sessionId]?.notificationId === id,
     toggleSessionPin,
     deleteSession,
     clearSession,

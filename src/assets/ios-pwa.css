@@ -321,11 +321,12 @@ html.chat-ios-keyboard-open {
 
 .chat-ios-web .mobile-list-container {
   grid-row: 1 / -1;
+  --menu-nav-bottom: 20px;
 }
 
-.chat-ios-web .mobile-list-container > .menu-bottom-nav {
+.chat-ios-web .mobile-list-container:not(:has(> .menu-update)) > .menu-bottom-nav {
   position: absolute;
-  bottom: 20px;
+  bottom: var(--menu-nav-bottom);
 }
 
 /* Форма должна прокручиваться внутри visualViewport, а не двигать корень PWA. */

@@ -93,20 +93,17 @@
     </MenuSectionHeading>
 
 
-    <div class="chats-toolbar__controls">
-      <MenuSearch
-        v-if="!props.isCollapse"
-        class="chats-toolbar__search"
-        :model-value="props.modelValue"
-        @update:model-value="value => emits('update:modelValue', value)"
-        :data-testid="`${props.dataTestid}-ChatsToolbar-Search`"
-      />
-
-      <div v-if="$slots.folders" class="chats-toolbar__folders">
+    <ChatsToolbarControls
+      :model-value="props.modelValue"
+      :is-collapse="props.isCollapse"
+      :search-testid="`${props.dataTestid}-ChatsToolbar-Search`"
+      @update:model-value="value => emits('update:modelValue', value)"
+    >
+      <template v-if="$slots.folders" #folders>
         <slot name="folders" />
-      </div>
+      </template>
 
-      <template v-else-if="!props.isCollapse && props.showFilters">
+      <template v-if="!props.isCollapse && props.showFilters" #default>
         <slot name="filters">
           <ChatsToolbarFilters
             :model-value="props.filter"
@@ -118,7 +115,7 @@
           />
         </slot>
       </template>
-    </div>
+    </ChatsToolbarControls>
   </div>
 </template>
 
@@ -131,7 +128,7 @@ import {
   SizesEnum
 } from '@pksep/yui';
 import MenuSectionHeading from '../UI/MenuSectionHeading.vue';
-import MenuSearch from '../UI/MenuSearch.vue';
+import ChatsToolbarControls from './ChatsToolbarControls.vue';
 import { useContextMenu } from '../../composables/useContextMenu';
 import ContextMenu from '../ContactList/ContextMenu.vue';
 import BotIcon from '../UI/BotIcon.vue';

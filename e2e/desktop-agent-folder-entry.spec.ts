@@ -66,6 +66,9 @@ for (const outcome of [
     await page.addInitScript(
       ({ api, outcome }) => {
         const user = { id: 'local-ui-test-user', name: 'Тест' };
+        const directory = outcome === 'saved'
+          ? 'C:/Projects/Конструкторская документация опытного производства'
+          : 'C:/Projects/Example';
         localStorage.setItem(
           'chat_runtime_organizations',
           JSON.stringify([
@@ -103,7 +106,7 @@ for (const outcome of [
                   time: '10:00',
                   messages: [],
                   project: {
-                    directory: 'C:/Projects/Example',
+                    directory,
                     sessionId: 'retired-session'
                   }
                 }
@@ -138,14 +141,14 @@ for (const outcome of [
                   ((window as any).qaFolderRequests || 0) + 1;
                 if (
                   outcome === 'saved' &&
-                  args.previousDirectory !== 'C:/Projects/Example'
+                  args.previousDirectory !== directory
                 )
                   throw new Error('Не подставлена папка сохранённого диалога.');
                 if (outcome === 'cancel') return null;
                 if (outcome === 'error')
                   throw 'Не удалось открыть папку проекта.';
 
-                return 'C:/Projects/Example';
+                return directory;
               }
             }
           }
@@ -173,16 +176,27 @@ for (const outcome of [
         'aria-selected',
         'true'
       );
+      await page.setViewportSize({ width: 320, height: 680 });
+      const directory = assistant.getByRole('button', { name: 'Сменить папку проекта' });
+      await expect(directory).toBeVisible();
+      const folderBox = (await directory.boundingBox())!;
+      const modelBox = (await model.boundingBox())!;
+      expect(folderBox.x + folderBox.width).toBeLessThanOrEqual(modelBox.x);
+      expect(modelBox.x + modelBox.width).toBeLessThanOrEqual(320);
+      await editor.fill('Первая строка');
+      await editor.press('Shift+Enter');
+      await page.keyboard.insertText('Вторая строка');
+      await expect.poll(() => editor.innerText()).toMatch(/Первая строка\n+Вторая строка/);
+      await expect(assistant.locator('[data-message-id]')).toHaveCount(0);
       await editor.fill('Прочитай report.txt');
-      await assistant
-        .locator('.chat__input .toolbar-button.right:visible')
-        .click();
+      await editor.press('Enter');
       await expect(
         assistant.getByText('Локальный результат получен.')
       ).toBeVisible();
       expect(returnedFile).toMatchObject({
         result: { success: true, text: 'Текст локального отчёта' }
       });
+      await expect(assistant.locator('.ai-assistant__message--user')).toHaveCount(1);
       return;
     }
 

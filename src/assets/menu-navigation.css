@@ -1136,6 +1136,10 @@ dialog.menu-profile__wallpaper-modal > .modal-yui-kit__modal-content {
 }
 
 @media screen and (width <=768px) {
+  .mobile-list-container {
+    --menu-nav-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
   .mobile-list-container > .menu-bottom-nav {
     transform: none;
     width: auto;
@@ -1143,7 +1147,7 @@ dialog.menu-profile__wallpaper-modal > .modal-yui-kit__modal-content {
     display: flex;
     left: 10px;
     right: 10px;
-    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    bottom: var(--menu-nav-bottom);
     z-index: 12;
     padding: 6px 20px;
     justify-content: space-between;
@@ -1154,6 +1158,12 @@ dialog.menu-profile__wallpaper-modal > .modal-yui-kit__modal-content {
       0 12px 30px rgba(27, 39, 94, 0.08),
       0 2px 10px rgba(27, 39, 94, 0.05);
     backdrop-filter: blur(18px);
+  }
+
+  .mobile-list-container:has(> .menu-update) > .menu-bottom-nav {
+    position: relative;
+    inset: auto;
+    margin: 6px 10px var(--menu-nav-bottom);
   }
 
   .mobile-list-container:has(.menu-profile__status-input:focus-within)

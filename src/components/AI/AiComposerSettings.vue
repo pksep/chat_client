@@ -398,6 +398,22 @@ defineExpose({ close });
 @media (max-width: 768px) {
   .ai-composer-settings.ai-assistant__editor {
     margin-inline: 10px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ai-composer-settings:has(.ai-composer-settings__folder) {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
+
+  .ai-composer-settings button.ai-composer-settings__folder {
+    max-width: 100%;
+    justify-self: start;
+  }
+
+  .ai-composer-settings__model {
+    justify-self: end;
+    margin: 0;
   }
 }
 

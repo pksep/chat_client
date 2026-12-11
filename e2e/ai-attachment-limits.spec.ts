@@ -1,4 +1,6 @@
 import { expect, test, type Page } from './fixtures/ai-history';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 
 const sessionId = 'ai-attachment-limits';
 const limitMessage =
@@ -16,6 +18,7 @@ test.beforeEach(async ({ page }) => {
     const config = {
       CHAT_MASTRA_URL: 'http://127.0.0.1:4111',
       CHAT_API_DOMAIN: url,
+      CHAT_PATH_TO_FILE_CDN: url + '/media/object',
       CHAT_WS_DOMAIN: 'ws://127.0.0.1:65530',
       CHAT_ERP_URL: 'http://127.0.0.1:5000'
     };
@@ -43,6 +46,7 @@ test.beforeEach(async ({ page }) => {
         sessions: [
           {
             id,
+            historyScope: JSON.stringify([url, 'local-ui-test-user']),
             title: 'Проверка вложений',
             description: 'Тест',
             time: '10:00',
@@ -69,6 +73,63 @@ const files = (count: number, offset = 0) =>
     mimeType: 'text/plain',
     buffer: Buffer.from('x')
   }));
+
+test('пересылает PDF из сообщения другого сотрудника и сохраняет черновик при отказе чтения', async ({ page }): Promise<void> => {
+  const pdf = await readFile(resolve('e2e/fixtures/forwarded-document.pdf'));
+  const api = 'http://127.0.0.1:65530';
+  const name = 'Накладная.pdf';
+  const token = 'forwarded-pdf-'.repeat(4);
+  let available = false;
+  let uploads = 0;
+  let requests = 0;
+
+  await page.route('**/media/object/received/document.pdf*', route =>
+    available ? route.fulfill({ contentType: 'application/pdf', body: pdf }) : route.fulfill({ status: 403 })
+  );
+  await page.route('**/media/ai-attachments/upload-target', route => {
+    expect(route.request().postDataJSON()).toMatchObject({ originName: name, size: pdf.length, contentType: 'application/pdf' });
+    uploads++;
+    return route.fulfill({ json: { uploadUrl: api + '/media/encrypted-upload/ai-attachments/forwarded', attachmentToken: token } });
+  });
+  await page.route('**/media/encrypted-upload/**', route => {
+    expect(route.request().postDataBuffer()).toEqual(pdf);
+    return route.fulfill({ status: 200 });
+  });
+  await page.route('**/media/ai-attachments/complete', route => route.fulfill({
+    json: { name, size: pdf.length, contentType: 'application/pdf', transferToken: token, expiresAt: Date.now() + 60_000 }
+  }));
+  await page.route('**/api/agents/generalAgent/stream*', route => {
+    requests++;
+    expect(route.request().postDataJSON().requestContext.attachments).toMatchObject([{ name, transferToken: token, size: pdf.length }]);
+    return route.fulfill({ contentType: 'text/event-stream', body: 'data: {"type":"text-delta","payload":{"text":"Файл принят"}}\n\ndata: {"type":"finish"}\n\n' });
+  });
+
+  const editor = await openEditor(page);
+  await page.evaluate(async ({ sessionId, name, size }) => {
+    const { useAiAssistant } = await import('/src/composables/useAiAssistant.ts');
+    const { openAiForwardDraft } = await import('/src/composables/useAiForwardDraft.ts');
+    const { requireAiAccess } = await import('/src/composables/useChatAccess.ts');
+    await requireAiAccess();
+    const session = useAiAssistant().sessions.value.find((entry: { id: string }) => entry.id === sessionId);
+    if (!session) throw new Error('Не найден тестовый ИИ-диалог');
+    openAiForwardDraft(session, {
+      id: 'source-message', topicId: 'source-topic', senderUserId: 'another-user', senderUser: { initials: 'Коллега' },
+      text: 'Документы от склада', media: [{ id: 'file-id', path: 'received/document.pdf', thumbnailPath: 'received/preview.png', originName: name, size, type: 'FILE' }]
+    });
+  }, { sessionId, name, size: pdf.length });
+  await expect(editor.getByText('Переслано от Коллега')).toBeVisible();
+  await editor.locator('.toolbar-button.right:visible').click();
+  await expect(page.getByText(`Не удалось прочитать файл «${name}» из сообщения.`)).toBeVisible();
+  expect(uploads).toBe(0);
+  expect(requests).toBe(0);
+  await expect(editor.getByText('Переслано от Коллега')).toBeVisible();
+
+  available = true;
+  await editor.locator('.toolbar-button.right:visible').click();
+  await expect(page.locator('.ai-assistant__message--assistant').getByText('Файл принят', { exact: true })).toBeVisible();
+  expect(uploads).toBe(1);
+  expect(requests).toBe(1);
+});
 
 test('11 файлов блокируются до загрузки, текст не теряется', async ({
   page

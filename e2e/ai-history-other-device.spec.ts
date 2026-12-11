@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures/ai-history';
 
-test('На другом устройстве видны обычные чаты с пересылками, история агента остаётся на его ПК', async ({ page }) => {
+test('На другом устройстве видны обычные чаты с пересылками, история агента остаётся на его ПК', async ({ page }, testInfo): Promise<void> => {
   const api = 'http://127.0.0.1:65530';
   const ai = 'http://127.0.0.1:4111';
   const ownerId = 'history-owner';
@@ -16,6 +16,7 @@ test('На другом устройстве видны обычные чаты 
     await route.fulfill({ json: {
       ownerId, organizationId: 'company', next: null, items: [
         { kind: 'chat', threadId: 'c', title: 'Поставка втулок', updatedAt: 1, muted: false, deleted: false },
+        { kind: 'chat', threadId: 'd', title: 'Неоткрытый чат', preview: { text: 'Отчёт согласован', timestamp: 3 }, updatedAt: 3, muted: false, deleted: false },
         { kind: 'agent', threadId: 'a', title: 'Чертежи втулок', updatedAt: 2, muted: false, deleted: false }
       ]
     } });
@@ -67,9 +68,15 @@ test('На другом устройстве видны обычные чаты 
   await page.addLocatorHandler(page.getByRole('button', { name: 'Закрыть окно установки' }), async button => {
     await button.click();
   });
-  const menu = page.getByTestId('AI-MenuPanel');
   await expect(assistant.getByText('Чертёж проверен', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/\/ai\/c\?/);
+
+  if (testInfo.project.use.isMobile) {
+    await page.getByRole('button', { name: 'Назад', exact: true }).click();
+  }
+
+  const menu = page.getByTestId('AI-MenuPanel').filter({ visible: true });
+  await expect(menu.locator('.ai-menu-panel__row-main').filter({ hasText: 'Неоткрытый чат' }).locator('small')).toHaveText('Отчёт согласован');
   await expect(menu.getByText('Поставка втулок', { exact: true })).toBeVisible({ timeout: 45_000 });
   await expect(menu.getByRole('tab', { name: 'Агенты', exact: true })).toHaveCount(0);
   await expect(menu.getByText('Чертежи втулок', { exact: true })).toHaveCount(0);

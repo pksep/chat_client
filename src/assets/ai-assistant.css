@@ -1834,38 +1834,31 @@
     line-height: 25px;
   }
 
-  .ai-assistant__suggestions:not(.ai-assistant__suggestions--agent) {
-    grid-template-columns: max-content;
-    gap: 15px;
+  .ai-assistant__suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
   }
 
   .ai-assistant__suggestion {
-    justify-self: center;
-    height: 40px;
-    padding: 9px 13px;
-    font-size: 16px;
-    line-height: 20px;
-  }
-
-  .ai-assistant__suggestion--photo {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .ai-assistant__suggestion--tasks {
-    grid-column: 1;
-    grid-row: 2;
-  }
-
-  .ai-assistant__suggestion--summary {
-    grid-column: 1;
-    grid-row: 3;
+    box-sizing: border-box;
+    height: auto;
+    min-height: 30px;
+    padding: 4px 8px;
+    gap: 5px;
+    font-size: 13px;
+    line-height: 18px;
   }
 
   .ai-assistant__suggestion > svg {
-    width: 20px;
-    height: 20px;
-    flex-basis: 20px;
+    width: 16px;
+    height: 16px;
+    flex-basis: 16px;
+  }
+
+  .ai-assistant__composer .toolbar-button.right:disabled {
+    display: none;
   }
 
   .ai-assistant__automation-list {

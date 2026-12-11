@@ -41,6 +41,7 @@ interface TauriNotificationPayload {
   group?: string;
   id?: number;
   title: string;
+  stillRelevant?: () => boolean;
 }
 
 const MAX_NOTIFICATION_ID = 2_147_483_647;
@@ -111,7 +112,7 @@ const isLinuxEnvironment = (): boolean =>
 
 const clearLinuxNotifications = (
   topicId?: string,
-  kind?: 'incoming_call' | 'new_message',
+  kind?: 'incoming_call' | 'new_message' | 'ai_message',
   eventId?: string | null
 ) =>
   isLinuxEnvironment()
@@ -263,15 +264,16 @@ export const showTauriNotification = async ({
   extra,
   group,
   id,
-  title
+  title,
+  stillRelevant
 }: TauriNotificationPayload): Promise<boolean> => {
-  if (!(await ensureTauriNotificationPermission())) {
+  if (!(await ensureTauriNotificationPermission()) || stillRelevant?.() === false) {
     return false;
   }
 
   if (
     isLinuxEnvironment() &&
-    (extra?.type === 'new_message' || extra?.type === 'incoming_call')
+    (extra?.type === 'new_message' || extra?.type === 'ai_message' || extra?.type === 'incoming_call')
   ) {
     try {
       if (
@@ -311,6 +313,8 @@ export const showTauriNotification = async ({
       );
     }
   }
+
+  if (stillRelevant?.() === false) return false;
 
   const options: Options = {
     id,
@@ -440,7 +444,8 @@ export const showTauriMessageNotification = async ({
 
 export const clearTauriMessageNotification = async (
   topicId?: string | null,
-  messageId?: string | null
+  messageId?: string | null,
+  kind: 'new_message' | 'ai_message' = 'new_message'
 ): Promise<void> => {
   if (!messageId || !isTauriRuntime()) {
     return;
@@ -470,7 +475,7 @@ export const clearTauriMessageNotification = async (
         messagesOnly: true
       });
     } else {
-      await clearLinuxNotifications(resolvedTopicId, 'new_message', messageId);
+      await clearLinuxNotifications(resolvedTopicId, kind, messageId);
       await removeActive([
         { id: getTauriMessageNotificationId(resolvedTopicId) }
       ]);

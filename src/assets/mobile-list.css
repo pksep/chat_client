@@ -69,11 +69,6 @@
   overflow: visible;
 }
 
-.mobile-list-container__section--ai .chat-folder-rail--tabs {
-  width: 100%;
-  margin-inline: 0;
-}
-
 .mobile-list-container__section--chats .contact-list,
 .mobile-list-container__section--clients .contact-list {
   max-height: none;
@@ -113,6 +108,10 @@
 }
 
 @media screen and (width <=768px) {
+  .chat__mobile-list-layer > .mobile-list-container {
+    grid-row: 1 / -1;
+  }
+
   .mobile-list-container {
     --mobile-list-height: 0px;
     height: 100%;
@@ -121,6 +120,10 @@
     &::-webkit-scrollbar {
       width: 0;
     }
+  }
+
+  .mobile-list-container > .menu-update {
+    padding: 4px 16px;
   }
 
   .mobile-list-container__section::-webkit-scrollbar {

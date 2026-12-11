@@ -1,6 +1,8 @@
 <template>
   <div
     class="chats-toolbar__filters"
+    :role="props.tablistLabel ? 'tablist' : undefined"
+    :aria-label="props.tablistLabel"
     :data-testid="`${props.dataTestid}-Filters`"
   >
     <button
@@ -14,7 +16,9 @@
             props.modelValue === option.value
         }
       ]"
-      :aria-pressed="props.modelValue === option.value"
+      :role="props.tablistLabel ? 'tab' : undefined"
+      :aria-selected="props.tablistLabel ? props.modelValue === option.value : undefined"
+      :aria-pressed="props.tablistLabel ? undefined : props.modelValue === option.value"
       :data-testid="`${props.dataTestid}-Filter-${option.value}`"
       @click="emit('update:modelValue', option.value)"
     >
@@ -43,6 +47,7 @@ const props = defineProps<{
   counts?: Partial<Record<T, number>>;
   mutedOnly?: Partial<Record<T, boolean>>;
   dataTestid: string;
+  tablistLabel?: string;
 }>();
 const emit = defineEmits<{ 'update:modelValue': [value: T] }>();
 </script>

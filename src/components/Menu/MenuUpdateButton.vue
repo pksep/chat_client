@@ -116,6 +116,9 @@ const accessibleLabel = computed(
   justify-content: center;
   gap: 6px;
   min-width: 0;
+}
+
+.menu > .menu-update {
   padding: 10px 0;
 }
 
@@ -180,12 +183,6 @@ const accessibleLabel = computed(
 @keyframes menu-update-spin {
   to {
     transform: rotate(360deg);
-  }
-}
-
-@media screen and (width <= 768px) {
-  .menu-update {
-    padding: 10px 16px calc(84px + env(safe-area-inset-bottom, 0px));
   }
 }
 

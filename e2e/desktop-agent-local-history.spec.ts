@@ -33,6 +33,18 @@ test('История агента восстанавливается на сво
   await assistant.locator('.chat__input .toolbar-button.right:visible').click();
   await expect(assistant.getByText(answer, { exact: true })).toBeVisible();
   expect(thread).toBeTruthy();
+  await page.evaluate(id => {
+    const key = 'sep:chat:ai-assistant:v1';
+    const state = JSON.parse(localStorage.getItem(key)!);
+    state.sessions.find((entry: { id: string }) => entry.id === id).description = '';
+    localStorage.setItem(key, JSON.stringify(state));
+  }, thread);
+  await page.goto('/ai?organization=' + encodeURIComponent(desktopApi));
+  await page.getByRole('tab', { name: 'Агенты', exact: true }).click();
+  const row = page.locator('.ai-menu-panel__row-main').filter({ hasText: 'Example' });
+  await expect(row.locator('small')).toHaveText(answer);
+  await expect(assistant.getByText(answer, { exact: true })).toHaveCount(0);
+  await row.click();
   await page.getByRole('button', { name: 'Сменить папку проекта' }).click();
   await expect(page.getByRole('button', { name: 'Сменить папку проекта' })).toHaveText('Other');
   await page.goto('/ai/' + thread + '?organization=' + encodeURIComponent(desktopApi));
@@ -57,4 +69,42 @@ test('История агента восстанавливается на сво
   } finally {
     await secondPc.close();
   }
+});
+
+test('Список агентов сохраняет подпись очищенного чата при получении прежнего снимка', async ({ page, isMobile }): Promise<void> => {
+  test.skip(isMobile, 'Настольный агент');
+  const thread = 'legacy-local-agent';
+  const ownerId = 'local-ui-test-user';
+
+  await page.addInitScript(({ thread, ownerId, api }): void => {
+    localStorage.setItem('sep:chat:ai-assistant:v1', JSON.stringify({
+      sessions: [{ id: thread, title: 'Архив', kind: 'agent', agentOwnerId: ownerId,
+        historyScope: JSON.stringify([api, ownerId]), messages: [], time: '', description: '' }]
+    }));
+  }, { thread, ownerId, api: desktopApi });
+  await openDesktopAi(page);
+  await page.evaluate(async ({ thread, ownerId }): Promise<void> => {
+    const { saveMessages } = await import('/src/services/useChatDb.ts');
+    const { desktopAgentStorageKey } = await import('/src/composables/useDesktopAgentChats.ts');
+    await saveMessages(desktopAgentStorageKey(thread, ownerId), [
+      { role: 'assistant', content: 'Прежний ответ', timestamp: 1 }
+    ]);
+  }, { thread, ownerId });
+  await page.getByRole('tab', { name: 'Агенты', exact: true }).click();
+  const row = page.locator('.ai-menu-panel__row-main').filter({ hasText: 'Архив' });
+  await expect(row.locator('small')).toHaveText('Прежний ответ');
+
+  await page.evaluate(async (thread): Promise<void> => {
+    const { useAiAssistant } = await import('/src/composables/useAiAssistant.ts');
+    const assistant = useAiAssistant();
+    const session = assistant.sessions.value.find(item => item.id === thread);
+    if (!session) throw new Error('Локальный чат отсутствует в списке');
+
+    // В памяти уже виден результат очистки, а запрос ещё получает прежнюю запись из IndexedDB.
+    const preview = assistant.refreshAgentPreviews();
+    session.messages = [];
+    session.description = 'Новый чат';
+    await preview;
+  }, thread);
+  await expect(row.locator('small')).toHaveText('Новый чат');
 });

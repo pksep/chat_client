@@ -29,8 +29,10 @@ struct Notification {
 
 fn actions(payload: &Value) -> &'static [(&'static str, &'static str)] {
     match payload["type"].as_str() {
-        Some("new_message") if super::desktop_notifications::is_message_notification(payload) => {
-            super::desktop_notifications::MESSAGE_ACTIONS
+        Some("new_message" | "ai_message")
+            if super::desktop_notifications::is_message_notification(payload) =>
+        {
+            super::desktop_notifications::message_actions(payload)
         }
         Some("incoming_call") if payload["roomId"].as_str().is_some_and(|id| !id.is_empty()) => {
             super::desktop_notifications::CALL_ACTIONS

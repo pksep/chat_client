@@ -84,3 +84,18 @@ fn message_actions_keep_the_owner_and_target_and_support_inline_reply() {
         r#"{"type":"incoming_call","action":"accept"}"#
     ));
 }
+
+#[test]
+fn assistant_notification_supports_read_and_reply_in_the_same_thread() {
+    let payload = r#"{"type":"ai_message","topicId":"ai:owner:thread","threadId":"thread","accountId":"owner","messageId":"event","action":"reply"}"#;
+    let xml = desktop_notifications::build_toast_xml("СЭПи", Some("Ответ готов"), payload);
+    assert!(xml.contains("Ответить") && xml.contains("Прочитано"));
+    assert_eq!(xml.matches("<action ").count(), 2);
+    let reply: serde_json::Value = serde_json::from_str(&desktop_notifications::with_reply_input(
+        payload,
+        Some("Что решили?"),
+    ))
+    .unwrap();
+    assert_eq!(reply["threadId"], "thread");
+    assert_eq!(reply["replyText"], "Что решили?");
+}

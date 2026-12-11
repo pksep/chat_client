@@ -16,7 +16,8 @@ const getUpdateTelemetry = async (page: Page) => {
 async function openNativeMenu(
   page: Page,
   initialStatus = 0,
-  initialAvailability = 2
+  initialAvailability = 2,
+  sectionsEnabled = false
 ) {
   const events: any[] = [];
   telemetryByPage.set(page, events);
@@ -123,12 +124,12 @@ async function openNativeMenu(
         return route.fulfill({
           json: {
             userId: 'rustore-user',
-            access: { client: false, ai: false },
-            effective: { client: false, ai: false }
+            access: { client: sectionsEnabled, ai: sectionsEnabled },
+            effective: { client: sectionsEnabled, ai: sectionsEnabled }
           }
         });
       if (url.pathname.endsWith('/manager/access'))
-        return route.fulfill({ json: { allowed: false } });
+        return route.fulfill({ json: { allowed: sectionsEnabled } });
       return route.fulfill({ json: [] });
     }
     if (url.pathname === '/__rustore-update')
@@ -187,6 +188,31 @@ test('RuStore: смена дня не включает автоматическ�
   ).toBeNull();
 });
 
+test('кнопка обновления остаётся над навигацией в чатах, клиентах и ИИ', async ({ page }): Promise<void> => {
+  await page.setViewportSize({ width: 404, height: 800 });
+  await openNativeMenu(page, 0, 2, true);
+  const menu = page.locator('.mobile-list-container:visible');
+  const button = menuButton(page);
+  const nav = menu.locator('.menu-bottom-nav');
+  for (const width of [404, 320, 768]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [tab, section] of [['Chats', 'chats'], ['Clients', 'clients'], ['AI', 'ai']]) {
+      await nav.locator(`[data-testid$="MenuBottomNav-${tab}"]`).click();
+      const current = menu.locator(`.mobile-list-container__section--${section}[aria-hidden="false"]`);
+      await expect(current.locator('.menu-section-search')).toBeVisible();
+      const list = (await current.boundingBox())!;
+      const banner = (await menu.locator('.menu-update').boundingBox())!;
+      const action = (await button.boundingBox())!;
+      const navigation = (await nav.boundingBox())!;
+      expect(banner.height).toBe(48);
+      expect(banner.y).toBe(list.y + list.height);
+      expect(navigation.y - action.y - action.height).toBe(10);
+      expect(navigation.y + navigation.height).toBe(784);
+      await button.click({ trial: true });
+    }
+  }
+});
+
 test('RuStore: кнопка обновления проходит загрузку и перезапуск без баннера в сообщениях', async ({
   page,
   isMobile
@@ -199,6 +225,12 @@ test('RuStore: кнопка обновления проходит загрузк
     .boundingBox())!;
   expect(buttonBox.width).toBe(231);
   expect(buttonBox.height).toBe(40);
+  if (isMobile) {
+    const banner = (await page.locator('.mobile-list-container > .menu-update').boundingBox())!;
+    const list = (await page.locator('.mobile-list-container__content:visible').boundingBox())!;
+    expect(banner.height).toBeLessThanOrEqual(52);
+    expect(list.y + list.height).toBeCloseTo(banner.y, 0);
+  }
   expect(navBox.y - buttonBox.y - buttonBox.height).toBeCloseTo(10, 0);
   if (isMobile)
     await page.screenshot({
