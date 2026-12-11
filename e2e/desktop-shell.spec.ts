@@ -590,6 +590,7 @@ test.describe('desktop application geometry', () => {
     page
   }) => {
     // Этот сценарий проверяет desktop layout даже при мобильном browser project.
+    await page.clock.setFixedTime(new Date(2027, 0, 15, 12));
     await page.setViewportSize({ width: 960, height: 640 });
     await openShell(page, {
       tauri: true,
@@ -598,7 +599,11 @@ test.describe('desktop application geometry', () => {
       fullApp: true
     });
     const collapse = page.locator('.chats-toolbar__collapse');
-    const checkLayout = async (titlebarHeight: number) => {
+    const winterCorner = page.locator('.chat-container__winter-corner');
+    const menuArtwork = page.locator(
+      'aside.menu > .winter-decoration--desktop-menu'
+    );
+    const checkLayout = async (titlebarHeight: number, collapsed = false) => {
       const geometry = await page.evaluate(() => {
         const box = (selector: string) => {
           const { top, bottom, height } = document
@@ -622,6 +627,14 @@ test.describe('desktop application geometry', () => {
       expect(geometry.content.bottom).toBeLessThanOrEqual(geometry.viewport);
       expect(geometry.content.top).toBe(titlebarHeight);
       expect(geometry.collapse.top).toBe(titlebarHeight + 20);
+      await expect(winterCorner).toBeVisible();
+      expect((await winterCorner.boundingBox())?.y).toBe(titlebarHeight);
+      if (collapsed) {
+        await expect(menuArtwork).toHaveCount(0);
+      } else {
+        await expect(menuArtwork).toBeVisible();
+        expect((await menuArtwork.boundingBox())?.y).toBe(titlebarHeight + 4);
+      }
     };
     for (const viewport of [
       { width: 960, height: 640 },
@@ -631,7 +644,7 @@ test.describe('desktop application geometry', () => {
       await checkLayout(36);
       await collapse.click();
       await expect(page.locator('.menu')).toHaveClass(/menu--collapse/);
-      await checkLayout(36);
+      await checkLayout(36, true);
       await collapse.click();
       await expect(page.locator('.menu')).not.toHaveClass(/menu--collapse/);
     }
