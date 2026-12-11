@@ -42,6 +42,10 @@
   border-bottom: 1px solid var(--border-table);
 }
 
+.chats-toolbar > .chats-toolbar__headline.menu-section-heading {
+  border-bottom-color: transparent;
+}
+
 :is(.menu:not(.menu--collapse), .mobile-list-container)
   .chats-toolbar:has(> .menu-section-heading)
   > .line {
