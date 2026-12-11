@@ -348,7 +348,7 @@ const pendingShareSummaryLabel = computed(() =>
 );
 
 const matchesToolbarFilter = (topic?: ITopic | null): boolean => {
-  if (!topic) {
+  if (!topic || isClientTopic(topic)) {
     return false;
   }
 

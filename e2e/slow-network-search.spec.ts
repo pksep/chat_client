@@ -91,6 +91,47 @@ test('локальные результаты общего поиска дост
   expect(errors).toEqual([]);
 });
 
+test('поиск в списке чатов оставляет сообщения групп и скрывает обращения клиентов', async ({
+  page,
+  isMobile
+}) => {
+  const groupHit = {
+    ...savedMessages[0],
+    id: 'group-search-hit',
+    topicId: 'group-search-topic',
+    topic: {
+      id: 'group-search-topic',
+      type: 'GROUP',
+      group: { title: 'Группа' }
+    },
+    text: 'Тестовое сообщение в группе'
+  };
+  const inquiryHit = {
+    ...groupHit,
+    id: 'client-search-hit',
+    topicId: 'client-search-topic',
+    topic: {
+      id: 'client-search-topic',
+      type: 'GROUP',
+      group: { title: 'Обращение', description: 'sep-chat:external-inquiry:v1' }
+    },
+    text: 'Тестовое сообщение клиента'
+  };
+  await openFixture(page, route =>
+    route.fulfill({
+      json: { data: [groupHit, groupHit, inquiryHit], total: 3 }
+    })
+  );
+
+  const region = page.locator(
+    isMobile ? '.mobile-list-container__section--chats' : '.menu'
+  );
+  await region.locator('.chats-toolbar input').fill('Тестовое сообщение');
+  const results = region.locator('.contact-list__item--message-result');
+  await expect(results).toHaveCount(1);
+  await expect(results).toContainText('Тестовое сообщение в группе');
+});
+
 test('поиск по заметке показывает оригинал и только доступные комментарии', async ({
   page,
   isMobile

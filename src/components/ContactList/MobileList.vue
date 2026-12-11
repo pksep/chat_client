@@ -392,7 +392,7 @@ const state = reactive({
 });
 
 const matchesToolbarFilter = (topic?: ITopic | null): boolean => {
-  if (!topic) {
+  if (!topic || isClientTopic(topic)) {
     return false;
   }
 
