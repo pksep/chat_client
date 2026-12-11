@@ -1468,7 +1468,7 @@ test('Tauri открывает обычный чат, а явный выбор �
       defaults: { quick: 'flash', advanced: 'pro' }
     }
   }));
-  await page.route('**/api/agents/generalAgent/stream**', route => {
+  await page.route('**/desktop-workspace/stream', route => {
     const { requestContext } = route.request().postDataJSON();
     expect(requestContext.desktopWorkspaceId).toMatch(/^[0-9a-f-]{36}$/);
     expect(requestContext.modelSelection).toEqual({ id: 'flash', effort: 'high' });
@@ -1493,7 +1493,7 @@ test('Tauri открывает обычный чат, а явный выбор �
 
     return route.fulfill({ contentType: 'text/event-stream', body: reply(events) });
   });
-  await page.route('**/api/agents/generalAgent/approve-tool-call**', route => {
+  await page.route('**/desktop-workspace/approve-tool-call', route => {
     const request = route.request().postDataJSON();
     expect(request.toolCallId).toBe('workspace-write-call');
 
