@@ -1181,6 +1181,10 @@ dialog.chat-folder-delete-modal .confirm__modal__title {
     font-size: 20px;
   }
 
+  .chat-folders-panel--mobile .chat-folders-panel__header {
+    justify-content: space-between;
+  }
+
   .chat-folders-panel--mobile .chat-folders-panel__search {
     margin: 10px 0;
     padding: 0 16px;
