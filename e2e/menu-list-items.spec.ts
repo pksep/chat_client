@@ -1,5 +1,22 @@
 import { expect, test, type Locator } from '@playwright/test';
 
+for (const theme of ['light', 'dark']) {
+  test(`Шапки пяти разделов без линии, ${theme}`, async ({ page }) => {
+    await page.goto(`/e2e/fixtures/menu-list-items.html?theme=${theme}`);
+    const menu = page.getByTestId('Fixture-Menu');
+
+    for (const section of ['chats', 'clients', 'calls', 'profile', 'ai']) {
+      await page.getByTestId(`Fixture-Section-${section}`).click();
+      const heading = menu.locator('.menu-section-heading');
+      await expect(heading).toBeVisible();
+      await expect(heading).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)');
+      await expect(
+        menu.locator('.calls-page__panel-header > .line')
+      ).toHaveCount(0);
+    }
+  });
+}
+
 const dividerVisible = (row: Locator) =>
   row.evaluate(element => {
     const next = element.nextElementSibling;

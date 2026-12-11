@@ -29,7 +29,7 @@
   align-items: center;
   margin-left: 0;
   padding: 0 10px 10px;
-  border-bottom: 1px solid var(--border-table);
+  border-bottom: 1px solid transparent;
 }
 
 .ai-menu-panel__header--collapse {

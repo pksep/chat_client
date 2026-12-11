@@ -190,7 +190,7 @@
   font-size: 20px;
   line-height: 24px;
   font-weight: 700;
-  border-bottom: 1px solid var(--border-table);
+  border-bottom: 1px solid transparent;
 }
 
 .menu-profile__body {
