@@ -144,8 +144,14 @@ const closeOnBackdrop = (event: MouseEvent) => {
   place-items: center;
   width: 32px;
   height: 32px;
+  border-radius: 8px;
   color: var(--text-secondary);
   cursor: pointer;
+}
+
+.desktop-install-prompt__close:hover {
+  background-color: var(--action-secondary-hover-bg);
+  color: var(--text-primary);
 }
 
 .desktop-install-prompt__close :deep(svg) {

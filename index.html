@@ -414,12 +414,14 @@
       content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self' data: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: http: https: ws: wss: capacitor:; img-src 'self' data: blob: http: https: file: capacitor:; media-src 'self' data: blob: http: https: file: capacitor:; font-src 'self' data: http: https:; worker-src 'self' blob:; frame-src 'self' blob: http: https:; manifest-src 'self'"
     />
     <script src="/theme-init.js?v=20261028"></script>
+    <link rel="stylesheet" href="/src/assets/desktop-titlebar-brand.css" />
     <title>СЭП Чат</title>
     <script type="module" src="/src/startup.ts"></script>
     <style>
       :root,
       .theme-light {
         --surface-main: #f8f9fd;
+        --surface-main-modal: #ffffff;
         --surface-input-primary: #ffffff;
         --surface-overlay: #ffffff;
         --table-surface-search: #f8f9fd;
@@ -430,6 +432,7 @@
 
       .theme-dark {
         --surface-main: #212531;
+        --surface-main-modal: #212531;
         --surface-input-primary: #262a38;
         --surface-overlay: #373d51;
         --table-surface-search: #373d51;
@@ -456,8 +459,6 @@
         z-index: 2600;
         display: grid;
         grid-template-columns: 435px minmax(0, 1fr);
-        height: calc(100dvh - var(--desktop-content-top, 0px));
-        min-height: calc(100dvh - var(--desktop-content-top, 0px));
         background: var(--surface-main);
         color: #111827;
         font-family:

@@ -43,25 +43,36 @@ test('скелетон под заголовком старого загрузч
     .toMatchObject({ y: 0, height: 397 });
 });
 
-test('загрузочный экран располагается под заголовком окна до запуска Vue', async ({
+test('Стартовый экран при перезагрузке сразу помещается под шапкой Tauri', async ({
   page
 }) => {
   await page.addInitScript({
     path: 'src-tauri/src/desktop_chrome_bootstrap.js'
   });
-  await page.route('**/src/bootstrap.ts', route => route.fulfill({ body: '' }));
-  await page.goto('/');
-  const titleBar = page.getByTestId('DesktopTitleBarBootstrap');
-  const skeleton = page.locator('#startup-shell');
-  await expect(titleBar).toBeVisible();
-  await expect(skeleton).toBeVisible();
-  const title = await titleBar.boundingBox();
-  const startup = await skeleton.boundingBox();
-  expect(startup?.y).toBeCloseTo((title?.y ?? 0) + (title?.height ?? 0), 0);
-  expect((startup?.y ?? 0) + (startup?.height ?? 0)).toBeCloseTo(
-    page.viewportSize()!.height,
-    0
+  // Проверяем статический экран до загрузки Vue и таблицы стилей приложения.
+  await page.route('**/src/bootstrap.ts', route =>
+    route.fulfill({ contentType: 'text/javascript', body: '' })
   );
+
+  const shell = page.locator('#startup-shell');
+  const header = page.getByTestId('DesktopTitleBarBootstrap');
+  const expectLayout = async (viewportHeight: number) => {
+    await expect(header).toBeVisible();
+    await expect(shell).toBeVisible();
+    const [bar, starter] = await Promise.all([
+      header.boundingBox(),
+      shell.boundingBox()
+    ]);
+    expect(bar).toMatchObject({ y: 0, height: 36 });
+    expect(starter).toMatchObject({ y: 36, height: viewportHeight - 36 });
+  };
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('/');
+  await expectLayout(800);
+  await page.setViewportSize({ width: 640, height: 720 });
+  await page.reload();
+  await expectLayout(720);
 });
 
 async function openShell(
@@ -273,6 +284,84 @@ async function openShell(
       page.evaluate(() => !!(window as any).desktopShellFixture?.ready)
     )
     .toBe(true);
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`Логотип и шрифт шапки Tauri сохраняются при перезагрузке (${theme})`, async ({
+    page,
+    isMobile
+  }) => {
+    test.skip(isMobile, 'Шапка Tauri проверяется в настольном режиме');
+    await page.emulateMedia({
+      colorScheme: theme === 'light' ? 'dark' : 'light'
+    });
+    await openShell(page, { tauri: true, decorated: false, theme });
+    await page.addInitScript(savedTheme => {
+      localStorage.setItem('erp-theme-color-scheme', `theme-${savedTheme}`);
+    }, theme);
+    await page.addInitScript({
+      path: 'src-tauri/src/desktop_chrome_bootstrap.js'
+    });
+    await page.route('**/src/main.ts', route =>
+      route.fulfill({
+        contentType: 'text/javascript',
+        body: "import '/e2e/fixtures/desktop-shell.ts';"
+      })
+    );
+    await page.goto(`/?theme=${theme}`, { waitUntil: 'domcontentloaded' });
+
+    const header = page.getByTestId('DesktopTitleBar');
+    const startupHeader = page.getByTestId('DesktopTitleBarBootstrap');
+    await expect(header).toBeVisible({ timeout: 30_000 });
+    const appName = header.locator('.desktop-titlebar__name');
+    const readFont = (name: ReturnType<Page['locator']>) =>
+      name.evaluate(async element => {
+        const { fontFamily, fontSize, fontWeight, lineHeight } =
+          getComputedStyle(element);
+        const fontFaces = await document.fonts.load(
+          `${fontWeight} ${fontSize} ${fontFamily.split(',')[0]}`,
+          element.textContent ?? ''
+        );
+        return {
+          fontFamily,
+          fontSize,
+          fontWeight,
+          lineHeight,
+          loaded: fontFaces.length > 0
+        };
+      });
+    const appFont = await readFont(appName);
+    expect(appFont.loaded).toBe(true);
+    const appBackground = await header.evaluate(
+      element => getComputedStyle(element).backgroundColor
+    );
+
+    let resumeApp!: () => void;
+    const appPaused = new Promise<void>(resolve => {
+      resumeApp = resolve;
+    });
+    await page.route('**/src/main.ts', async route => {
+      await appPaused;
+      await route.fallback();
+    });
+
+    try {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(startupHeader).toBeVisible();
+      await expect(page.locator('#startup-shell')).toBeVisible();
+      await expect(startupHeader).toHaveCSS('background-color', appBackground);
+      await expect(startupHeader.locator('img')).toHaveCSS(
+        'content',
+        new RegExp(`logo-${theme}\\.svg`)
+      );
+      expect(await readFont(startupHeader.locator('span'))).toEqual(appFont);
+    } finally {
+      resumeApp();
+    }
+
+    await expect(header).toBeVisible({ timeout: 30_000 });
+    await expect(startupHeader).toHaveCount(0);
+  });
 }
 
 test('Полноэкранное видео звонка и панели помещаются под шапкой Tauri', async ({

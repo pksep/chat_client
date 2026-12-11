@@ -34,7 +34,8 @@ const startChat = async (page: Page) => {
 
 test('установщики видны при первом открытии и после обновления настольного браузера', async ({
   page,
-  isMobile
+  isMobile,
+  browserName
 }, info) => {
   test.skip(isMobile, 'Вариант для компьютера');
   test.setTimeout(120_000);
@@ -78,11 +79,17 @@ test('установщики видны при первом открытии и 
   const linux = await dialog.getByRole('link', { name: /Linux/ }).boundingBox();
   expect(windows?.y).toBe(linux?.y);
   expect(windows?.x).toBeLessThan(linux?.x ?? 0);
-  await page.screenshot({
-    path: info.outputPath('desktop-install-light.png'),
-    scale: 'css'
-  });
-  await dialog.getByRole('button', { name: 'Закрыть окно установки' }).click();
+  if (browserName === 'chromium') {
+    await page.screenshot({
+      path: info.outputPath('desktop-install-light.png'),
+      scale: 'css'
+    });
+  }
+  const close = dialog.getByRole('button', { name: 'Закрыть окно установки' });
+  await expect(close).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await close.hover();
+  await expect(close).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await close.click();
   await expect(dialog).toHaveCount(0);
   await page.evaluate(() =>
     localStorage.setItem('erp-theme-color-scheme', 'theme-dark')
@@ -90,10 +97,16 @@ test('установщики видны при первом открытии и 
   await page.reload();
   await expect(dialog).toBeVisible({ timeout: 60_000 });
   await expect(page.locator('html')).toHaveClass(/theme-dark/);
-  await page.screenshot({
-    path: info.outputPath('desktop-install-dark.png'),
-    scale: 'css'
-  });
+  await page.mouse.move(0, 0);
+  await expect(close).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await close.hover();
+  await expect(close).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  if (browserName === 'chromium') {
+    await page.screenshot({
+      path: info.outputPath('desktop-install-dark.png'),
+      scale: 'css'
+    });
+  }
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
 });

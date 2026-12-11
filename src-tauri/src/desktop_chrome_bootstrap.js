@@ -1,5 +1,6 @@
 (() => {
   const readyEvent = 'sep-chat:desktop-titlebar-ready';
+  const chromeClass = 'chat-desktop-custom-chrome';
   let header;
   let style;
   let ready = false;
@@ -23,8 +24,9 @@
     }
     style = document.createElement('style');
     style.textContent = `
+      html.${chromeClass} { --desktop-content-top: var(--desktop-titlebar-height, 36px) }
       #desktop-chrome-bootstrap {
-        position:fixed; inset:0 0 auto; z-index:100011; height:36px;
+        position:fixed; inset:0 0 auto; z-index:100011; height:var(--desktop-content-top);
         box-sizing:border-box; display:flex; align-items:center;
         padding:0 4px 0 14px; gap:8px; user-select:none;
         color:var(--text-primary,${dark ? '#f4f5f8' : '#212531'});
@@ -33,12 +35,6 @@
         font:600 12px system-ui,sans-serif;
       }
       #desktop-chrome-bootstrap[hidden] { display:none }
-      #desktop-chrome-bootstrap:not([hidden]) ~ #startup-shell,
-      #desktop-chrome-bootstrap:not([hidden]) ~ #app .app-startup-shell {
-        top:var(--desktop-titlebar-height,36px);
-        height:calc(100dvh - var(--desktop-titlebar-height,36px));
-        min-height:calc(100dvh - var(--desktop-titlebar-height,36px));
-      }
       #desktop-chrome-bootstrap img { width:20px; height:20px; pointer-events:none }
       #desktop-chrome-bootstrap nav { display:flex; gap:2px; margin-left:auto }
       #desktop-chrome-bootstrap button {
@@ -85,10 +81,13 @@
     header.addEventListener('dblclick', event => {
       if (!event.target.closest('button')) void action('toggle_maximize');
     });
+    document.documentElement.classList.add(chromeClass);
     document.body.prepend(style, header);
     observer?.disconnect();
     action('is_fullscreen')?.then(fullscreen => {
-      if (header) header.hidden = Boolean(fullscreen);
+      if (ready || typeof fullscreen !== 'boolean') return;
+      header.hidden = fullscreen;
+      document.documentElement.classList.toggle(chromeClass, !fullscreen);
     });
   };
   window.addEventListener(
