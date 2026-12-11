@@ -1,3 +1,10 @@
+## [1.66.5](https://github.com/pksep/chat_client/compare/v1.66.4...v1.66.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* **chat:** align reply status and show media over pinned messages [skip ci] ([1a8ad3e](https://github.com/pksep/chat_client/commit/1a8ad3edcc317bc03013c6583e4f2fddaee9ccdc))
+
 ## [1.66.4](https://github.com/pksep/chat_client/compare/v1.66.3...v1.66.4) (2026-12-11)
 
 
