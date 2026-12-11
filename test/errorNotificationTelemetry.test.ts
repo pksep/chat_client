@@ -97,7 +97,13 @@ test('диагностика удаляет секреты из сообщени
     'GET https://user:secret@synthetic.invalid/api/access?token=secret#secret Bearer secret access_token=secret'
   );
   error.stack =
-    'Error\n    at request (https://user:secret@synthetic.invalid/assets/app.js?token=secret#secret)\n    at local (C:\\Users\\secret\\chat.js:5)';
+    [
+      'Error',
+      '    at request (https://user:secret@synthetic.invalid/assets/app.js?token=secret#secret)',
+      '    at local (C:\\Users\\secret\\chat.js:5)',
+      '    at local fileC:\\Users\\secret\\chat.js:5',
+      '    at local fileD:/work/secret.js:5'
+    ].join('\n');
   showErrorNotification(error);
 
   expect(state.items[0].description).toBe('Не удалось выполнить действие. Повторите попытку.');
@@ -107,7 +113,9 @@ test('диагностика удаляет секреты из сообщени
   );
   expect(events[0].payload.errorStack).toEqual([
     '    at request (https://synthetic.invalid/assets/app.js)',
-    '    at local ([path]'
+    '    at local ([path]',
+    '    at local file[path]',
+    '    at local file[path]'
   ]);
 });
 

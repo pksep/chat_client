@@ -582,10 +582,14 @@ async function refreshAgentPreviews(): Promise<void> {
 
     try {
       const key = desktopAgentStorageKey(session.id, session.agentOwnerId);
+      const messagesAtRequest = session.messages;
       const { messages } = await getChatHistorySnapshot(key);
-      const last = messages.findLast(message => messagePreviewText(message));
-      if (scope !== currentHistoryScope() || getSession(session.id) !== session || runtimes.has(session.id)) continue;
+      if (
+        scope !== currentHistoryScope() || getSession(session.id) !== session ||
+        runtimes.has(session.id) || session.messages !== messagesAtRequest
+      ) continue;
 
+      const last = messages.findLast(message => messagePreviewText(message));
       session.description = shorten(last ? messagePreviewText(last) : '');
       if (last?.timestamp) session.time = formatTime(last.timestamp);
     } catch {
