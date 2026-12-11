@@ -27,7 +27,10 @@ const createLastMessage = (topicId: string, index: number): IMessage =>
     isReadByMe: true
   }) as IMessage;
 
-export async function mountForwardModalFixture(topicCount = 28) {
+export async function mountForwardModalFixture(
+  topicCount = 28,
+  addSearchGroups = false
+) {
   const user = {
     id: 'forward-user',
     name: 'Тест',
@@ -63,7 +66,31 @@ export async function mountForwardModalFixture(topicCount = 28) {
     } as ITopic;
   });
 
-  setTopics([favoriteTopic, ...regularTopics]);
+  const searchGroups = addSearchGroups
+    ? [
+        '',
+        '',
+        'sep-chat:external-inquiry:v1',
+        'sep-chat:external-inquiry:v1'
+      ].map(
+        (description, index) =>
+          ({
+            id: `forward-search-group-${index}`,
+            type: 'GROUP',
+            name: 'Тест проекта',
+            group: {
+              id: `forward-group-${index}`,
+              name: 'Тест проекта',
+              description
+            },
+            lastMessage: createLastMessage(
+              `forward-search-group-${index}`,
+              index
+            )
+          }) as ITopic
+      )
+    : [];
+  setTopics([favoriteTopic, ...regularTopics, ...searchGroups]);
 
   const app = createApp({
     render: () =>

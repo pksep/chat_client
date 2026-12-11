@@ -39,13 +39,7 @@
   margin: 0 0 0 var(--menu-section-content-inset);
   padding: 0 var(--menu-section-heading-inset) 10px;
   gap: 10px;
-  border-bottom: 1px solid var(--border-table);
-}
-
-:is(.menu:not(.menu--collapse), .mobile-list-container)
-  .chats-toolbar:has(> .menu-section-heading)
-  > .line {
-  display: none;
+  border-bottom: 1px solid transparent;
 }
 
 :is(.menu:not(.menu--collapse), .mobile-list-container) .ai-menu-panel {
@@ -118,7 +112,7 @@
     height: var(--menu-section-heading-height);
     margin: 0;
     padding: 10px var(--menu-section-heading-inset) 5px;
-    border-bottom: 1px solid var(--border-table);
+    border-bottom: 1px solid transparent;
     justify-content: space-between;
   }
 

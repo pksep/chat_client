@@ -1,4 +1,5 @@
 import { getConfig } from '../../../services/useConfig';
+import { MediaType } from '@pksep/zod-shared-chat';
 import {
   ensureMediaObjectUrl,
   getCachedMediaObjectUrl,
@@ -12,6 +13,7 @@ interface MessageMediaHelpers {
   getFullMediaPath: (media: IMedia, isThumb?: boolean) => string;
   getDownloadMediaPath: (media: IMedia) => string;
   getSliderMediaPath: (media: IMedia) => string;
+  getSliderPlaybackPath: (media: IMedia) => string | undefined;
   isSliderContentUrl: (
     fileUrl: string,
     options?: { includePdf?: boolean }
@@ -130,6 +132,15 @@ export function useMessageMedia(): MessageMediaHelpers {
       ? buildMediaObjectUrl(config.CHAT_PATH_TO_FILE_CDN, media.path)
       : getFullMediaPath(media, false);
 
+  const getSliderPlaybackPath = (media: IMedia): string | undefined => {
+    const videoExtension = /\.(mp4|webm|mkv|avi|mov|qt|m4v)(?:[?#]|$)/i;
+    const isVideo =
+      media.type === MediaType.Video ||
+      videoExtension.test(media.path || '') ||
+      videoExtension.test(media.originName || '');
+    return isVideo ? media.path || undefined : undefined;
+  };
+
   const getSliderMediaPath = (media: IMedia): string => {
     const sliderPath = buildBrowserCompatibleImageUrl(
       getFullMediaPath(media, false)
@@ -212,6 +223,7 @@ export function useMessageMedia(): MessageMediaHelpers {
     getFullMediaPath,
     getDownloadMediaPath,
     getSliderMediaPath,
+    getSliderPlaybackPath,
     isSliderContentUrl,
     handleDragStart,
     canDragMedia,

@@ -442,6 +442,7 @@ const {
   getDownloadMediaPath,
   getRemoteThumbnailUrl,
   getSliderMediaPath,
+  getSliderPlaybackPath,
   isSliderContentUrl,
   primeMediaCache
 } = useMessageMedia();
@@ -638,7 +639,12 @@ const handleForwardMessageToAi = (session: AiAssistantSession): void => {
 
   if (item) {
     const message = { ...item.message, media: [item.media] };
-    openAiForwardDraft(session, message, props.source ? message.topicId : undefined);
+
+    openAiForwardDraft(
+      session,
+      message,
+      props.source ? message.topicId : undefined
+    );
   }
 
   handleCloseForwardModal();
@@ -1379,6 +1385,7 @@ const buildSliderItem = (initialMedia: IMedia) =>
 
     return {
       path: sliderPath,
+      playbackPath: getSliderPlaybackPath(media),
       fallbackPath,
       name,
       mediaType:

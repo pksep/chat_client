@@ -640,3 +640,62 @@ test('нажатие на второе видео в чате открывает
   await page.locator('.message-content__media-video').nth(1).click();
   expect(await page.evaluate(() => (window as any).openedMedia)).toEqual([1]);
 });
+
+for (const runtime of ['Web', 'Tauri']) {
+  test(`${runtime}: пересборка группы сообщений сохраняет видео, паузу и позицию`, async ({
+    page
+  }) => {
+    if (runtime === 'Tauri') {
+      await page.addInitScript(() => {
+        (window as any).isTauri = true;
+        (window as any).__TAURI_INTERNALS__ = {
+          invoke: async (command: string) => {
+            throw new Error(
+              `Воспроизведение не должно требовать IPC: ${command}`
+            );
+          }
+        };
+      });
+    }
+    await openFixture(page);
+    await page.evaluate(async () => {
+      (window as any).sliderDownloadFixture.unmount();
+      const fixture = await import('/e2e/fixtures/slider-download-harness.ts');
+      (window as any).conversationSlider =
+        await fixture.mountConversationSliderFixture();
+    });
+
+    await page.locator('.message-content__media-video').click();
+    const video = page.getByTestId('ConversationPlaybackSlider-Video');
+    await expect(video).toBeVisible();
+    await expect
+      .poll(() => video.evaluate((v: HTMLVideoElement) => v.readyState))
+      .toBeGreaterThanOrEqual(2);
+    const player = await video.elementHandle();
+    await video.evaluate((v: HTMLVideoElement) => {
+      v.pause();
+      v.currentTime = 0.35;
+    });
+    const cachedUrl = await page.evaluate(() =>
+      (window as any).conversationSlider.cacheVideo()
+    );
+    expect(cachedUrl).toMatch(/^blob:/);
+    await page.evaluate(() =>
+      (window as any).conversationSlider.updateThumbnail()
+    );
+    await expect(video).toHaveAttribute('poster', /__slider-thumbnail-1\.svg$/);
+    await expect(video).toHaveAttribute('src', /__slider-video-0\.mp4$/);
+    await page.evaluate(() => (window as any).conversationSlider.updateGroup());
+    await expect(video).toBeVisible();
+    expect(
+      await video.evaluate(
+        (v: HTMLVideoElement, previous) => ({
+          samePlayer: v === previous,
+          paused: v.paused,
+          position: v.currentTime
+        }),
+        player
+      )
+    ).toMatchObject({ samePlayer: true, paused: true, position: 0.35 });
+  });
+}

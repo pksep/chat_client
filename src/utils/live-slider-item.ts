@@ -1,17 +1,28 @@
 import { computed } from 'vue';
 
-interface SliderMediaItem {
+export interface SliderMediaItem {
   path: string;
   fallbackPath?: string;
   name: string;
   downloadPath?: string;
   mediaType?: 'image' | 'video';
+  playbackPath?: string;
 }
 
 export const createLiveSliderItem = (
   build: () => SliderMediaItem
 ): SliderMediaItem => {
-  const item = computed(build);
+  const item = computed<SliderMediaItem>(previous => {
+    const current = build();
+    // У того же видео может появиться blob из кеша. Сохраняем src открытого плеера.
+    if (
+      current.playbackPath &&
+      current.playbackPath === previous?.playbackPath
+    ) {
+      return { ...current, path: previous.path };
+    }
+    return current;
+  });
   return {
     get path(): string {
       return item.value.path;

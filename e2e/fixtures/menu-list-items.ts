@@ -39,6 +39,7 @@ const [
   { default: AIMenuPanel },
   { default: ChatFoldersPanel },
   { default: ChatsToolbar },
+  { default: MenuProfilePanel },
   { default: MenuSearch },
   { authedUser },
   { setTopics },
@@ -52,6 +53,7 @@ const [
   import('../../src/components/AI/AIMenuPanel.vue'),
   import('../../src/components/Menu/ChatFoldersPanel.vue'),
   import('../../src/components/Menu/ChatsToolbar.vue'),
+  import('../../src/components/Menu/MenuProfilePanel.vue'),
   import('../../src/components/UI/MenuSearch.vue'),
   import('../../src/composables/useAuth'),
   import('../../src/composables/useTopics'),
@@ -117,6 +119,8 @@ createApp({
     };
     const renderList = () => {
       if (section.value === 'calls') return h(CallsPage, { isActive: false });
+      if (section.value === 'profile')
+        return h(MenuProfilePanel, { isActive: false });
       if (section.value === 'ai' || section.value === 'tasks')
         return h(AIMenuPanel);
       if (section.value === 'folders')
@@ -171,6 +175,7 @@ createApp({
               'ai',
               'tasks',
               'clients',
+              'profile',
               'folders',
               'folder-topics'
             ].map(name =>

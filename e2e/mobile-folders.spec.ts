@@ -132,6 +132,10 @@ for (const clients of [false, true]) {
       const errors: string[] = [];
       page.on('pageerror', error => errors.push(error.message));
       await openFixture(page, { clients, dark });
+      await expect(page.locator('.chats-toolbar__headline:visible')).toHaveCSS(
+        'border-bottom-color',
+        'rgba(0, 0, 0, 0)'
+      );
       if (!isMobile) {
         await expect(page.locator('.chat-folder-rail--mobile')).toHaveCount(0);
         await expect(

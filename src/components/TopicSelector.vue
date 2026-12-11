@@ -121,6 +121,7 @@ import {
 import { getAuthUser } from '../composables/useAuth';
 import { isFavoriteTopic } from '../utils/favorite-topic';
 import { isCallTopic } from '../utils/call-topic';
+import { hasInquiryTopicMarker } from '../utils/inquiry-message-visibility';
 import { isBotTopic, isBotUser, isCallBotUser } from '../utils/bot';
 import { stripHtml } from '../utils/stripHtml';
 import { getStickerMessagePreview } from '../utils/stickers';
@@ -149,7 +150,9 @@ const emits = defineEmits<{
   (event: 'unmount-select-ai-session', session: AiAssistantSession): void;
 }>();
 
-const topics = computed(() => getTopicList());
+const topics = computed(() =>
+  getTopicList().filter(topic => !hasInquiryTopicMarker(topic))
+);
 const users = computed(() => getUsersList());
 const { sessions } = useAiAssistant();
 const { access: chatAccess } = useChatAccess();

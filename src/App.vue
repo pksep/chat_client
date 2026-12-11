@@ -1206,7 +1206,6 @@ onBeforeUnmount(() => {
 @media screen and (width <= 768px) {
   .app-startup-shell {
     grid-template-columns: minmax(0, 1fr);
-    height: 100dvh;
   }
 
   .app-startup-shell__content {

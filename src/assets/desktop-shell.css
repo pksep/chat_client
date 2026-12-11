@@ -119,13 +119,6 @@ html.chat-desktop-custom-chrome {
   margin-bottom: 0;
 }
 
-.chat-desktop-custom-chrome .app-startup-shell,
-.chat-desktop-custom-chrome .startup-shell {
-  top: var(--desktop-titlebar-height);
-  height: var(--app-viewport-height);
-  min-height: var(--app-viewport-height);
-}
-
 .chat-desktop-custom-chrome .app-startup-shell__content,
 .chat-desktop-custom-chrome .startup-shell__content {
   min-height: 0;

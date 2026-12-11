@@ -61,14 +61,11 @@
         </ContextMenu>
       </Teleport>
     </MenuSectionHeading>
-
-    <Line :data-testid="`${props.dataTestid}-Line`" />
   </header>
 </template>
 
 <script setup lang="ts">
 import { Button, ButtonTypeEnum, MessageTypeEnum, SizesEnum } from '@pksep/yui';
-import Line from '../UI/Line.vue';
 import MenuSectionHeading from '../UI/MenuSectionHeading.vue';
 import LinkIcon from '../UI/LinkIcon.vue';
 import ContextMenu from '../ContactList/ContextMenu.vue';
