@@ -1,14 +1,22 @@
-import { afterEach, describe, expect, test } from 'bun:test';
-import {
-  consumeNotificationTopicRefreshRequest,
-  navigateToNotificationTarget,
-  notificationTopicRefreshRequest,
-  resolveNotificationMessageId
-} from '../src/services/useNotificationNavigation';
+import { afterEach, describe, expect, mock, test } from 'bun:test';
 import {
   needsNotificationMessageContext,
   mergeNotificationMessageSnapshots
 } from '../src/utils/notificationMessages';
+
+mock.module('../src/services/useTauriNotifications', () => ({
+  isTauriRuntime: (): boolean => false,
+  activateTauriAppWindow: async (): Promise<void> => {},
+  clearTauriMessageNotification: async (): Promise<void> => {},
+  clearTauriTopicNotifications: async (): Promise<void> => {}
+}));
+
+const {
+  consumeNotificationTopicRefreshRequest,
+  navigateToNotificationTarget,
+  notificationTopicRefreshRequest,
+  resolveNotificationMessageId
+} = await import('../src/services/useNotificationNavigation');
 
 const originalWindow = globalThis.window;
 const originalDocument = globalThis.document;

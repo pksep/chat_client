@@ -314,6 +314,8 @@ export const showTauriNotification = async ({
     }
   }
 
+  if (stillRelevant?.() === false) return false;
+
   const options: Options = {
     id,
     title,

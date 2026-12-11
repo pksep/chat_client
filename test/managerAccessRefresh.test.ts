@@ -11,6 +11,7 @@ interface ManagerState {
   allowed: vue.ComputedRef<boolean>;
   resolved: vue.Ref<boolean>;
   inquiries: vue.Ref<ManagerInquiry[]>;
+  refreshError: vue.Ref<string>;
 }
 
 interface ManagerModule {
@@ -189,7 +190,9 @@ describe('отказ на действие не закрывает доступ�
       expect(probe.state.allowed.value).toBe(true);
       expect(probe.state.resolved.value).toBe(true);
       expect(probe.routeClears()).toBe(0);
-      expect(probe.notices).toEqual(['Нет доступа к этому действию']);
+      expect(probe.state.refreshError.value).toBe('Не удалось загрузить обращения.');
+      expect(probe.failures.some(({ error }) => error instanceof Error && error.message === 'Нет доступа к этому действию')).toBe(true);
+      expect(probe.notices).toEqual([]);
     });
   }
 
@@ -207,7 +210,9 @@ describe('отказ на действие не закрывает доступ�
 
     expect(probe.state.allowed.value).toBe(true);
     expect(probe.routeClears()).toBe(0);
-    expect(probe.notices).toEqual(['Нет доступа к этому действию']);
+    expect(probe.state.refreshError.value).toBe('Не удалось загрузить обращения.');
+    expect(probe.failures.some(({ error }) => error instanceof Error && error.message === 'Нет доступа к этому действию')).toBe(true);
+    expect(probe.notices).toEqual([]);
   });
 
   for (const revoked of ['false', '403'] as const) {

@@ -595,6 +595,10 @@ async function refreshAgentPreviews(): Promise<void> {
 }
 
 async function loadConversationDirectory(ownerId: string, scope: string, signal: AbortSignal): Promise<void> {
+  const messagesAtRequest = new Map(
+    persisted.sessions.map(session => [session.id, session.messages])
+  );
+
   try {
     const rows = await fetchAiConversationDirectory(ownerId, signal);
     if (signal.aborted || currentHistoryScope() !== scope) return;
@@ -619,7 +623,8 @@ async function loadConversationDirectory(ownerId: string, scope: string, signal:
         if (row.title) existing.title = row.title;
         existing.muted = row.muted;
         const runtime = runtimes.get(existing.id);
-        if (row.preview !== undefined && !pendingMessages.has(existing.id) &&
+        if (row.preview !== undefined && existing.messages === messagesAtRequest.get(existing.id) &&
+          !pendingMessages.has(existing.id) &&
           !runtime?.pendingApproval.value && !runtime?.isInitializing.value &&
           !runtime?.taskBusy.value && !runtime?.messages.value.some(message => message.loading)) {
           existing.description = description;
@@ -1672,8 +1677,10 @@ const sendMessage = async (
   if (currentSession) {
     if (pendingMessages.has(currentSession.id)) return null;
     const runtime = await ensureRuntime(currentSession.id);
+    await runtime.waitForHistory();
+
     if (
-      activeSessionId.value !== currentSession.id ||
+      activeSession.value !== currentSession ||
       activeView.value !== submittedView
     )
       return null;

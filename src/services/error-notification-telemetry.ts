@@ -36,7 +36,7 @@ const sanitizeText = (text: string): string =>
     })
     .replace(/(\/[^\s<>"'?]*)[?#][^\s<>"')]*/g, '$1')
     .replace(
-      /(?:[a-z]:[\\/]|\\\\|\/(?:home|Users|tmp|var|private|opt|mnt|Volumes|run)\/)[^\r\n]*/gi,
+      /(?:\b[a-z]:[\\/]|\\\\|\/(?:home|Users|tmp|var|private|opt|mnt|Volumes|run)\/)[^\r\n]*/gi,
       '[path]'
     )
     .replace(/\bBearer\s+[^\s,"';]+/gi, 'Bearer [redacted]')

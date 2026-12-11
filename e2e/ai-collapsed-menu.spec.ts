@@ -286,8 +286,26 @@ test('уведомление СЭПи в фоне позволяет прочи�
       return true;
     });
   });
+  const directoryGate = Promise.withResolvers<void>();
+  const directoryRequested = page.waitForRequest('**/conversations');
+  await page.route('**/conversations', async route => {
+    await directoryGate.promise;
+    await route.fulfill({ json: {
+      ownerId: 'local-ui-test-user', organizationId: 'test', next: null,
+      items: [{ threadId: CHAT_SESSION_ID, kind: 'chat', title: 'Рабочий чат', updatedAt: 1,
+        preview: { text: 'Старая подпись', timestamp: 1 }, muted: false, deleted: false }]
+    } });
+  });
+  const directory = page.evaluate(async () => {
+    const { useAiAssistant } = await import('/src/composables/useAiAssistant.ts');
+    await useAiAssistant().refreshConversationDirectory();
+  });
+  await directoryRequested;
   release.resolve();
   await expect.poll(() => page.evaluate(() => sessionStorage.getItem('qa-ai-notification'))).toContain('ai_message');
+  directoryGate.resolve();
+  await directory;
+  await expect(page.getByTestId('AI-MenuPanel').locator('.ai-menu-panel__row-main').filter({ hasText: 'Рабочий чат' }).first().locator('small')).toHaveText('Результат сводки');
   await page.evaluate(async () => {
     const payload = JSON.parse(sessionStorage.getItem('qa-ai-notification')!);
     const { handleAiNotification } = await import('/src/services/ai-notification-actions.ts');
@@ -306,6 +324,79 @@ test('уведомление СЭПи в фоне позволяет прочи�
   expect(requests).toHaveLength(2);
   expect(requests[1]).toContain('Уточни решение');
   expect(requests[1]).toContain(CHAT_SESSION_ID);
+});
+
+test('ответ из уведомления ждёт историю после запуска приложения', async ({ page }, testInfo): Promise<void> => {
+  test.skip(testInfo.project.name !== 'chromium-desktop');
+  await page.addInitScript(({ first, second }) => {
+    const historyScope = JSON.stringify(['http://127.0.0.1:65530', 'local-ui-test-user']);
+    const sessions = [first, second].map(id => ({
+      id, kind: 'chat', historyScope, title: id, description: '', time: '', messages: []
+    }));
+    const activities = [{ sessionId: first, title: first, description: 'Ответ готов', status: 'success',
+      updatedAt: Date.now(), isBackground: true, notificationId: 'cold-reply' }];
+    localStorage.setItem('sep:chat:ai-assistant:v1', JSON.stringify({
+      sessions, tasks: [], activities, activitiesOwnerId: 'local-ui-test-user'
+    }));
+    sessionStorage.setItem('menu-collapse', 'false');
+  }, { first: CHAT_SESSION_ID, second: SECOND_CHAT_SESSION_ID });
+  const requests: string[] = [];
+  await page.route('**/api/agents/generalAgent/stream*', async route => {
+    requests.push(route.request().postData() || '');
+    await route.fulfill({ contentType: 'text/event-stream', body: 'data: {"type":"finish"}\n\n' });
+  });
+  await page.goto('/ai/' + SECOND_CHAT_SESSION_ID, { waitUntil: 'domcontentloaded' });
+  await expect(page.getByTestId('AI-Assistant')).toBeVisible({ timeout: 30_000 });
+  const historyRequested = page.waitForRequest('**/conversations/' + CHAT_SESSION_ID);
+  const historyGate = Promise.withResolvers<void>();
+  await page.route('**/conversations/' + CHAT_SESSION_ID, async route => {
+    await historyGate.promise;
+    await route.fallback();
+  });
+  const replying = page.evaluate(async threadId => {
+    const { handleAiNotification } = await import('/src/services/ai-notification-actions.ts');
+    await handleAiNotification({ accountId: 'local-ui-test-user', threadId,
+      topicId: 'ai:local-ui-test-user:' + threadId, messageId: 'cold-reply', action: 'reply', replyText: 'Уточни срок' });
+  }, CHAT_SESSION_ID);
+  try {
+    await historyRequested;
+    expect(requests).toHaveLength(0);
+  } finally {
+    historyGate.resolve();
+  }
+  await replying;
+  expect(requests).toHaveLength(1);
+  expect(requests[0]).toContain(CHAT_SESSION_ID);
+  expect(requests[0]).toContain('Уточни срок');
+});
+
+test('резервное уведомление пропускает уже прочитанный ответ', async ({ page }, testInfo): Promise<void> => {
+  test.skip(testInfo.project.name !== 'chromium-desktop');
+  await page.goto('/ai');
+  const result = await page.evaluate(async () => {
+    Object.defineProperty(navigator, 'userAgent', { configurable: true, value: 'Linux' });
+    Object.defineProperty(navigator, 'userAgentData', { configurable: true, value: { platform: 'Linux' } });
+    Reflect.set(window, 'isTauri', true);
+    const { mockIPC } = await import('/node_modules/@tauri-apps/api/mocks.js');
+    let relevant = true;
+    let nativeCalls = 0;
+    mockIPC((command: string): boolean => {
+      if (command === 'show_linux_notification') {
+        relevant = false;
+        nativeCalls++;
+        return false;
+      }
+
+      return true;
+    });
+    const { showTauriNotification } = await import('/src/services/useTauriNotifications.ts');
+    const shown = await showTauriNotification({
+      title: 'СЭПи', extra: { type: 'ai_message' }, stillRelevant: () => relevant
+    });
+
+    return { shown, nativeCalls };
+  });
+  expect(result).toEqual({ shown: false, nativeCalls: 1 });
 });
 
 test('после перезагрузки оба меню восстанавливают статус поручения и обновляют его с сервера', async ({
