@@ -1,3 +1,10 @@
+## [1.66.6](https://github.com/pksep/chat_client/compare/v1.66.5...v1.66.6) (2026-12-11)
+
+
+### Bug Fixes
+
+* **chat:** keep message timestamps in bottom-right corner [skip ci] ([b2c1aa9](https://github.com/pksep/chat_client/commit/b2c1aa908b6432561086e2a19155d570c1d9153c))
+
 ## [1.66.5](https://github.com/pksep/chat_client/compare/v1.66.4...v1.66.5) (2026-12-11)
 
 
