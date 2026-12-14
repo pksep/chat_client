@@ -24,7 +24,13 @@ test('запоминает пароль выбранного пользоват�
     const rememberLabel = page.getByText('Запомнить пароль', { exact: true });
     const enter = page.getByRole('button', { name: 'Войти', exact: true });
     const openLogin = async () => {
-      await page.goto(`/?organization=${encodeURIComponent(fixture.origin)}`);
+      await page.goto('/');
+      const organization = page.getByPlaceholder('Введите ссылку');
+      await expect(password.or(organization).first()).toBeVisible();
+      if (await organization.isVisible()) {
+        await organization.fill(fixture.origin);
+        await page.getByRole('button', { name: 'Далее', exact: true }).click();
+      }
       await expect(password).toBeVisible({ timeout: 20_000 });
     };
     const choose = async (label: string) => {
