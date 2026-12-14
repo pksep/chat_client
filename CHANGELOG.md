@@ -1,3 +1,17 @@
+# [1.67.0](https://github.com/pksep/chat_client/compare/v1.66.7...v1.67.0) (2026-12-14)
+
+
+### Bug Fixes
+
+* **chat:** retry midnight birthday refresh after a network error (CHAT-576) ([a54688a](https://github.com/pksep/chat_client/commit/a54688a2a17ab5799f1eb6b7aa665c49b2a345ea))
+
+
+### Features
+
+* **auth:** remember passwords separately from sessions (CHAT-577) ([c1a9308](https://github.com/pksep/chat_client/commit/c1a93086a4f83d2781aeee60035b4e2883538127))
+* **chat:** show birthday greeting once a year (CHAT-576) ([1aa6793](https://github.com/pksep/chat_client/commit/1aa67932115534355be8aa22decb5dd1f80aeedc))
+* **chat:** show employee birthdays beside names (CHAT-576) ([8587816](https://github.com/pksep/chat_client/commit/85878167e13f516cef347f5acc10897030da9039))
+
 ## [1.66.7](https://github.com/pksep/chat_client/compare/v1.66.6...v1.66.7) (2026-12-11)
 
 
