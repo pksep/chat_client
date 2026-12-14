@@ -1,6 +1,95 @@
 import { expect, test } from '@playwright/test';
 import { createAndroidPerformanceServer } from './fixtures/android-performance-server';
 
+test('запоминает пароль выбранного пользователя отдельно от сессии', async ({
+  page
+}, testInfo) => {
+  test.setTimeout(90_000);
+  const fixture = await createAndroidPerformanceServer({
+    port: 5480 + testInfo.parallelIndex,
+    topicCount: 1,
+    messagesPerTopic: 2,
+    userCount: 3
+  });
+  try {
+    const token = 'remember-password-test-session';
+    const fakePassword = 'remember-password-test-only';
+    await page.route('**/auth/credentials-login', route =>
+      route.fulfill({ json: { token, user: fixture.user } })
+    );
+
+    const login = page.getByPlaceholder('Введите логин');
+    const password = page.getByPlaceholder('Введите пароль');
+    const remember = page.getByRole('checkbox', { name: 'Запомнить пароль' });
+    const rememberLabel = page.getByText('Запомнить пароль', { exact: true });
+    const enter = page.getByRole('button', { name: 'Войти', exact: true });
+    const openLogin = async () => {
+      await page.goto('/');
+      const organization = page.getByPlaceholder('Введите ссылку');
+      await expect(password.or(organization).first()).toBeVisible();
+      if (await organization.isVisible()) {
+        await organization.fill(fixture.origin);
+        await page.getByRole('button', { name: 'Далее', exact: true }).click();
+      }
+      await expect(password).toBeVisible({ timeout: 20_000 });
+    };
+    const choose = async (label: string) => {
+      await login.click();
+      await page.getByText(label, { exact: true }).click({ timeout: 10_000 });
+    };
+    const signIn = async () => {
+      await enter.click();
+      await expect(page.getByTestId('AuthorizationScreen')).toBeHidden();
+      const stored = await page.evaluate(() =>
+        localStorage.getItem('chat_auth_session')
+      );
+      expect(JSON.parse(stored ?? '{}').token).toBe(token);
+      expect(stored).not.toContain(fakePassword);
+    };
+    const returnToLogin = async () => {
+      await page.evaluate(() => {
+        localStorage.removeItem('chat_auth_session');
+        sessionStorage.removeItem('chat_auth_session');
+      });
+      await openLogin();
+    };
+
+    await openLogin();
+    await choose(fixture.user.initials);
+    await expect(remember).not.toBeChecked();
+    await password.fill(fakePassword);
+    await signIn();
+
+    await returnToLogin();
+    await choose(fixture.user.initials);
+    await expect(password).toHaveValue('');
+    await password.fill(fakePassword);
+    await rememberLabel.click();
+    await expect(remember).toBeChecked();
+    await signIn();
+
+    await returnToLogin();
+    await choose(fixture.user.initials);
+    await expect(password).toHaveValue(fakePassword);
+    await expect(remember).toBeChecked();
+    await choose(fixture.users[1].initials);
+    await expect(password).toHaveValue('');
+    await expect(remember).not.toBeChecked();
+    await choose(fixture.user.initials);
+    await expect(password).toHaveValue(fakePassword);
+    await rememberLabel.click();
+    await expect(remember).not.toBeChecked();
+    await signIn();
+
+    await returnToLogin();
+    await choose(fixture.user.initials);
+    await expect(password).toHaveValue('');
+    await expect(remember).not.toBeChecked();
+  } finally {
+    await fixture.close();
+  }
+});
+
 for (const mode of ['true', 'false', undefined]) {
   test(`вход при VITE_AUTH_WITH_LOGIN=${mode ?? 'не задан'}`, async ({
     page
