@@ -89,7 +89,7 @@ import {
   normalizeUserStatus
 } from '../../utils/userStatus';
 import { getBotUsername, isBotUser, isDeletedBotUser } from '../../utils/bot';
-import { showsBirthdayBadge } from '../../utils/birthday-preview';
+import { showsBirthdayBadge } from '../../utils/birthday';
 
 const props = withDefaults(defineProps<IUserProfileProps>(), {
   dataTestid: () => 'UserProfile',

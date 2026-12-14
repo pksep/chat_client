@@ -1,12 +1,4 @@
-import { Capacitor } from '@capacitor/core';
-import { isTauri } from '@tauri-apps/api/core';
 import { shallowRef } from 'vue';
-
-const isBirthdayPreviewEnabled =
-  import.meta.env.DEV &&
-  import.meta.env.MODE === 'birthday-preview' &&
-  !isTauri() &&
-  !Capacitor.isNativePlatform();
 
 const birthdayClock = shallowRef(Date.now());
 const birthdayDay = new Intl.DateTimeFormat('sv-SE', {
@@ -17,9 +9,17 @@ const birthdayDay = new Intl.DateTimeFormat('sv-SE', {
 export const showsBirthdayBadge = (
   user?: { birthdayUntil?: string | null } | null
 ): boolean =>
-  isBirthdayPreviewEnabled ||
-  (!!user?.birthdayUntil &&
-    Date.parse(user.birthdayUntil) > birthdayClock.value);
+  !!user?.birthdayUntil && Date.parse(user.birthdayUntil) > birthdayClock.value;
+
+export function activeBirthdayYear(
+  birthdayUntil?: string | null
+): string | null {
+  const expiresAt = Date.parse(birthdayUntil ?? '');
+  const now = Math.max(birthdayClock.value, Date.now());
+  if (!(expiresAt > now)) return null;
+  const today = birthdayDay.format(now);
+  return birthdayDay.format(expiresAt - 1) === today ? today.slice(0, 4) : null;
+}
 
 export function observeBirthdayDay(
   refreshUsers: () => Promise<boolean>

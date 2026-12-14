@@ -255,7 +255,7 @@ import { recordTopicStateTelemetry } from '../../services/topic-state-telemetry'
 import { useMessagePreview } from '../../composables/useMessagePreview';
 import { formatLastSeen } from '../../utils/dateUtils';
 import { formatUserStatusText } from '../../utils/userStatus';
-import { showsBirthdayBadge } from '../../utils/birthday-preview';
+import { showsBirthdayBadge } from '../../utils/birthday';
 import { getBotUsername, isBotTopic, isDeletedBotUser } from '../../utils/bot';
 import { preloadNotoEmojiAssets } from '../../composables/useEmojiStyle';
 import AttachFileIcon from '../UI/AttachFileIcon.vue';

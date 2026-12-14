@@ -56,7 +56,9 @@
             :emoji="resolvedUser.status.icon"
           />
           <BirthdayBadge
-            v-if="resolvedUser && !isBotAccount && showsBirthdayBadge(resolvedUser)"
+            v-if="
+              resolvedUser && !isBotAccount && showsBirthdayBadge(resolvedUser)
+            "
           />
         </h3>
         <p
@@ -188,7 +190,7 @@ import CallIcon from './CallModal/UI/CallIcon.vue';
 import CachedAvatar from './UI/CachedAvatar.vue';
 import BirthdayBadge from './UI/BirthdayBadge.vue';
 import EmojiIcon from './UI/EmojiIcon.vue';
-import { showsBirthdayBadge } from '../utils/birthday-preview';
+import { showsBirthdayBadge } from '../utils/birthday';
 import MessageIcon from './UI/MessageIcon.vue';
 import MuteIcon from './UI/MuteIcon.vue';
 import ProfileAttachmentsPanel from './ProfileAttachmentsPanel.vue';

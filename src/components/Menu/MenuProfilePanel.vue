@@ -63,6 +63,7 @@
             :data-testid="`${props.dataTestid}-MenuProfilePanel-ProfileValue`"
             >{{ authUser.initials || authUser.nickname }}</span
           >
+          <BirthdayBadge v-if="hasOwnBirthday && !currentStatusLabel" />
           <Tooltip
             class="menu-profile__status-tooltip"
             :hint="currentStatusText || 'Установить статус'"
@@ -88,6 +89,7 @@
               <EmojiIcon :emoji="currentStatusIcon || '✏️'" />
             </button>
           </Tooltip>
+          <BirthdayBadge v-if="hasOwnBirthday && currentStatusLabel" />
         </div>
         <div
           v-if="isStatusMenuOpen || isCustomStatusOpen || statusError"
@@ -903,10 +905,13 @@ import {
 } from 'vue';
 import { onClickOutside, onKeyStroke } from '@vueuse/core';
 import type { IUser, IUserStatus } from '../interfaces/interfaces';
+import BirthdayBadge from '../UI/BirthdayBadge.vue';
 import CachedAvatar from '../UI/CachedAvatar.vue';
 import EmojiIcon from '../UI/EmojiIcon.vue';
 import { preloadNotoEmojiAssets } from '../../composables/useEmojiStyle';
 import { getAuthUser, logoutChatSession } from '../../composables/useAuth';
+import { getUserById } from '../../composables/useUsers';
+import { showsBirthdayBadge } from '../../utils/birthday';
 import {
   updateCurrentUserStatus,
   removeCurrentUserStatusPreset
@@ -974,6 +979,9 @@ type BackgroundDeleteTarget = {
 const themeStore = useThemeStore();
 const { isDarkTheme } = storeToRefs(themeStore);
 const authUser = computed(() => getAuthUser() as IUser | null);
+const hasOwnBirthday = computed(() =>
+  showsBirthdayBadge(authUser.value ? getUserById(authUser.value.id) : null)
+);
 const { state: isMobile } = useResizeState(MAX_W_MD);
 const statusPresets = computed(() => [
   ...USER_STATUS_PRESETS.map(status => ({ ...status, custom: false })),
