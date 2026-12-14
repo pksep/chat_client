@@ -980,6 +980,7 @@ const setupChatListeners = (): void => {
     ex?: unknown;
     isBot?: boolean;
     lastOnline?: Date | string | null;
+    birthdayUntil?: string | null;
     status?: {
       icon: string;
       text: string;
@@ -1008,7 +1009,10 @@ const setupChatListeners = (): void => {
         ? { avatarUrl: payload.avatarUrl }
         : {}),
       ...(payload.ex !== undefined ? { ex: payload.ex } : {}),
-      ...(payload.isBot !== undefined ? { isBot: payload.isBot } : {})
+      ...(payload.isBot !== undefined ? { isBot: payload.isBot } : {}),
+      ...(payload.birthdayUntil !== undefined
+        ? { birthdayUntil: payload.birthdayUntil }
+        : {})
     };
 
     updateLocalUserStatus(payload.id, normalizedLastOnline, normalizedStatus);

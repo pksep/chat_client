@@ -35,6 +35,7 @@
       >
         <EmojiIcon class="user-profile__title-status" :emoji="statusIcon" />
       </Tooltip>
+      <BirthdayBadge v-if="!isBot && showsBirthdayBadge(effectiveUser)" />
     </h3>
     <span
       v-if="props.description !== undefined"
@@ -79,6 +80,7 @@ import { getHasWebsocketConnection } from '../../services/useChat';
 import { useDelayedConnectionStatus } from '../../composables/useDelayedConnectionStatus';
 import CachedAvatar from '../UI/CachedAvatar.vue';
 import BotAvatar from '../UI/BotAvatar.vue';
+import BirthdayBadge from '../UI/BirthdayBadge.vue';
 import EmojiIcon from '../UI/EmojiIcon.vue';
 import TypingIndicator from '../UI/TypingIndicator.vue';
 import { preloadNotoEmojiAssets } from '../../composables/useEmojiStyle';
@@ -87,6 +89,7 @@ import {
   normalizeUserStatus
 } from '../../utils/userStatus';
 import { getBotUsername, isBotUser, isDeletedBotUser } from '../../utils/bot';
+import { showsBirthdayBadge } from '../../utils/birthday';
 
 const props = withDefaults(defineProps<IUserProfileProps>(), {
   dataTestid: () => 'UserProfile',

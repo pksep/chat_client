@@ -45,6 +45,12 @@
   />
 
   <NotificationStack />
+  <BirthdayGreeting
+    v-if="birthdayGreetingAccount"
+    :key="birthdayGreetingAccount.key"
+    :account-key="birthdayGreetingAccount.accountKey"
+    :year="birthdayGreetingAccount.year"
+  />
 </template>
 <script lang="ts" setup>
 import {
@@ -57,7 +63,9 @@ import {
 } from 'vue';
 import { Capacitor } from '@capacitor/core';
 import { isTauri } from '@tauri-apps/api/core';
+import { useDocumentVisibility } from '@vueuse/core';
 import NotificationStack from './components/UI/NotificationStack.vue';
+import BirthdayGreeting from './components/UI/BirthdayGreeting.vue';
 import DesktopTitleBar from './components/Desktop/DesktopTitleBar.vue';
 import DesktopMediaPermissionDialog from './components/Desktop/DesktopMediaPermissionDialog.vue';
 import DesktopScreenSharePicker from './components/Desktop/DesktopScreenSharePicker.vue';
@@ -78,7 +86,14 @@ import {
   saveBootstrapErpSession,
   saveChatAuthSession
 } from './composables/useAuth';
-import { fetchUsersForAuth, getUsersList } from './composables/useUsers';
+import {
+  fetchAllUsers,
+  fetchUsersForAuth,
+  getUserById,
+  getUsersList,
+  getUsersRefreshFailed
+} from './composables/useUsers';
+import { activeBirthdayYear, observeBirthdayDay } from './utils/birthday';
 import { initShareIntentHandling } from './services/useShareIntent';
 import { initTelemetryLocation } from './services/useTelemetryLocation';
 import {
@@ -193,6 +208,28 @@ const {
   isOpen: isIosInstallPromptOpen,
   closeInstallHelp: closeIosInstallHelp
 } = useIosInstallPrompt();
+const documentVisibility = useDocumentVisibility();
+const birthdayGreetingAccount = computed(() => {
+  const server = config.value?.CHAT_API_DOMAIN;
+  const user = authedUser.value;
+  if (
+    !server ||
+    !user ||
+    !isChatContentReady.value ||
+    isStartupShellVisible.value ||
+    isBootstrapping.value ||
+    isCredentialsStep.value ||
+    isCallOpen.value ||
+    documentVisibility.value !== 'visible' ||
+    showDesktopInstallPrompt.value ||
+    isIosInstallPromptOpen.value
+  )
+    return null;
+  const year = activeBirthdayYear(getUserById(user.id)?.birthdayUntil);
+  if (!year) return null;
+  const accountKey = JSON.stringify([server, user.id]);
+  return { key: `${accountKey}:${year}`, accountKey, year };
+});
 
 const waitForAnimationFrame = () =>
   new Promise<void>(resolve => {
@@ -745,7 +782,13 @@ const submitCredentialsLogin = async () => {
   }
 };
 
+let stopBirthdayWatch: (() => void) | undefined;
 onMounted(async () => {
+  stopBirthdayWatch = observeBirthdayDay(async () => {
+    if (!authedUser.value) return true;
+    await fetchAllUsers();
+    return !getUsersRefreshFailed();
+  });
   await initDesktopCallLinks();
   void initShareIntentHandling();
   localStorage.removeItem('chat_runtime_config_url');
@@ -863,6 +906,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  stopBirthdayWatch?.();
   window.removeEventListener(
     NOTIFICATION_TOPIC_SHELL_READY_EVENT,
     handleNotificationTopicShellReady

@@ -28,6 +28,15 @@
           @click.stop
         />
       </Tooltip>
+      <BirthdayBadge
+        v-if="
+          props.topic.type === TopicType.DM &&
+          topicEffectiveUser &&
+          !topicIsFavorite &&
+          !isBotTopic(props.topic) &&
+          showsBirthdayBadge(topicEffectiveUser)
+        "
+      />
 
       <div
         v-if="topicActiveCall"
@@ -246,9 +255,11 @@ import { recordTopicStateTelemetry } from '../../services/topic-state-telemetry'
 import { useMessagePreview } from '../../composables/useMessagePreview';
 import { formatLastSeen } from '../../utils/dateUtils';
 import { formatUserStatusText } from '../../utils/userStatus';
+import { showsBirthdayBadge } from '../../utils/birthday';
 import { getBotUsername, isBotTopic, isDeletedBotUser } from '../../utils/bot';
 import { preloadNotoEmojiAssets } from '../../composables/useEmojiStyle';
 import AttachFileIcon from '../UI/AttachFileIcon.vue';
+import BirthdayBadge from '../UI/BirthdayBadge.vue';
 import EmojiIcon from '../UI/EmojiIcon.vue';
 import LeaveIcon from '../CallModal/UI/LeaveIcon.vue';
 import MessageStatusIcons from '../Messages/MessageStatusIcons.vue';
