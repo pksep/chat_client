@@ -3,6 +3,7 @@ import { watchIosUpload } from '../../utils/ios-upload-watchdog';
 import { observeUploadRequest } from '../upload-request-telemetry';
 import { deferWebUpdateReload } from '../web-update-activity';
 import { bindIncomingChatEvents } from './incoming-events';
+import { socketCloseDiagnostics } from './close-diagnostics';
 import { createMessageDeliveryQueue } from '../message-delivery-queue';
 import type {
   PinComment,
@@ -1226,7 +1227,7 @@ export class ChatSDK {
             this.socketReconnect.schedule('connect_error');
         });
 
-        this.socket.on('disconnect', reason => {
+        this.socket.on('disconnect', (reason, detail) => {
           this.socketHealthProbe = null;
           this.socketHealthSupported = false;
           this.emitConnectionState(false);
@@ -1237,6 +1238,7 @@ export class ChatSDK {
             entityType: 'websocket',
             payload: {
               reason,
+              ...socketCloseDiagnostics(detail),
               transport: this.socket?.io?.engine?.transport?.name,
               readyState: this.socket?.io?.engine?.readyState,
               reconnectAttemptId: this.getReconnectAttemptId()
