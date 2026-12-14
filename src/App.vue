@@ -81,7 +81,8 @@ import {
 import {
   fetchAllUsers,
   fetchUsersForAuth,
-  getUsersList
+  getUsersList,
+  getUsersRefreshFailed
 } from './composables/useUsers';
 import { observeBirthdayDay } from './utils/birthday-preview';
 import { initShareIntentHandling } from './services/useShareIntent';
@@ -752,8 +753,10 @@ const submitCredentialsLogin = async () => {
 
 let stopBirthdayWatch: (() => void) | undefined;
 onMounted(async () => {
-  stopBirthdayWatch = observeBirthdayDay(() => {
-    if (authedUser.value) void fetchAllUsers();
+  stopBirthdayWatch = observeBirthdayDay(async () => {
+    if (!authedUser.value) return true;
+    await fetchAllUsers();
+    return !getUsersRefreshFailed();
   });
   await initDesktopCallLinks();
   void initShareIntentHandling();

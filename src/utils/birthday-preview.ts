@@ -21,19 +21,32 @@ export const showsBirthdayBadge = (
   (!!user?.birthdayUntil &&
     Date.parse(user.birthdayUntil) > birthdayClock.value);
 
-export function observeBirthdayDay(onDayChanged: () => void): () => void {
-  const check = () => {
+export function observeBirthdayDay(
+  refreshUsers: () => Promise<boolean>
+): () => void {
+  let pending = false;
+  let refreshing = false;
+  const check = async () => {
     const now = Date.now();
-    if (birthdayDay.format(now) === birthdayDay.format(birthdayClock.value))
-      return;
-    birthdayClock.value = now;
-    onDayChanged();
+    if (birthdayDay.format(now) !== birthdayDay.format(birthdayClock.value)) {
+      birthdayClock.value = now;
+      pending = true;
+    }
+    if (!pending || refreshing || document.hidden) return;
+    refreshing = true;
+    try {
+      pending = !(await refreshUsers());
+    } catch {
+      pending = true;
+    } finally {
+      refreshing = false;
+    }
   };
   let timeout: number;
   const schedule = () => {
     timeout = window.setTimeout(
       () => {
-        check();
+        void check();
         schedule();
       },
       60_000 - (Date.now() % 60_000)
