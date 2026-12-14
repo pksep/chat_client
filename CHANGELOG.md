@@ -1,3 +1,10 @@
+# [1.68.0](https://github.com/pksep/chat_client/compare/v1.67.0...v1.68.0) (2026-12-14)
+
+
+### Features
+
+* **telemetry:** record sanitized WebSocket close details [skip ci] ([82c425e](https://github.com/pksep/chat_client/commit/82c425ebfd29358848b7e66bf9ef50f1673f3b88))
+
 # [1.67.0](https://github.com/pksep/chat_client/compare/v1.66.7...v1.67.0) (2026-12-14)
 
 
