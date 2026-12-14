@@ -203,15 +203,16 @@
           <label class="authorization-screen__remember">
             <Checkbox
               @click.stop
+              data-testid="LoginForm-RememberPassword"
               :size="CheckboxSizeEnum.big"
               @update:model-value="
-                emits('update:remember-account', !props.rememberAccount)
+                emits('update:remember-password', !props.rememberPassword)
               "
-              :model-value="props.rememberAccount"
+              :model-value="props.rememberPassword"
             />
 
             <span class="authorization-screen__remember-text">
-              Запомнить аккаунт
+              Запомнить пароль
             </span>
           </label>
 
@@ -287,7 +288,7 @@ interface IAuthorizationScreenProps {
   url: string;
   identifier: string;
   password: string;
-  rememberAccount: boolean;
+  rememberPassword: boolean;
   organizations: string[];
   selectedOrganization?: string;
   isAddingNewOrganization?: boolean;
@@ -302,7 +303,7 @@ interface IAuthorizationScreenEmits {
   (e: 'update:url', value: string): void;
   (e: 'update:identifier', value: string): void;
   (e: 'update:password', value: string): void;
-  (e: 'update:remember-account', value: boolean): void;
+  (e: 'update:remember-password', value: boolean): void;
   (e: 'select-organization', value: string): void;
   (e: 'add-organization'): void;
   (e: 'remove-organization', value: string): void;

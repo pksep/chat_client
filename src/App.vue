@@ -13,8 +13,8 @@
     v-else-if="!isBootstrapping"
     v-model:url="serverUrl"
     v-model:identifier="identifierValue"
-    v-model:password="passwordValue"
-    v-model:remember-account="rememberAccount"
+    :password="passwordValue"
+    :remember-password="rememberPassword"
     :error-message="errorMessage"
     :is-loading="isLoading"
     :organizations="organizationUrls"
@@ -22,6 +22,8 @@
     :is-adding-new-organization="isAddingNewOrganization"
     :is-credentials-step="isCredentialsStep"
     :auth-with-login="authWithLogin"
+    @update:password="updatePassword"
+    @update:remember-password="updateRememberPassword"
     @select-organization="selectOrganization"
     @add-organization="startAddOrganization"
     @remove-organization="removeOrganization"
@@ -59,7 +61,8 @@ import {
   nextTick,
   onBeforeUnmount,
   onMounted,
-  ref
+  ref,
+  watch
 } from 'vue';
 import { Capacitor } from '@capacitor/core';
 import { isTauri } from '@tauri-apps/api/core';
@@ -94,6 +97,10 @@ import {
   getUsersRefreshFailed
 } from './composables/useUsers';
 import { activeBirthdayYear, observeBirthdayDay } from './utils/birthday';
+import {
+  readRememberedPassword,
+  saveRememberedPassword
+} from './services/remembered-passwords';
 import { initShareIntentHandling } from './services/useShareIntent';
 import { initTelemetryLocation } from './services/useTelemetryLocation';
 import {
@@ -193,7 +200,7 @@ const showDesktopInstallPrompt = computed(
 let isAuthorizationReady = false;
 const identifierValue = ref('');
 const passwordValue = ref('');
-const rememberAccount = ref(true);
+const rememberPassword = ref(false);
 const organizations = ref<IStoredOrganization[]>(getStoredOrganizations());
 const organizationUrls = computed(() =>
   organizations.value.map(item => item.url)
@@ -204,6 +211,57 @@ const selectedOrganization = ref(
 const isAddingNewOrganization = ref(!organizations.value.length);
 const serverUrl = ref(selectedOrganization.value);
 const isCredentialsStep = ref(false);
+const credentialIdentifier = computed(() => {
+  const identifier = identifierValue.value.trim();
+  if (!identifier || !authWithLogin.value) return identifier;
+
+  const users = getUsersList().filter(user => !isBotUser(user));
+  const matches = users.filter(user => user.initials?.trim() === identifier);
+  // В списке показаны инициалы, но авторизация принимает табельный номер.
+  return !users.some(user => user.nickname === identifier) &&
+    matches.length === 1
+    ? matches[0].nickname
+    : identifier;
+});
+const rememberedPasswordKey = computed(() => {
+  const endpoint = config.value?.CHAT_API_DOMAIN;
+  const identifier = credentialIdentifier.value;
+  if (!isCredentialsStep.value || !endpoint || !identifier) return null;
+  return JSON.stringify([selectedOrganization.value, endpoint, identifier]);
+});
+let passwordRevision = 0;
+
+function updatePassword(value: string) {
+  passwordRevision++;
+  passwordValue.value = value;
+}
+
+function updateRememberPassword(value: boolean) {
+  if (isLoading.value) return;
+  passwordRevision++;
+  rememberPassword.value = value;
+  const account = rememberedPasswordKey.value;
+  if (!value && account) {
+    void saveRememberedPassword(account, null).catch(() => undefined);
+  }
+}
+
+watch(
+  rememberedPasswordKey,
+  async (account, previousAccount) => {
+    const revision = ++passwordRevision;
+    if (previousAccount || !isCredentialsStep.value) passwordValue.value = '';
+    rememberPassword.value = false;
+    if (!account || passwordValue.value) return;
+
+    const saved = await readRememberedPassword(account).catch(() => null);
+    if (saved && revision === passwordRevision && !passwordValue.value) {
+      passwordValue.value = saved;
+      rememberPassword.value = true;
+    }
+  },
+  { flush: 'sync' }
+);
 const {
   isOpen: isIosInstallPromptOpen,
   closeInstallHelp: closeIosInstallHelp
@@ -716,7 +774,9 @@ const loadRemoteConfig = async (options?: {
 };
 
 const submitCredentialsLogin = async () => {
-  if (!identifierValue.value.trim() || !passwordValue.value.trim()) {
+  const identifier = credentialIdentifier.value;
+  const password = passwordValue.value.trim();
+  if (!identifier || !password) {
     errorMessage.value = 'Введите логин и пароль.';
     return;
   }
@@ -725,51 +785,28 @@ const submitCredentialsLogin = async () => {
   errorMessage.value = '';
 
   try {
-    const identifier = identifierValue.value.trim();
-    let tabel = identifier;
-    if (authWithLogin.value) {
-      const users = getUsersList().filter(user => !isBotUser(user));
-      const matchingUsers = users.filter(
-        user => user.initials?.trim() === identifier
-      );
-      // В списке показаны инициалы, но авторизация принимает табельный номер.
-      if (
-        !users.some(user => user.nickname === identifier) &&
-        matchingUsers.length === 1
-      ) {
-        tabel = matchingUsers[0].nickname;
-      }
-    }
-
-    const authData = await loginWithCredentials({
-      identifier: tabel,
-      password: passwordValue.value.trim()
-    });
+    const account = rememberedPasswordKey.value;
+    const passwordToSave = rememberPassword.value ? password : null;
+    const authData = await loginWithCredentials({ identifier, password });
 
     if (!authData.token) {
       throw new Error('Chat token missing in credentials response');
     }
 
-    saveChatAuthSession(
-      {
-        token: authData.token,
-        user: authData.user,
-        source: authData.source
-      },
-      rememberAccount.value
-    );
+    saveChatAuthSession({
+      token: authData.token,
+      user: authData.user,
+      source: authData.source
+    });
 
     if (authData.erpToken) {
-      saveBootstrapErpSession(
-        {
-          accessToken: authData.erpToken
-        },
-        rememberAccount.value
-      );
+      saveBootstrapErpSession({ accessToken: authData.erpToken });
     }
 
-    if (!rememberAccount.value) {
-      identifierValue.value = '';
+    if (account) {
+      await saveRememberedPassword(account, passwordToSave).catch(
+        () => undefined
+      );
     }
 
     isCredentialsStep.value = false;
