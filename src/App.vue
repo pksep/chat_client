@@ -78,7 +78,12 @@ import {
   saveBootstrapErpSession,
   saveChatAuthSession
 } from './composables/useAuth';
-import { fetchUsersForAuth, getUsersList } from './composables/useUsers';
+import {
+  fetchAllUsers,
+  fetchUsersForAuth,
+  getUsersList
+} from './composables/useUsers';
+import { observeBirthdayDay } from './utils/birthday-preview';
 import { initShareIntentHandling } from './services/useShareIntent';
 import { initTelemetryLocation } from './services/useTelemetryLocation';
 import {
@@ -745,7 +750,11 @@ const submitCredentialsLogin = async () => {
   }
 };
 
+let stopBirthdayWatch: (() => void) | undefined;
 onMounted(async () => {
+  stopBirthdayWatch = observeBirthdayDay(() => {
+    if (authedUser.value) void fetchAllUsers();
+  });
   await initDesktopCallLinks();
   void initShareIntentHandling();
   localStorage.removeItem('chat_runtime_config_url');
@@ -863,6 +872,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  stopBirthdayWatch?.();
   window.removeEventListener(
     NOTIFICATION_TOPIC_SHELL_READY_EVENT,
     handleNotificationTopicShellReady

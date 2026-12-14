@@ -55,6 +55,9 @@
             class="user-info-panel__subtitle__icon"
             :emoji="resolvedUser.status.icon"
           />
+          <BirthdayBadge
+            v-if="resolvedUser && !isBotAccount && showsBirthdayBadge(resolvedUser)"
+          />
         </h3>
         <p
           class="user-info-panel__subtitle"
@@ -183,7 +186,9 @@ import type { ITopic, IUser } from './interfaces/interfaces';
 import { preloadNotoEmojiAssets } from '../composables/useEmojiStyle';
 import CallIcon from './CallModal/UI/CallIcon.vue';
 import CachedAvatar from './UI/CachedAvatar.vue';
+import BirthdayBadge from './UI/BirthdayBadge.vue';
 import EmojiIcon from './UI/EmojiIcon.vue';
+import { showsBirthdayBadge } from '../utils/birthday-preview';
 import MessageIcon from './UI/MessageIcon.vue';
 import MuteIcon from './UI/MuteIcon.vue';
 import ProfileAttachmentsPanel from './ProfileAttachmentsPanel.vue';

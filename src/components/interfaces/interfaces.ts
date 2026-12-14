@@ -62,6 +62,7 @@ export type IUser = User & {
   role?: GroupMemberRoleType;
   isBot?: boolean;
   status?: IUserStatus | null;
+  birthdayUntil?: string | null;
   ex?: unknown;
 };
 

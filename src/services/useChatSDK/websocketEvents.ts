@@ -223,6 +223,7 @@ export interface WebSocketEventPayloads {
     ex?: unknown;
     isBot?: boolean;
     lastOnline: Date | string | null;
+    birthdayUntil?: string | null;
     status?: {
       icon: string;
       text: string;
