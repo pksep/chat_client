@@ -1,3 +1,11 @@
+## [1.68.1](https://github.com/pksep/chat_client/compare/v1.68.0...v1.68.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **chat:** improve desktop feedback and publish web update 124 [skip ci] ([9b95212](https://github.com/pksep/chat_client/commit/9b9521245fb2a974a213694bbb097358f2757c26))
+* **desktop:** show Linux version and installer when updater fails [skip ci] ([799b150](https://github.com/pksep/chat_client/commit/799b150e0723777997a7ad5f83d96c7c8866e198))
+
 # [1.68.0](https://github.com/pksep/chat_client/compare/v1.67.0...v1.68.0) (2026-12-14)
 
 
