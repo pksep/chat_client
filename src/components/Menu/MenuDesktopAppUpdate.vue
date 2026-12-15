@@ -40,6 +40,24 @@
           >
             {{ props.state.error || copy.description }}
           </p>
+          <p
+            v-if="
+              linuxInstaller && props.version && props.state.phase !== 'latest'
+            "
+            class="desktop-update__installed-version"
+            data-testid="DesktopAppVersion"
+          >
+            Установленная версия {{ props.version }}
+          </p>
+          <a
+            v-if="props.state.phase === 'error' && linuxInstaller"
+            class="desktop-update__download-link"
+            :href="linuxInstaller.url"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Скачать AppImage
+          </a>
         </div>
 
         <div class="menu-profile__update-action-slot">
@@ -133,6 +151,10 @@ import type {
   DesktopUpdatePhase
 } from '../../services/desktop-updater';
 import { DESKTOP_UPDATE_MESSAGES } from '../../services/desktop-update-messages';
+import {
+  desktopAppInstallers,
+  desktopBrowserPlatform
+} from '../../utils/desktop-app-downloads';
 
 const props = defineProps<{
   state: DesktopUpdateState;
@@ -142,6 +164,10 @@ const props = defineProps<{
 const emit = defineEmits<{ check: []; update: [] }>();
 const isExpanded = ref(false);
 const menuId = useId();
+const linuxInstaller =
+  desktopBrowserPlatform(navigator) === 'linux'
+    ? desktopAppInstallers.find(installer => installer.platform === 'linux-x64')
+    : undefined;
 const toggleExpanded = () => {
   isExpanded.value = !isExpanded.value;
   if (
@@ -244,6 +270,19 @@ const handleAction = () => {
 .menu-profile__update-description {
   max-width: none;
   font-weight: 400;
+}
+.desktop-update__installed-version,
+.desktop-update__download-link {
+  margin: 0;
+  font-size: 12px;
+  line-height: 15px;
+}
+.desktop-update__installed-version {
+  color: var(--text-secondary);
+}
+.desktop-update__download-link {
+  color: var(--text-link);
+  text-decoration: underline;
 }
 .menu-profile__update-action-slot {
   display: flex;

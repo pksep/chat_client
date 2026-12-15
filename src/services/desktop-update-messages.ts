@@ -27,6 +27,7 @@ const updateFailureMessages = {
   offline:
     'Нет подключения к интернету. Подключитесь к сети и повторите попытку.',
   timeout: 'Сервер обновлений не ответил вовремя. Повторите попытку позже.',
+  missingPlatform: 'В канале обновлений нет пакета для этой установки.',
   diskFull:
     'Не хватает места на диске. Освободите место и повторите обновление.',
   accessDenied:
@@ -90,6 +91,13 @@ export const describeDesktopUpdateFailure = (
     if (/timed?\s*out|timeout|deadline exceeded/i.test(message))
       return known('timeout');
   }
+  if (
+    stage === 'check' &&
+    /None of the fallback platforms .* were found|the platform `[^`]+` was not found in the response `platforms` object/i.test(
+      message
+    )
+  )
+    return known('missingPlatform');
   if (
     /no space left on device|not enough (?:free |disk )?space|disk full/i.test(
       message

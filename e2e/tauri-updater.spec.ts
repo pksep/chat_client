@@ -6,6 +6,10 @@ async function openProfile(page: Page, mode = 'available', theme = 'light') {
   await page.route('**/api/**', route => route.fulfill({ json: [] }));
   await page.addInitScript(mode => {
     const win = window as any;
+    if (mode === 'legacy-linux') {
+      Object.defineProperty(navigator, 'platform', { value: 'Linux x86_64' });
+      Object.defineProperty(navigator, 'userAgent', { value: 'Linux x86_64' });
+    }
     win.isTauri = true;
     win.updateCalls = [];
     win.updateMode = mode;
@@ -38,6 +42,8 @@ async function openProfile(page: Page, mode = 'available', theme = 'light') {
               win.resumeUpdateCheck = resolve;
             });
           if (win.updateMode === 'error') throw new Error('offline');
+          if (win.updateMode === 'legacy-linux')
+            throw 'None of the fallback platforms `["linux-x86_64-appimage", "linux-x86_64"]` were found in the response `platforms` object';
           if (win.updateMode === 'latest') return null;
           return {
             rid: 1,
@@ -431,6 +437,46 @@ test('Профиль Tauri: ошибка проверки и повтор', asyn
   await expect(page.getByTestId('DesktopAppVersion')).toHaveText(
     'Сейчас у вас актуальная версия приложения 1.6.8'
   );
+});
+
+test('Профиль Linux: версия и AppImage доступны при ошибке канала, кнопка повторяет запрос', async ({
+  page
+}) => {
+  await openProfile(page, 'legacy-linux');
+  const version = page.getByTestId('DesktopAppVersion');
+  await expect(version).toHaveText('Установленная версия 1.6.8');
+  await expect(
+    page.getByText('В канале обновлений нет пакета для этой установки.')
+  ).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: 'Скачать AppImage' })
+  ).toHaveAttribute(
+    'href',
+    'https://chat-server-prod.pksep.ru/api/downloads/desktop/linux-x64'
+  );
+
+  await page.evaluate(() => {
+    (window as any).pauseUpdateCheck = true;
+  });
+  await page.getByTestId('Fixture-MenuProfilePanel-UpdateAction').click();
+  await expect(
+    page.getByRole('progressbar', { name: 'Проверяем обновления' })
+  ).toBeVisible();
+  await expect(version).toHaveText('Установленная версия 1.6.8');
+  await page.waitForFunction(
+    () => typeof (window as any).resumeUpdateCheck === 'function'
+  );
+  await page.evaluate(() => {
+    const win = window as any;
+    win.updateMode = 'latest';
+    win.resumeUpdateCheck();
+  });
+  await expect(version).toHaveText(
+    'Сейчас у вас актуальная версия приложения 1.6.8'
+  );
+  await expect(
+    page.getByRole('link', { name: 'Скачать AppImage' })
+  ).toHaveCount(0);
 });
 
 test('Профиль Tauri: повторное раскрытие находит релиз после проверки при запуске', async ({
