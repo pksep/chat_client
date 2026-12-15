@@ -1,7 +1,7 @@
 import type { PluginListenerHandle } from '@capacitor/core';
 import { reactive } from 'vue';
 import { isTauri } from '@tauri-apps/api/core';
-import { TauriFile } from './tauri-file-bridge';
+import { revealDownloadAction, TauriFile } from './tauri-file-bridge';
 import type { IMedia } from '../components/interfaces/interfaces';
 import { isAndroidNativePlatform, NativeFile } from './native-file-bridge';
 import { getConfig } from './useConfig';
@@ -309,7 +309,10 @@ export const downloadNativeFileToDownloads = async (
         mimeType: downloadedFile.mimeType
       };
       nativeStatusCheckedAt.set(key, Date.now());
-      attempt.feedback.success(`Файл скачан: ${downloadedFile.fileName}`);
+      attempt.feedback.success(
+        `Файл скачан: ${downloadedFile.fileName}`,
+        isTauri() ? revealDownloadAction(downloadedFile.path) : undefined
+      );
 
       return true;
     } catch (error) {

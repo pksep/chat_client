@@ -7,22 +7,37 @@
     :aria-busy="notification.busy || undefined"
     :data-testid="dataTestid"
   >
-    <span
-      v-if="notification.busy"
-      class="app-notification__spinner"
-      aria-hidden="true"
-    />
-    <Icon
-      v-else
-      :name="icon"
-      class="app-notification__icon"
-      aria-hidden="true"
-    />
-    <span
-      class="app-notification__text"
-      :data-testid="`${dataTestid}-Notification-Description`"
-      >{{ text }}</span
+    <component
+      :is="notification.action ? 'button' : 'div'"
+      class="app-notification__body"
+      :class="{ 'app-notification__body--action': notification.action }"
+      :type="notification.action ? 'button' : undefined"
+      :aria-label="
+        notification.action
+          ? `${text}. ${notification.action.label}`
+          : undefined
+      "
+      :aria-disabled="runningAction || undefined"
+      :title="notification.action?.label"
+      @click="runAction"
     >
+      <span
+        v-if="notification.busy"
+        class="app-notification__spinner"
+        aria-hidden="true"
+      />
+      <Icon
+        v-else
+        :name="icon"
+        class="app-notification__icon"
+        aria-hidden="true"
+      />
+      <span
+        class="app-notification__text"
+        :data-testid="`${dataTestid}-Notification-Description`"
+        >{{ text }}</span
+      >
+    </component>
     <button
       type="button"
       class="notification-yui-kit__exit app-notification__close"
@@ -36,15 +51,32 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { Icon, IconNameEnum, MessageTypeEnum } from '@pksep/yui';
-import type { INotificationItem } from '../../composables/useNotifications';
+import {
+  showErrorNotification,
+  type INotificationItem
+} from '../../composables/useNotifications';
 
 const props = withDefaults(
   defineProps<{ notification: INotificationItem; dataTestid?: string }>(),
   { dataTestid: 'Notification' }
 );
-defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: [] }>();
+const runningAction = ref(false);
+const runAction = async () => {
+  const action = props.notification.action;
+  if (!action || runningAction.value) return;
+  runningAction.value = true;
+  try {
+    await action.run();
+    emit('close');
+  } catch (error) {
+    showErrorNotification(error, { source: 'notification.action' });
+  } finally {
+    runningAction.value = false;
+  }
+};
 const text = computed(() => {
   const { title, description } = props.notification;
   return !title ||
@@ -85,9 +117,31 @@ const icon = computed(
   outline: 0;
   pointer-events: auto;
   display: grid;
-  grid-template-columns: 29px minmax(0, 1fr) 16px;
+  grid-template-columns: minmax(0, 1fr) 16px;
   gap: 5px;
   align-items: center;
+}
+.app-notification__body {
+  display: grid;
+  grid-template-columns: 29px minmax(0, 1fr);
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
+}
+.app-notification__body--action {
+  align-self: stretch;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.app-notification__body--action .app-notification__text {
+  user-select: none;
+}
+.app-notification__body--action:hover .app-notification__text {
+  text-decoration: underline;
 }
 .push-notification-yui-kit_success {
   --notification-color: var(--status-success);
@@ -128,7 +182,8 @@ const icon = computed(
   width: 16px;
   height: 16px;
 }
-.app-notification__close:focus-visible {
+.app-notification__close:focus-visible,
+.app-notification__body--action:focus-visible {
   outline: 2px solid var(--action-primary-bg);
   outline-offset: 2px;
   border-radius: 2px;

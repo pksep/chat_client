@@ -6,6 +6,7 @@ import { openDesktopCallWindow } from '../../src/services/desktop-call-window';
 import DesktopTitleBar from '../../src/components/Desktop/DesktopTitleBar.vue';
 import DesktopMediaPermissionDialog from '../../src/components/Desktop/DesktopMediaPermissionDialog.vue';
 import DesktopScreenSharePicker from '../../src/components/Desktop/DesktopScreenSharePicker.vue';
+import NotificationStack from '../../src/components/UI/NotificationStack.vue';
 import { installDesktopCallControls } from '../../src/services/desktop-call-controls';
 import type { DesktopCallActions } from '../../src/components/Desktop/call-window-context';
 import { showTauriCallActivityNotification } from '../../src/services/useTauriNotifications';
@@ -13,6 +14,8 @@ import * as call from '../../src/services/useCallState';
 import { authedUser } from '../../src/composables/useAuth';
 import { useThemeStore } from '../../src/stores/theme';
 import { setConfig } from '../../src/services/useConfig';
+import { getChatSDK } from '../../src/services/useChat';
+import { ensureCallSummaryEvents } from '../../src/services/useCallSummaries';
 import { useTopics } from '../../src/composables/useTopics';
 import {
   desktopMediaPermissionRequest,
@@ -36,6 +39,7 @@ setConfig({ CHAT_API_DOMAIN: location.origin + '/call-fixture-api' });
 const exerciseNativeToasts = new URLSearchParams(location.search).has(
   'nativeToasts'
 );
+const exerciseRecording = new URLSearchParams(location.search).has('recording');
 const report = async (data: Record<string, unknown>) => {
   const output = document.querySelector('output');
   if (output) output.textContent = JSON.stringify(data, null, 2);
@@ -54,7 +58,10 @@ window.addEventListener(
 const pinia = createPinia();
 useThemeStore(pinia).setTheme(false);
 authedUser.value = { id: 'local-preview', initials: 'Вы' } as any;
-if (new URLSearchParams(location.search).has('clipboard')) {
+if (
+  exerciseRecording ||
+  new URLSearchParams(location.search).has('clipboard')
+) {
   const { initializeChat } = await import('../../src/services/useChat');
   const { ChatSDK } = await import('../../src/services/useChatSDK');
   ChatSDK.prototype.connect = () => new Promise<void>(() => {});
@@ -64,6 +71,7 @@ if (new URLSearchParams(location.search).has('clipboard')) {
     apiUrl: `${location.origin}/call-fixture-api`,
     wsUrl: 'ws://127.0.0.1:65530'
   });
+  if (exerciseRecording) ensureCallSummaryEvents();
 }
 call.user.value = {
   id: 'ac7dbd0b-6e93-41ad-acf5-4e3b1dcc6a6f',
@@ -179,6 +187,7 @@ const app = createApp({
     h(DesktopTitleBar),
     h(DesktopMediaPermissionDialog),
     h(DesktopScreenSharePicker),
+    exerciseRecording && h(NotificationStack),
     h(
       'main',
       {
@@ -795,6 +804,18 @@ Object.assign(window, {
       return host;
     },
     open,
+    emitRecording(summaryId: string, roomId = call.roomId.value) {
+      (getChatSDK() as any)?.ws.handleWebSocketEvent({
+        type: 'callSummaryRecordingStarted',
+        payload: {
+          summaryId,
+          roomId,
+          topicId: call.topicId.value,
+          recorderUserId: 'local-review-0',
+          recorderName: 'Участник 1'
+        }
+      });
+    },
     useMicrophone,
     showParticipants,
     showSixParticipants

@@ -1,18 +1,21 @@
 <template>
   <Teleport :to="target">
     <div
-      v-if="state.items.length"
+      v-if="items.length"
       ref="layer"
       class="notification-column app-notification-stack"
+      :class="{ 'app-notification-stack--in-call': props.inCall }"
       :popover="supportsPopover ? 'manual' : undefined"
     >
       <AppNotification
-        v-for="notification in state.items"
+        v-for="notification in items"
         :key="notification.key"
         :notification="notification"
         :data-testid="props.dataTestid"
         @pointerenter="pauseNotificationTimeout(notification.key)"
-        @pointerleave="resumeNotificationTimeout(notification.key)"
+        @pointerleave="resumeAfterInteraction($event, notification.key)"
+        @focusin="pauseNotificationTimeout(notification.key)"
+        @focusout="resumeAfterInteraction($event, notification.key)"
         @close="closeNotification(notification.key)"
       />
     </div>
@@ -20,23 +23,63 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import {
+  computed,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch
+} from 'vue';
 import AppNotification from './AppNotification.vue';
+import { useDesktopCallWindowContext } from '../Desktop/call-window-context';
 import '../../assets/notification-column.css';
 import { useNotifications } from '../../composables/useNotifications';
+import { isModalVisible, open, roomId } from '../../services/useCallState';
 
-const props = withDefaults(defineProps<{ dataTestid?: string }>(), {
-  dataTestid: 'Notification'
-});
+const props = withDefaults(
+  defineProps<{ dataTestid?: string; inCall?: boolean }>(),
+  {
+    dataTestid: 'Notification'
+  }
+);
 const {
   state,
   closeNotification,
   pauseNotificationTimeout,
   resumeNotificationTimeout
 } = useNotifications();
-const target = shallowRef<HTMLElement | string>('body');
+const resumeAfterInteraction = (
+  event: PointerEvent | FocusEvent,
+  key: number
+) => {
+  const card = event.currentTarget as HTMLElement;
+  if (event.type === 'pointerleave') {
+    if (card.matches(':focus-within')) return;
+  } else if (
+    card.matches(':hover') ||
+    card.contains(event.relatedTarget as Node | null)
+  ) {
+    return;
+  }
+  resumeNotificationTimeout(key);
+};
+const renderWindow = useDesktopCallWindowContext()?.renderWindow ?? window;
+const renderDocument = renderWindow.document;
+const target = shallowRef<HTMLElement>(renderDocument.body);
 const layer = ref<HTMLElement | null>(null);
-const supportsPopover = typeof HTMLElement.prototype.showPopover === 'function';
+const supportsPopover =
+  typeof renderWindow.HTMLElement.prototype.showPopover === 'function';
+const items = computed(() =>
+  state.items.filter(item => {
+    if (!item.callRoomId) return !props.inCall;
+    return (
+      open.value &&
+      item.callRoomId === roomId.value &&
+      isModalVisible.value === Boolean(props.inCall)
+    );
+  })
+);
 let dialogs: HTMLDialogElement[] = [];
 let observer: MutationObserver | undefined;
 
@@ -46,24 +89,27 @@ const trackDialog = (dialog: HTMLDialogElement) => {
 };
 
 onMounted(() => {
-  document
+  renderDocument
     .querySelectorAll<HTMLDialogElement>('dialog:modal')
     .forEach(trackDialog);
-  target.value = dialogs.at(-1) || 'body';
+  target.value = dialogs.at(-1) || renderDocument.body;
   // Внешние popover видны, но остаются inert при открытом native dialog.
-  observer = new MutationObserver(records => {
+  observer = new renderWindow.MutationObserver(records => {
     for (const record of records) {
       if (
         record.type === 'attributes' &&
-        record.target instanceof HTMLDialogElement
+        (record.target as Element).matches('dialog')
       ) {
-        dialogs = dialogs.filter(dialog => dialog !== record.target);
-        trackDialog(record.target);
+        const dialog = record.target as HTMLDialogElement;
+        dialogs = dialogs.filter(current => current !== dialog);
+        trackDialog(dialog);
       }
       for (const node of record.addedNodes) {
-        if (!(node instanceof Element)) continue;
-        if (node instanceof HTMLDialogElement) trackDialog(node);
-        node
+        if (node.nodeType !== Node.ELEMENT_NODE) continue;
+        const element = node as Element;
+        if (element.matches('dialog'))
+          trackDialog(element as HTMLDialogElement);
+        element
           .querySelectorAll<HTMLDialogElement>('dialog:modal')
           .forEach(trackDialog);
       }
@@ -71,9 +117,9 @@ onMounted(() => {
     dialogs = dialogs.filter(
       dialog => dialog.isConnected && dialog.matches(':modal')
     );
-    target.value = dialogs.at(-1) || 'body';
+    target.value = dialogs.at(-1) || renderDocument.body;
   });
-  observer.observe(document.body, {
+  observer.observe(renderDocument.body, {
     subtree: true,
     childList: true,
     attributes: true,
@@ -121,5 +167,8 @@ onBeforeUnmount(() => {
 }
 .app-notification-stack[popover]:not(:popover-open) {
   display: none;
+}
+.app-notification-stack--in-call {
+  z-index: 100000;
 }
 </style>

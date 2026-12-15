@@ -34,10 +34,7 @@ import {
   showErrorNotification,
   showNotification
 } from '../composables/useNotifications';
-import {
-  playNativeNotificationSound,
-  shouldPlayNotificationSound
-} from './useNotificationSoundPolicy';
+import { playCallPresenceSound } from './call-presence-sound';
 import {
   AudioOutput,
   type AudioOutputRoute,
@@ -642,7 +639,6 @@ let hasShownBackgroundProcessorSupportError = false;
 let requestedVideoActive = false;
 let videoToggleOperation: Promise<void> | null = null;
 let suppressParticipantPresenceNotifications = true;
-let presenceAudioContext: AudioContext | null = null;
 const pendingAudioRecoveryTimeouts = new Set<ReturnType<typeof setTimeout>>();
 const pendingRemoteAudioResubscribeTimeouts = new Map<
   string,
@@ -4039,103 +4035,6 @@ const syncConnectionState = (activeRoom: Room) => {
   }
 };
 
-const getPresenceAudioContext = (): AudioContext | null => {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-
-  const AudioContextCtor =
-    window.AudioContext ||
-    ((window as typeof window & { webkitAudioContext?: typeof AudioContext })
-      .webkitAudioContext as typeof AudioContext | undefined);
-
-  if (!AudioContextCtor) {
-    return null;
-  }
-
-  if (!presenceAudioContext) {
-    presenceAudioContext = new AudioContextCtor();
-  }
-
-  return presenceAudioContext;
-};
-
-const schedulePresenceTone = (
-  audioContext: AudioContext,
-  startAt: number,
-  frequency: number,
-  durationSeconds: number,
-  gainValue: number
-): number => {
-  const oscillator = audioContext.createOscillator();
-  const gainNode = audioContext.createGain();
-  const endAt = startAt + durationSeconds;
-
-  oscillator.type = 'sine';
-  oscillator.frequency.setValueAtTime(frequency, startAt);
-  gainNode.gain.setValueAtTime(0.0001, startAt);
-  gainNode.gain.linearRampToValueAtTime(gainValue, startAt + 0.015);
-  gainNode.gain.exponentialRampToValueAtTime(0.0001, endAt);
-
-  oscillator.connect(gainNode);
-  gainNode.connect(audioContext.destination);
-  oscillator.start(startAt);
-  oscillator.stop(endAt + 0.02);
-
-  return endAt;
-};
-
-const playPresenceTonePattern = async (
-  type: 'joined' | 'left'
-): Promise<boolean> => {
-  const audioContext = getPresenceAudioContext();
-
-  if (!audioContext) {
-    return false;
-  }
-
-  if (audioContext.state === 'suspended') {
-    try {
-      await audioContext.resume();
-    } catch (error) {
-      console.warn('[LiveKit] Failed to resume presence audio context:', error);
-      return false;
-    }
-  }
-
-  let cursor = audioContext.currentTime + 0.01;
-
-  if (type === 'joined') {
-    cursor = schedulePresenceTone(audioContext, cursor, 740, 0.08, 0.162);
-    schedulePresenceTone(audioContext, cursor + 0.04, 988, 0.11, 0.164);
-    return true;
-  }
-
-  cursor = schedulePresenceTone(audioContext, cursor, 660, 0.1, 0.16);
-  schedulePresenceTone(audioContext, cursor + 0.03, 523.25, 0.12, 0.158);
-  return true;
-};
-
-const playGroupCallPresenceSound = async (
-  type: 'joined' | 'left'
-): Promise<void> => {
-  if (!(await shouldPlayNotificationSound())) {
-    return;
-  }
-
-  const didPlayPresenceTone = await playPresenceTonePattern(type);
-
-  if (didPlayPresenceTone) {
-    return;
-  }
-
-  try {
-    await playNativeNotificationSound();
-  } catch (error) {
-    console.warn('[LiveKit] Failed to play presence sound:', error);
-  }
-};
-
 const isGroupCallPresenceNotificationEnabled = (activeRoom?: Room): boolean => {
   const activeTopic = topicId.value
     ? (useTopics().getSelectedTopic(topicId.value) as any)
@@ -4203,7 +4102,7 @@ const showGroupCallPresenceNotification = (
   } else {
     showInChat();
   }
-  void playGroupCallPresenceSound(action);
+  void playCallPresenceSound(action);
 };
 
 const setupRoomListeners = (activeRoom: Room) => {

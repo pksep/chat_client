@@ -12,19 +12,8 @@ const recording = {
 async function prepare(page: Page) {
   const fixture = await openFixture(page, { topicCount: 1 });
   await page.evaluate(async () => {
-    const callsPath = '/src/services/useCallState.ts';
-    const summariesPath = '/src/services/useCallSummaries.ts';
-    const notificationsPath = '/src/composables/useNotifications.ts';
-    const calls = await import(/* @vite-ignore */ callsPath);
-    const summaries = await import(/* @vite-ignore */ summariesPath);
-    const { useNotifications } = await import(
-      /* @vite-ignore */ notificationsPath
-    );
-    const notifications = useNotifications();
-    notifications.closeNotification();
-    summaries.ensureCallSummaryEvents();
-    await Promise.resolve();
-    (window as any).recordingFixture = { calls, summaries, notifications };
+    const win = window as any;
+    win.recordingFixture = await win.topicPerformance.prepareCallRecording();
   });
   return fixture;
 }

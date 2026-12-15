@@ -26,6 +26,7 @@ async function open(page: Page, native = true, query = '') {
       win.fileCalls = [];
       win.pendingFiles = [];
       win.savedFiles = new Map();
+      win.revealPaths = [];
       const callbacks = new Map<number, any>();
       let id = 0;
       const key = (value: string) => {
@@ -95,6 +96,18 @@ async function open(page: Page, native = true, query = '') {
             if (command === 'desktop_file_open') {
               win.revealedFile = args;
               return win.savedFiles.get(key(args.options.url));
+            }
+            if (command === 'desktop_file_save')
+              return {
+                downloaded: true,
+                fileName: 'export (1).txt',
+                path: 'C:/fixture-downloads/export (1).txt',
+                mimeType: 'text/plain'
+              };
+            if (command === 'plugin:opener|reveal_item_in_dir') {
+              win.revealPaths.push(...args.paths);
+              if (win.revealDenied) throw new Error('Файл недоступен');
+              return;
             }
             return null;
           }
@@ -219,9 +232,13 @@ test('слайдер показывает сохранение и копиров
     page.getByRole('status').filter({ hasText: '61%' })
   ).toBeVisible();
   await page.evaluate(() => (window as any).finishFile());
-  await expect(
-    page.getByText('Файл скачан: image-0.png', { exact: true })
-  ).toBeVisible();
+  const saved = page.getByText('Файл скачан: image-0.png', { exact: true });
+  await expect(saved).toBeVisible();
+  await saved.click();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).revealPaths))
+    .toEqual(['C:/fixture-downloads/image-0.png']);
+  await expect(saved).toHaveCount(0);
   await page
     .getByRole('button', { name: 'Скопировать изображение', exact: true })
     .click();
@@ -245,6 +262,43 @@ test('слайдер показывает сохранение и копиров
   await expect(
     page.getByRole('status').filter({ hasText: 'Текст скопирован' })
   ).toBeVisible();
+});
+
+test('уведомление сохранённого файла открывает его папку с клавиатуры и допускает повтор после ошибки', async ({
+  page
+}) => {
+  await open(page);
+  const save = () =>
+    page.evaluate(() =>
+      window.__CHAT_NATIVE_FILE__!.downloadBase64({
+        fileName: 'export.txt',
+        base64Data: 'YQ==',
+        mimeType: 'text/plain'
+      })
+    );
+  await save();
+  const card = page.getByTestId('Notification').filter({
+    hasText: 'Файл скачан: export (1).txt'
+  });
+  await card.getByRole('button', { name: 'Закрыть уведомление' }).click();
+  await expect(card).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).revealPaths)).toEqual([]);
+
+  await save();
+  const reveal = card.getByRole('button', { name: /Показать в папке/ });
+  await page.evaluate(() => ((window as any).revealDenied = true));
+  await reveal.focus();
+  await reveal.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText(
+    'Не удалось показать файл в папке. Возможно, его переместили или удалили.'
+  );
+  await page.evaluate(() => ((window as any).revealDenied = false));
+  await reveal.press('Enter');
+  await expect(card).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).revealPaths)).toEqual([
+    'C:/fixture-downloads/export (1).txt',
+    'C:/fixture-downloads/export (1).txt'
+  ]);
 });
 
 for (const kind of ['фото', 'файл'] as const) {

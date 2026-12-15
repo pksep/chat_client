@@ -10,6 +10,66 @@ test.use({
   launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] }
 });
 
+test('Tauri: начало записи видно поверх отдельного окна и звучит как вход участника', async ({
+  page
+}) => {
+  test.setTimeout(120_000);
+  await page.context().route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (!['localhost', '127.0.0.1'].includes(url.hostname))
+      return route.abort();
+    if (url.port === '5213' || url.pathname.startsWith('/call-fixture-api/'))
+      return route.fulfill({
+        json: [],
+        headers: { 'Access-Control-Allow-Origin': '*' }
+      });
+    return route.continue();
+  });
+  await installTauriCallWindowMock(page);
+  await page.addInitScript(() => {
+    const tones: number[] = [];
+    Object.assign(window, { recordingAlertTones: tones });
+    const original = AudioContext.prototype.createOscillator;
+    AudioContext.prototype.createOscillator = function () {
+      const oscillator = original.call(this);
+      const schedule = oscillator.frequency.setValueAtTime.bind(
+        oscillator.frequency
+      );
+      oscillator.frequency.setValueAtTime = (frequency, startAt) => {
+        tones.push(frequency);
+        return schedule(frequency, startAt);
+      };
+      return oscillator;
+    };
+  });
+
+  const opened = page.waitForEvent('popup');
+  await page.goto(
+    '/e2e/fixtures/desktop-call-window.html?review=1&recording=1'
+  );
+  const popup = await opened;
+  await popup.bringToFront();
+  await page.waitForFunction(() => !!(window as any).callWindowFixture?.host);
+  await page.evaluate(async () => {
+    const fixture = (window as any).callWindowFixture;
+    await fixture.host.context.setFullscreen(true);
+    fixture.emitRecording('other-summary', 'other-room');
+    fixture.emitRecording('current-summary');
+    fixture.emitRecording('current-summary');
+  });
+
+  const notice = popup.getByTestId('CallNotification');
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toContainText('Участник 1 включил запись звонка');
+  await expect(notice).toBeInViewport();
+  await expect(page.getByText('Запись звонка', { exact: true })).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => (window as any).recordingAlertTones))
+    .toEqual([740, 988]);
+  await notice.getByRole('button', { name: 'Закрыть уведомление' }).click();
+  await expect(notice).toHaveCount(0);
+});
+
 test('Tauri: отдельная поверхность, управление окном, быстрый микрофон и завершение', async ({
   page
 }) => {

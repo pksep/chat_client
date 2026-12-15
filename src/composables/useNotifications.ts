@@ -6,12 +6,19 @@ import {
   type NotificationDiagnostics
 } from '../services/error-notification-telemetry';
 
+interface NotificationAction {
+  label: string;
+  run: () => Promise<void>;
+}
+
 interface INotificationPayload {
   title: string;
   description: unknown;
   type?: MessageTypeEnum;
   diagnostics?: NotificationDiagnostics;
   busy?: boolean;
+  callRoomId?: string;
+  action?: NotificationAction;
 }
 
 export interface INotificationItem extends INotificationPayload {
@@ -155,7 +162,9 @@ export const showNotification = (payload: INotificationPayload) => {
     key: nextNotificationKey,
     ...prepareNotification(payload, type),
     type,
-    busy
+    busy,
+    action: payload.action,
+    ...(payload.callRoomId ? { callRoomId: payload.callRoomId } : {})
   };
 
   nextNotificationKey += 1;
@@ -176,7 +185,8 @@ export const updateNotification = (
   const type = payload.type ?? item.type;
   Object.assign(item, prepareNotification(payload, type), {
     type,
-    busy: payload.busy ?? false
+    busy: payload.busy ?? false,
+    action: payload.action
   });
   resumeNotificationTimeout(key);
 };
@@ -196,11 +206,12 @@ export const startOperationNotification = (message: string) => {
         type: MessageTypeEnum.info,
         busy: true
       }),
-    success: (description: string) =>
+    success: (description: string, action?: NotificationAction) =>
       updateNotification(key, {
         title: '',
         description,
-        type: MessageTypeEnum.success
+        type: MessageTypeEnum.success,
+        action
       }),
     error: (description: unknown) =>
       updateNotification(key, {

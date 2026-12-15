@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import type { NativeFilePlugin } from './native-file-bridge';
 import { buildMediaDownloadUrl } from '../utils/media-download';
 import { deferWebUpdateReload } from './web-update-activity';
@@ -7,6 +8,20 @@ import { startOperationNotification } from '../composables/useNotifications';
 
 type FileOptions = Parameters<NativeFilePlugin['getFileStatus']>[0];
 type FileStatus = Awaited<ReturnType<NativeFilePlugin['getFileStatus']>>;
+
+export const revealDownloadAction = (path: string) => ({
+  label: 'Показать в папке',
+  async run() {
+    try {
+      await revealItemInDir(path);
+    } catch (error) {
+      throw new Error(
+        'Не удалось показать файл в папке. Возможно, его переместили или удалили.',
+        { cause: error }
+      );
+    }
+  }
+});
 
 const normalizeFileOptions = <T extends FileOptions>(options: T): T => {
   // API может вернуть bigint-размер строкой; Rust IPC ожидает целое число.
@@ -81,7 +96,10 @@ export const TauriFile = {
         { options },
         false
       );
-      feedback.success(`Файл скачан: ${result.fileName}`);
+      feedback.success(
+        `Файл скачан: ${result.fileName}`,
+        revealDownloadAction(result.path)
+      );
       return { uri: result.path, fileName: result.fileName };
     } catch (error) {
       feedback.error(error);

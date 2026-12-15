@@ -812,6 +812,11 @@
         </div>
       </Transition>
     </div>
+    <NotificationStack
+      v-if="isDesktopRuntime && isCallModalVisible"
+      in-call
+      data-testid="CallNotification"
+    />
   </div>
 
   <GroupCallInfoPanel
@@ -861,6 +866,7 @@ import {
   Tooltip
 } from '@pksep/yui';
 import { Capacitor } from '@capacitor/core';
+import { isTauri } from '@tauri-apps/api/core';
 import { useDesktopCallWindowContext } from '../Desktop/call-window-context';
 import { desktopCallPageSize } from '../../services/desktop-call-layout';
 import { createDesktopMicrophoneMeter } from '../../services/desktop-microphone-meter';
@@ -869,6 +875,7 @@ import { MAX_W_MD } from '../../utils/constants';
 import { useResizeState } from '../../composables/useResizeState';
 import CachedAvatar from '../UI/CachedAvatar.vue';
 import ErrorIcon from '../UI/ErrorIcon.vue';
+import NotificationStack from '../UI/NotificationStack.vue';
 import FullscreenIcon from './UI/FullscreenIcon.vue';
 import MinimizeIcon from './UI/MinimizeIcon.vue';
 import AudioOutputBluetoothIcon from './UI/AudioOutputBluetoothIcon.vue';
@@ -946,6 +953,7 @@ import {
 } from '../../services/useCallSummaries';
 
 const callWindow = useDesktopCallWindowContext();
+const isDesktopRuntime = isTauri();
 const renderWindow = callWindow?.renderWindow || window;
 const renderDocument = renderWindow.document;
 const callContainer = ref<HTMLElement | null>(null);

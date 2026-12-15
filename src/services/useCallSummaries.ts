@@ -1,4 +1,5 @@
 import { MessageTypeEnum } from '@pksep/yui';
+import { isTauri } from '@tauri-apps/api/core';
 import { reactive } from 'vue';
 import { authedUser, getStoredChatAccessToken } from '../composables/useAuth';
 import { getAuthToken } from '../composables/useLogin';
@@ -6,6 +7,7 @@ import {
   showErrorNotification,
   showNotification
 } from '../composables/useNotifications';
+import { playCallPresenceSound } from './call-presence-sound';
 import { getChatSDK, sendMessageChat, waitForChatSDK } from './useChat';
 import { useChatApi } from './useApi';
 import {
@@ -292,6 +294,7 @@ const bindSocketEvents = async (): Promise<void> => {
       }
 
       const recorderName = payload.recorderName?.trim();
+      const desktop = isTauri();
       showNotification({
         title: 'Запись звонка',
         description: isCurrentUserRecorder(payload.recorderUserId)
@@ -299,8 +302,10 @@ const bindSocketEvents = async (): Promise<void> => {
           : recorderName
             ? `${recorderName} включил запись звонка`
             : 'Участник включил запись звонка',
-        type: MessageTypeEnum.info
+        type: MessageTypeEnum.info,
+        callRoomId: desktop ? payload.roomId : undefined
       });
+      if (desktop) void playCallPresenceSound('joined');
     }
   );
 };

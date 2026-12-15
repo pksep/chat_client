@@ -207,6 +207,17 @@ export async function initializeTopicPerformanceFixture(
     emitChatEvent(event: { type: string; payload: unknown }) {
       (getChatSDK() as any)?.ws.handleWebSocketEvent(event);
     },
+    async prepareCallRecording() {
+      const [calls, summaries, { useNotifications }] = await Promise.all([
+        import('../../src/services/useCallState'),
+        import('../../src/services/useCallSummaries'),
+        import('../../src/composables/useNotifications')
+      ]);
+      const notifications = useNotifications();
+      notifications.closeNotification();
+      summaries.ensureCallSummaryEvents();
+      return { calls, summaries, notifications };
+    },
     setMessageVisibility(topicId: string, visible: boolean) {
       setTopicMessageVisibilityChecker(topicId, () => visible);
     }
