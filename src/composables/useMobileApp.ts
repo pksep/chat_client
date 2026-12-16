@@ -7,6 +7,7 @@ import {
   desktopAppVersion,
   desktopUpdater,
   desktopUpdateVisible,
+  isLinuxDesktopUpdater,
   startDesktopUpdater,
   stopDesktopUpdater
 } from '../services/useDesktopUpdater';
@@ -492,6 +493,12 @@ export function useMobileApp() {
   };
 
   const detect = async () => {
+    if (isLinuxDesktopUpdater()) {
+      // При автозапуске свёрнутый WebKitGTK может не отрисовать первый кадр.
+      await startDesktopUpdater();
+      return;
+    }
+
     const generation = webUpdateGeneration;
 
     await afterStartupPaint();
@@ -667,13 +674,16 @@ export function useMobileApp() {
     if (isTauri()) {
       const { phase, progress } = desktopUpdater.state.value;
       if (phase === 'checking') return 'Проверяем…';
-      if (phase === 'downloaded') return 'Обновить';
+      if (phase === 'downloaded')
+        return isLinuxDesktopUpdater() ? 'Обновить чат' : 'Обновить';
       if (phase === 'installing') return 'Устанавливаем…';
       if (phase === 'downloading')
         return progress === null ? 'Скачиваем…' : `${progress}%`;
       if (phase === 'error') return 'Повторить';
       if (phase === 'idle' || phase === 'latest') return 'Проверить обновления';
-      return 'Скачать обновление';
+      return isLinuxDesktopUpdater()
+        ? 'Подготавливаем обновление…'
+        : 'Скачать обновление';
     }
     if (!Capacitor.isNativePlatform()) {
       return 'Обновить';
@@ -729,7 +739,7 @@ export function useMobileApp() {
 
   const isUpdateActionDisabled = computed(() =>
     isTauri()
-      ? ['checking', 'downloading', 'installing'].includes(
+      ? ['checking', 'available', 'downloading', 'installing'].includes(
           desktopUpdater.state.value.phase
         )
       : Capacitor.isNativePlatform() &&

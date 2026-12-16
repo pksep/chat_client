@@ -1,6 +1,7 @@
 import { getVersion } from '@tauri-apps/api/app';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { computed, nextTick, ref } from 'vue';
+import { desktopBrowserPlatform } from '../utils/desktop-app-downloads';
 import {
   createDesktopUpdater,
   type DesktopUpdateAttempt
@@ -253,35 +254,45 @@ export const desktopUpdater = createDesktopUpdater({
   }
 });
 
-export const desktopUpdateVisible = computed(() =>
-  ['downloaded', 'installing'].includes(desktopUpdater.state.value.phase)
-);
+export const isLinuxDesktopUpdater = () =>
+  isTauri() && desktopBrowserPlatform(navigator) === 'linux';
+
+export const desktopUpdateVisible = computed(() => {
+  const { phase, version } = desktopUpdater.state.value;
+  return (
+    phase === 'downloaded' ||
+    phase === 'installing' ||
+    (isLinuxDesktopUpdater() &&
+      !!version &&
+      ['available', 'downloading', 'error'].includes(phase))
+  );
+});
 
 let consumers = 0;
 let timer: ReturnType<typeof setInterval> | null = null;
 let lastCheck: number | null = null;
 const interval = 5 * 60 * 1000;
 const retryInterval = 60 * 1000;
-const checkWhenActive = (minimumInterval = interval) => {
+const checkAutomatically = (minimumInterval = interval) => {
   const delay =
     desktopUpdater.state.value.phase === 'error'
       ? retryInterval
       : minimumInterval;
   if (
     !consumers ||
-    !navigator.onLine ||
-    document.visibilityState !== 'visible' ||
+    (!isLinuxDesktopUpdater() &&
+      (!navigator.onLine || document.visibilityState !== 'visible')) ||
     (lastCheck !== null && Date.now() - lastCheck < delay)
   )
     return;
   lastCheck = Date.now();
   void desktopUpdater.check();
 };
-const checkOnTimer = () => checkWhenActive();
-const checkOnResume = () => checkWhenActive(retryInterval);
+const checkOnTimer = () => checkAutomatically();
+const checkOnResume = () => checkAutomatically(retryInterval);
 const checkWhenOnline = () => {
   lastCheck = null;
-  checkWhenActive();
+  checkAutomatically();
 };
 
 export const startDesktopUpdater = async () => {
@@ -298,7 +309,7 @@ export const startDesktopUpdater = async () => {
     desktopAppVersion.value = '';
   }
   await reportPreviousHandoff();
-  checkWhenActive();
+  checkAutomatically();
 };
 
 export const stopDesktopUpdater = () => {

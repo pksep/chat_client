@@ -2,13 +2,20 @@ import { expect, test, type Page } from '@playwright/test';
 
 test.setTimeout(90_000);
 
-async function openProfile(page: Page, mode = 'available', theme = 'light') {
+async function mountProfile(page: Page, mode = 'available', theme = 'light') {
   await page.route('**/api/**', route => route.fulfill({ json: [] }));
   await page.addInitScript(mode => {
     const win = window as any;
-    if (mode === 'legacy-linux') {
-      Object.defineProperty(navigator, 'platform', { value: 'Linux x86_64' });
-      Object.defineProperty(navigator, 'userAgent', { value: 'Linux x86_64' });
+    const linux = ['legacy-linux', 'linux-background'].includes(mode);
+    Object.defineProperty(navigator, 'platform', {
+      value: linux ? 'Linux x86_64' : 'Win32'
+    });
+    if (mode === 'linux-background') {
+      Object.defineProperty(navigator, 'onLine', { value: false });
+      Object.defineProperty(document, 'visibilityState', { value: 'hidden' });
+      // Свёрнутый WebKitGTK может не вызвать requestAnimationFrame.
+      win.resumeStartupPaint = window.requestAnimationFrame;
+      window.requestAnimationFrame = () => 1;
     }
     win.isTauri = true;
     win.updateCalls = [];
@@ -53,7 +60,7 @@ async function openProfile(page: Page, mode = 'available', theme = 'light') {
           };
         }
         if (command === 'plugin:updater|download') {
-          if (win.updateMode === 'slow-download')
+          if (['slow-download', 'linux-background'].includes(win.updateMode))
             await new Promise(resolve => {
               win.resumeUpdateDownload = resolve;
             });
@@ -79,6 +86,10 @@ async function openProfile(page: Page, mode = 'available', theme = 'light') {
   await page.goto(`/e2e/fixtures/profile-qr-login.html?theme=${theme}`, {
     waitUntil: 'domcontentloaded'
   });
+}
+
+async function openProfile(page: Page, mode = 'available', theme = 'light') {
+  await mountProfile(page, mode, theme);
   await expect
     .poll(() =>
       page.evaluate(() =>
@@ -96,6 +107,44 @@ async function openProfile(page: Page, mode = 'available', theme = 'light') {
       'Сейчас у вас актуальная версия приложения 1.6.8'
     );
 }
+
+test('Linux Tauri показывает обновление без ручной проверки, в том числе после свёрнутого автозапуска', async ({
+  page
+}) => {
+  await mountProfile(page, 'linux-background');
+  await page.waitForFunction(
+    () => typeof (window as any).resumeUpdateDownload === 'function',
+    null,
+    { polling: 100 }
+  );
+  await page.evaluate(() => {
+    const win = window as any;
+    window.requestAnimationFrame = win.resumeStartupPaint;
+    win.profileQrFixture.showUpdateBanner();
+  });
+  const button = page.getByTestId('Menu-MenuUpdateButton');
+  await expect(button).toHaveText('Скачиваем…');
+  await expect(button).toBeDisabled();
+  await expect(
+    page.getByTestId('Fixture-MenuProfilePanel-UpdateMenu')
+  ).toHaveCount(0);
+  await page.evaluate(() => (window as any).resumeUpdateDownload());
+  await expect(button).toHaveText('Обновить чат');
+  await expect(button).toBeEnabled();
+  const calls = await page.evaluate(() => (window as any).updateCalls);
+  expect(
+    calls.filter((name: string) => name === 'plugin:updater|check')
+  ).toHaveLength(1);
+  expect(calls).not.toContain('plugin:updater|install');
+  await button.click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as any).updateCalls.includes('desktop_restart')
+      )
+    )
+    .toBe(true);
+});
 
 test('Tauri объясняет отказ в доступе и сохраняет безопасную причину в очереди', async ({
   page
