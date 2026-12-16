@@ -517,8 +517,13 @@ body .tooltip-yui-kit__hint[data-testid^='CallModal-'][data-testid$='Tooltip'] {
   transition: background-color 0.2s ease;
 }
 
-.call-modal__mobile-actions-item:hover:not(:disabled) {
-  background: var(--blue12);
+.call-modal__mobile-actions-item.button-yui-kit.popover-yui-kit:hover:not(:disabled) {
+  background-color: var(--action-secondary-hover-bg);
+  color: var(--text-primary);
+}
+
+.call-modal__mobile-actions-item--recording.button-yui-kit.popover-yui-kit:hover:not(:disabled) {
+  color: var(--error-color);
 }
 
 .call-modal__mobile-actions-item:disabled {

@@ -61,8 +61,10 @@ export interface IUserStatus {
 export type IUser = User & {
   role?: GroupMemberRoleType;
   isBot?: boolean;
+  isExternal?: boolean;
   status?: IUserStatus | null;
   birthdayUntil?: string | null;
+  about?: string | null;
   ex?: unknown;
 };
 

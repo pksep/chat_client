@@ -2,6 +2,7 @@ export interface IUserExMeta {
   erpInitials?: string;
   erpRole?: string;
   erpRoleId?: number | null;
+  erpBanned?: boolean;
   isDeletedBot?: boolean;
 }
 

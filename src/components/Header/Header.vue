@@ -521,6 +521,7 @@
     <UserInfoPanel
       :user="currentTopic?.user"
       :topic="currentTopic"
+      :open="state.openMobileUserProfileModal"
       :data-testid="`${props.dataTestid}-Header-UserInfoPanel`"
       @close="handleCloseMobileUserProfileModal"
     />

@@ -56,7 +56,9 @@ window.addEventListener(
   event => void report({ rejection: String(event.reason) })
 );
 const pinia = createPinia();
-useThemeStore(pinia).setTheme(false);
+useThemeStore(pinia).setTheme(
+  new URLSearchParams(location.search).get('theme') === 'dark'
+);
 authedUser.value = { id: 'local-preview', initials: 'Вы' } as any;
 if (
   exerciseRecording ||

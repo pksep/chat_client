@@ -217,6 +217,7 @@
       </header>
 
       <div class="menu-profile__form">
+        <ProfileAboutEditor :key="authUser.id" :user="authUser" />
         <div
           class="menu-profile__row menu-profile__row_theme"
           @click="themeStore.setTheme(!isDarkTheme)"
@@ -945,6 +946,7 @@ import ChatsToolbar from './ChatsToolbar.vue';
 import StickerPackSelect from './StickerPackSelect.vue';
 import ProfileQrLogin from './ProfileQrLogin.vue';
 import ProfileAndroidDownload from './ProfileAndroidDownload.vue';
+import ProfileAboutEditor from './ProfileAboutEditor.vue';
 import MenuDesktopAppUpdate from './MenuDesktopAppUpdate.vue';
 import DesktopPermissionPreferences from '../Desktop/DesktopPermissionPreferences.vue';
 

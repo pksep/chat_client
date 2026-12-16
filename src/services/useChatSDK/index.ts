@@ -1628,6 +1628,14 @@ export class ChatSDK {
     return this.user.getUserProfile(userId);
   }
 
+  getUserProfileDetails(userId: string) {
+    return this.user.getUserProfileDetails(userId);
+  }
+
+  updateUserAbout(about: string | null) {
+    return this.user.updateUserAbout(about);
+  }
+
   async updateUserProfile(
     userId: string,
     profileData: Partial<User>

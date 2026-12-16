@@ -47,6 +47,7 @@
       <div class="user-info-panel__identity">
         <h3
           class="user-info-panel__name"
+          :class="{ 'user-info-panel__name--archived': archived }"
           :data-testid="`${props.dataTestid}-Name`"
         >
           {{ resolvedUser?.initials || 'Пользователь' }}
@@ -61,11 +62,19 @@
             "
           />
         </h3>
+        <p v-if="archived" class="user-info-panel__archive-label">В архиве</p>
         <p
+          v-if="role"
           class="user-info-panel__subtitle"
           :data-testid="`${props.dataTestid}-Subtitle`"
         >
           {{ role }}
+        </p>
+        <p
+          v-if="!archived && responseTime"
+          class="user-info-panel__response-time"
+        >
+          Обычно отвечает за {{ responseTime }}
         </p>
       </div>
 
@@ -142,6 +151,11 @@
         </Button>
       </div>
 
+      <section v-if="about" class="user-info-panel__about">
+        <h4>О себе</h4>
+        <p>{{ about }}</p>
+      </section>
+
       <ClientDetails
         v-if="clientInquiry"
         :key="clientInquiry.id"
@@ -182,8 +196,10 @@ import { useUserInfoModal } from '../composables/useUserInfoModal';
 import { getUserById, getUserLastOnline } from '../composables/useUsers';
 import { getChatSDK } from '../services/useChat';
 import { TopicType } from '../services/useChatSDK/types';
+import type { UserProfileDetails } from '../services/useChatSDK/user';
 import { isBotUser, isDeletedBotUser } from '../utils/bot';
 import { parseUserEx } from '../utils/parseUserEx';
+import { getRussianPlural } from '../utils/dateUtils';
 import type { ITopic, IUser } from './interfaces/interfaces';
 import { preloadNotoEmojiAssets } from '../composables/useEmojiStyle';
 import CallIcon from './CallModal/UI/CallIcon.vue';
@@ -201,9 +217,11 @@ const props = withDefaults(
     user?: IUser | null;
     topic?: ITopic | null;
     showHeader?: boolean;
+    open?: boolean;
     dataTestid?: string;
   }>(),
   {
+    open: true,
     showHeader: false,
     dataTestid: 'UserInfoPanel'
   }
@@ -263,10 +281,55 @@ const role = computed(() =>
 );
 const isDeletedAccount = computed(() => isDeletedBotUser(resolvedUser.value));
 const isBotAccount = computed(() => isBotUser(resolvedUser.value));
+const profileDetails = ref<UserProfileDetails | null>(null);
+const profileUserId = computed(() =>
+  !clientInquiry.value && !isBotAccount.value && !resolvedUser.value?.isExternal
+    ? resolvedUser.value?.id
+    : undefined
+);
+watch(
+  [profileUserId, () => getAuthUser()?.id, () => props.open],
+  async ([userId, viewerId, open], _, onCleanup) => {
+    if (!open) return;
+    profileDetails.value = null;
+    if (!userId || !viewerId) return;
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    try {
+      const details = await getChatSDK()?.getUserProfileDetails(userId);
+      if (active) profileDetails.value = details ?? null;
+    } catch {
+      // Карточку можно открыть и с кешированными данными.
+    }
+  },
+  { immediate: true }
+);
+const archived = computed(
+  () =>
+    (parseUserEx(resolvedUser.value?.ex).erpBanned ??
+      profileDetails.value?.archived) === true
+);
+const about = computed(() => {
+  if (!profileUserId.value) return null;
+  if (profileDetails.value) return profileDetails.value.about;
+  return resolvedUser.value?.about;
+});
+const responseTime = computed(() => {
+  const minutes = profileDetails.value?.responseMinutes;
+  if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes < 1)
+    return '';
+  if (minutes < 60)
+    return `${minutes} ${getRussianPlural(minutes, 'минуту', 'минуты', 'минут')}`;
+  const hours = Math.round(minutes / 60);
+  return `${hours} ${getRussianPlural(hours, 'час', 'часа', 'часов')}`;
+});
 const isOnline = computed(
   () =>
     !clientInquiry.value &&
     !isDeletedAccount.value &&
+    !archived.value &&
     !isCurrentUser.value &&
     lastOnline.value === null
 );
@@ -275,6 +338,7 @@ const canCall = computed(
   () =>
     !!resolvedUser.value?.id &&
     !isDeletedAccount.value &&
+    !archived.value &&
     !isCurrentUser.value &&
     !isBotAccount.value &&
     !clientInquiry.value
@@ -446,6 +510,7 @@ const handleOpenChat = async () => {
   line-height: 22px;
   font-weight: 600;
   display: flex;
+  justify-content: center;
   gap: 5px;
 }
 
@@ -454,6 +519,38 @@ const handleOpenChat = async () => {
   font-size: 14px;
   line-height: 17px;
   color: var(--text-secondary);
+}
+
+.user-info-panel__name--archived,
+.user-info-panel__archive-label {
+  color: var(--text-error);
+}
+
+.user-info-panel__archive-label,
+.user-info-panel__response-time {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.user-info-panel__response-time {
+  color: var(--text-secondary);
+}
+
+.user-info-panel__about {
+  align-self: stretch;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+
+.user-info-panel__about h4 {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+
+.user-info-panel__about p {
+  margin: 0;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
 }
 
 .user-info-panel__subtitle__icon {
@@ -499,6 +596,10 @@ const handleOpenChat = async () => {
 .user-info-panel__attachments {
   width: 100%;
   margin-top: 15px;
+}
+
+.user-info-panel__about + .user-info-panel__attachments {
+  margin-top: 0;
 }
 
 @media screen and (width <= 768px) {

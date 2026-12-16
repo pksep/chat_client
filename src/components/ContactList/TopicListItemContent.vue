@@ -13,7 +13,14 @@
       class="contact-list__title"
       :data-testid="`${props.dataTestid}-ContactList-Title${props.index + 1}`"
     >
-      <span class="contact-list__title-text">{{ props.topic.name }}</span>
+      <span
+        class="contact-list__title-text"
+        :class="{ 'contact-list__title-text--archived': topicUserArchived }"
+        >{{ props.topic.name }}</span
+      >
+      <span v-if="topicUserArchived" class="contact-list__archived"
+        >В архиве</span
+      >
       <Tooltip
         v-if="topicStatusIcon && topicStatusLabel"
         :hint="topicStatusLabel"
@@ -256,6 +263,7 @@ import { useMessagePreview } from '../../composables/useMessagePreview';
 import { formatLastSeen } from '../../utils/dateUtils';
 import { formatUserStatusText } from '../../utils/userStatus';
 import { showsBirthdayBadge } from '../../utils/birthday';
+import { parseUserEx } from '../../utils/parseUserEx';
 import { getBotUsername, isBotTopic, isDeletedBotUser } from '../../utils/bot';
 import { preloadNotoEmojiAssets } from '../../composables/useEmojiStyle';
 import AttachFileIcon from '../UI/AttachFileIcon.vue';
@@ -303,6 +311,12 @@ const topicEffectiveUser = computed(() =>
     ? getUserById(props.topic.user.id) || props.topic.user
     : props.topic.user
 );
+const topicUserArchived = computed(
+  () =>
+    props.topic.type === TopicType.DM &&
+    !topicIsFavorite.value &&
+    parseUserEx(topicEffectiveUser.value?.ex).erpBanned === true
+);
 const topicStatusIcon = computed(() =>
   props.topic.type === TopicType.DM
     ? topicEffectiveUser.value?.status?.icon || ''
@@ -325,7 +339,7 @@ const topicPresenceText = computed(() => {
     return '';
   }
 
-  if (isDeletedBotUser(user)) return 'Оффлайн';
+  if (isDeletedBotUser(user) || topicUserArchived.value) return 'Оффлайн';
   if (isBotTopic(props.topic)) return `@${getBotUsername(user)}`;
   if (authedUser.value?.id === user.id) return `@${user.nickname || ''}`;
 
@@ -338,6 +352,7 @@ const topicPresenceIsOnline = computed(() => {
     !!user &&
     props.topic.type === TopicType.DM &&
     !topicIsFavorite.value &&
+    !topicUserArchived.value &&
     !isDeletedBotUser(user) &&
     getUserLastOnline(user) === null &&
     authedUser.value?.id !== user.id
@@ -510,6 +525,17 @@ const emitReactionClick = (event: Event): void => {
 </script>
 
 <style scoped>
+.contact-list__title-text--archived,
+.contact-list__archived {
+  color: var(--text-error);
+}
+
+.contact-list__archived {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
 .contact-list__description--typing {
   color: var(--primary-color);
 }

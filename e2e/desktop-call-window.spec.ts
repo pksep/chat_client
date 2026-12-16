@@ -10,6 +10,71 @@ test.use({
   launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] }
 });
 
+for (const theme of ['light', 'dark']) {
+  test(`Tauri: настройки и кнопка остановки демонстрации в компактном звонке (${theme})`, async ({
+    page
+  }) => {
+    await page.route('http://127.0.0.1:5213/**', route =>
+      route.fulfill({ json: [] })
+    );
+    await installTauriCallWindowMock(page);
+    const opened = page.waitForEvent('popup');
+    await page.goto(`/e2e/fixtures/desktop-call-window.html?review=1&theme=${theme}`);
+    const popup = await opened;
+    await popup.setViewportSize({ width: 620, height: 720 });
+    await popup.bringToFront();
+    await expect(popup.locator('html')).toHaveClass(new RegExp(`theme-${theme}`));
+
+    await page.evaluate(async () => {
+      const path = '/src/services/desktop-screen-capture.ts';
+      const { desktopScreenCaptureSource } = await import(
+        /* @vite-ignore */ path
+      );
+      desktopScreenCaptureSource.value = {
+        id: 'fixture-screen',
+        kind: 'screen',
+        name: 'Тестовый экран'
+      };
+    });
+    const titlebar = popup.getByTestId('DesktopTitleBar');
+    const stop = titlebar.getByRole('button', {
+      name: 'Остановить демонстрацию экрана'
+    });
+    const minimize = titlebar.getByRole('button', { name: 'Свернуть' });
+    await expect(stop).toBeVisible();
+    expect((await stop.boundingBox())!.height).toBe(
+      (await minimize.boundingBox())!.height
+    );
+    expect((await stop.boundingBox())!.y).toBe(
+      (await minimize.boundingBox())!.y
+    );
+
+    await popup.getByRole('button', { name: 'Открыть меню звонка' }).click();
+    const settings = popup.getByRole('button', {
+      name: 'Настройки',
+      exact: true
+    });
+    await expect(settings).toBeVisible();
+    const expected = await settings.evaluate(button => {
+      const swatch = button.ownerDocument.createElement('span');
+      swatch.style.color = 'var(--text-primary)';
+      swatch.style.backgroundColor = 'var(--action-secondary-hover-bg)';
+      button.appendChild(swatch);
+      const style = button.ownerDocument.defaultView!.getComputedStyle(swatch);
+      const colors = { color: style.color, background: style.backgroundColor };
+      swatch.remove();
+      return colors;
+    });
+    await settings.hover();
+    await expect(settings).toHaveCSS('color', expected.color);
+    await expect(settings).toHaveCSS('background-color', expected.background);
+    await settings.click();
+    await expect(
+      popup.getByRole('button', { name: 'Перейти в чат' })
+    ).toBeVisible();
+  });
+}
+
 test('Tauri: начало записи видно поверх отдельного окна и звучит как вход участника', async ({
   page
 }) => {

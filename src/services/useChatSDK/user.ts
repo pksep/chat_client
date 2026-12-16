@@ -15,9 +15,19 @@ export interface ChatUserInterface extends CustomBackgroundApi {
   getUsers(params?: SearchParams): Promise<PaginatedResponse<User>>;
   createUser(userData: Partial<User>): Promise<User>;
   getUserProfile(userId: string): Promise<User>;
+  getUserProfileDetails(userId: string): Promise<UserProfileDetails>;
+  updateUserAbout(
+    about: string | null
+  ): Promise<User & { about: string | null }>;
   updateUserProfile(userId: string, profileData: Partial<User>): Promise<User>;
   removeUserStatusPreset(status: UserStatusValue): Promise<User>;
   getRecentTopics(userId: string): Promise<Topic[]>;
+}
+
+export interface UserProfileDetails {
+  about: string | null;
+  archived: boolean;
+  responseMinutes: number | null;
 }
 
 export class ChatUser implements ChatUserInterface {
@@ -114,6 +124,31 @@ export class ChatUser implements ChatUserInterface {
         `Failed to fetch user profile: ${(error as Error).message}`
       );
     }
+  }
+
+  async getUserProfileDetails(userId: string): Promise<UserProfileDetails> {
+    const details = await readJson<UserProfileDetails>(
+      this.reqi,
+      `/users/${encodeURIComponent(userId)}/profile-details`
+    );
+    if (typeof details?.archived !== 'boolean')
+      throw new Error('Не удалось загрузить данные профиля');
+    return details;
+  }
+
+  async updateUserAbout(
+    about: string | null
+  ): Promise<User & { about: string | null }> {
+    const response = await this.reqi.patch(
+      '/users',
+      { about },
+      { parsed: false }
+    );
+    if (!response.ok) throw new Error('Не удалось сохранить описание профиля');
+    const profile = await response.json();
+    if (profile.about !== about)
+      throw new Error('Сервер не подтвердил сохранение описания');
+    return profile;
   }
 
   async updateUserProfile(
