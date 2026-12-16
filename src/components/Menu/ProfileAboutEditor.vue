@@ -20,7 +20,7 @@
     :disable-close-on-outside-click="saving"
     @close="closeEditor"
   >
-    <form class="profile-about-editor__form" @submit.prevent="save">
+    <form ref="form" class="profile-about-editor__form" @submit.prevent="save">
       <header class="profile-about-editor__header">
         <h2 :id="titleId">О себе</h2>
         <Button
@@ -34,18 +34,13 @@
           <Icon :name="IconNameEnum.crossSmall" :width="16" :height="16" />
         </Button>
       </header>
-      <p class="profile-about-editor__hint">
-        Этот текст будет виден в вашей карточке профиля.
-      </p>
-      <textarea
-        ref="field"
+      <Textarea
         v-model="draft"
-        aria-label="О себе"
-        maxlength="500"
-        rows="3"
+        data-testid="ProfileAboutEditor"
+        :maxlength="500"
         placeholder="Расскажите о себе"
         :readonly="saving"
-        @input="draftEdited = true"
+        @update:model-value="draftEdited = true"
       />
       <p v-if="error" class="profile-about-editor__error" role="alert">
         {{ error }}
@@ -80,7 +75,8 @@ import {
   ButtonTypeEnum,
   Icon,
   IconNameEnum,
-  SizesEnum
+  SizesEnum,
+  Textarea
 } from '@pksep/yui';
 import { getAuthUser, mergeAuthUser } from '../../composables/useAuth';
 import { updateLocalTopicUser } from '../../composables/useTopics';
@@ -95,7 +91,7 @@ const editing = ref(false);
 const saving = ref(false);
 const error = ref('');
 const draft = ref('');
-const field = ref<HTMLTextAreaElement | null>(null);
+const form = ref<HTMLFormElement | null>(null);
 const savedAbout = computed(() => props.user.about ?? '');
 let draftEdited = false;
 
@@ -112,7 +108,9 @@ const openEditor = async () => {
   error.value = '';
   editing.value = true;
   await nextTick();
-  field.value?.focus();
+  const field = form.value?.querySelector('textarea');
+  field?.setAttribute('aria-labelledby', titleId);
+  field?.focus();
 };
 
 watch(editing, async (isOpen, _, onCleanup) => {
@@ -217,33 +215,6 @@ dialog.profile-about-modal > .modal-yui-kit__modal-content {
   min-height: 24px;
   padding: 0;
   justify-content: center;
-}
-
-.profile-about-editor__hint {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 14px;
-  line-height: 20px;
-}
-
-.profile-about-editor__form textarea {
-  box-sizing: border-box;
-  width: 100%;
-  padding: 8px 10px;
-  resize: vertical;
-  border: 1px solid var(--border-table);
-  border-radius: 8px;
-  background: var(--surface-input-primary);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 14px;
-  line-height: 20px;
-}
-
-.profile-about-editor__form textarea:focus {
-  border-color: var(--border-hover);
-  outline: 1px solid var(--border-hover);
-  outline-offset: -1px;
 }
 
 .profile-about-editor__count {

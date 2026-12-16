@@ -80,6 +80,15 @@ test('карточка сотрудника показывает время от
   const save = dialog.getByRole('button', { name: 'Сохранить', exact: true });
   await edit.click();
   await expect(dialog).toBeVisible();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAttribute(
+    'data-testid',
+    'ProfileAboutEditor-Textarea'
+  );
+  await expect(field).toHaveAttribute('maxlength', '500');
+  await expect(
+    dialog.getByText('Этот текст будет виден в вашей карточке профиля.')
+  ).toHaveCount(0);
   await field.fill('  Моё описание  ');
   await save.click();
   await expect(dialog).not.toBeVisible();
