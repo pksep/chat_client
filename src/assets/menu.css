@@ -230,6 +230,11 @@
   .chats-toolbar__headline {
     justify-content: space-between;
   }
+
+  /* Зимний декор изолирует слои шапки. Поднимаем открытое меню над поиском и фильтрами. */
+  .chats-toolbar__headline:has(> .chats-toolbar__context-menu) {
+    z-index: 1;
+  }
 }
 
 .menu-profile__row_theme {

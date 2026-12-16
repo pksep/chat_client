@@ -65,6 +65,57 @@ const startChat = async (page: Page) => {
   await page.goto('/');
 };
 
+test('мобильное меню создания открывается поверх поиска и фильтров с новогодним декором', async ({
+  page,
+  isMobile
+}) => {
+  test.skip(!isMobile, 'Мобильный список чатов');
+  await page.setViewportSize({ width: 360, height: 768 });
+  await page.clock.setFixedTime(new Date(2026, 11, 15, 19, 7));
+  await page.addLocatorHandler(
+    page.locator('dialog.ios-push-modal[open]'),
+    dialog => dialog.getByRole('button', { name: 'Настроить позже' }).click()
+  );
+  await startChat(page);
+
+  const toolbar = page.locator('.mobile-list-container__toolbar:visible');
+  await expect(toolbar.locator('.winter-decoration--mobile-menu')).toBeVisible({
+    timeout: 60_000
+  });
+  await expect(toolbar.locator('.chats-toolbar__search')).toBeVisible();
+  await expect(toolbar.getByRole('button', { name: 'Группы' })).toBeVisible();
+  const create = toolbar.locator('.chats-toolbar__create-button');
+  const menu = page.locator('.chats-toolbar__context-menu:visible');
+
+  for (const [label, dialogClass] of [
+    ['Создать чат', 'modal__new-contact'],
+    ['Создать группу', 'modal__new-group'],
+    ['Создать бота', 'new-bot-mobile']
+  ]) {
+    await create.tap();
+    const action = menu.getByRole('button', { name: label, exact: true });
+    await expect(action).toBeVisible();
+    await expect
+      .poll(() =>
+        action.evaluate(button => {
+          const { left, top, width, height } = button.getBoundingClientRect();
+          return [0.25, 0.5, 0.75].every(offset =>
+            button.contains(
+              document.elementFromPoint(left + width / 2, top + height * offset)
+            )
+          );
+        })
+      )
+      .toBe(true);
+    await action.tap();
+    const dialog = page.locator(`dialog.${dialogClass}[open]`);
+    await expect(dialog).toBeVisible();
+    await expect(menu).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Назад', exact: true }).tap();
+    await expect(dialog).toHaveCount(0);
+  }
+});
+
 test('новогодние украшения включаются в декабре и исчезают после января без перезагрузки', async ({
   page,
   isMobile,
