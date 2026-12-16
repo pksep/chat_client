@@ -45,6 +45,7 @@
         rows="3"
         placeholder="Расскажите о себе"
         :readonly="saving"
+        @input="draftEdited = true"
       />
       <p v-if="error" class="profile-about-editor__error" role="alert">
         {{ error }}
@@ -96,6 +97,7 @@ const error = ref('');
 const draft = ref('');
 const field = ref<HTMLTextAreaElement | null>(null);
 const savedAbout = computed(() => props.user.about ?? '');
+let draftEdited = false;
 
 const closeEditor = () => {
   if (saving.value) return;
@@ -106,6 +108,7 @@ const closeEditor = () => {
 const openEditor = async () => {
   if (editing.value || saving.value) return;
   draft.value = savedAbout.value;
+  draftEdited = false;
   error.value = '';
   editing.value = true;
   await nextTick();
@@ -117,7 +120,6 @@ watch(editing, async (isOpen, _, onCleanup) => {
   const sdk = getChatSDK();
   if (!sdk) return;
   const userId = props.user.id;
-  const initialDraft = draft.value;
   let active = true;
   onCleanup(() => {
     active = false;
@@ -131,7 +133,7 @@ watch(editing, async (isOpen, _, onCleanup) => {
       getChatSDK() !== sdk
     )
       return;
-    if (draft.value === initialDraft) draft.value = details.about ?? '';
+    if (!draftEdited) draft.value = details.about ?? '';
     mergeAuthUser({ id: userId, about: details.about });
   } catch {
     // Редактор остаётся доступным, если описания ещё нет в ответе сервера.
