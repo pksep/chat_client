@@ -1,3 +1,11 @@
+## [1.68.2](https://github.com/pksep/chat_client/compare/v1.68.1...v1.68.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **linux:** show desktop updates automatically [skip ci] ([4d53be8](https://github.com/pksep/chat_client/commit/4d53be8d36adab45225fa8253a7d957e4c75104e))
+* **web:** keep mobile chat creation menu above search [skip ci] ([7296715](https://github.com/pksep/chat_client/commit/72967151531843957e00e4ce65a38c504f342044))
+
 ## [1.68.1](https://github.com/pksep/chat_client/compare/v1.68.0...v1.68.1) (2026-12-15)
 
 
