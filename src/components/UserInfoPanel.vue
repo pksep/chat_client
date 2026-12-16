@@ -195,6 +195,7 @@ import { TopicType } from '../services/useChatSDK/types';
 import type { UserProfileDetails } from '../services/useChatSDK/user';
 import { isBotUser, isDeletedBotUser } from '../utils/bot';
 import { parseUserEx } from '../utils/parseUserEx';
+import { getRussianPlural } from '../utils/dateUtils';
 import type { ITopic, IUser } from './interfaces/interfaces';
 import { preloadNotoEmojiAssets } from '../composables/useEmojiStyle';
 import CallIcon from './CallModal/UI/CallIcon.vue';
@@ -212,9 +213,11 @@ const props = withDefaults(
     user?: IUser | null;
     topic?: ITopic | null;
     showHeader?: boolean;
+    open?: boolean;
     dataTestid?: string;
   }>(),
   {
+    open: true,
     showHeader: false,
     dataTestid: 'UserInfoPanel'
   }
@@ -281,8 +284,9 @@ const profileUserId = computed(() =>
     : undefined
 );
 watch(
-  [profileUserId, () => getAuthUser()?.id],
-  async ([userId, viewerId], _, onCleanup) => {
+  [profileUserId, () => getAuthUser()?.id, () => props.open],
+  async ([userId, viewerId, open], _, onCleanup) => {
+    if (!open) return;
     profileDetails.value = null;
     if (!userId || !viewerId) return;
     let active = true;
@@ -303,25 +307,19 @@ const archived = computed(
     (parseUserEx(resolvedUser.value?.ex).erpBanned ??
       profileDetails.value?.archived) === true
 );
-const about = computed(() =>
-  profileUserId.value
-    ? resolvedUser.value?.about === undefined
-      ? profileDetails.value?.about
-      : resolvedUser.value.about
-    : null
-);
+const about = computed(() => {
+  if (!profileUserId.value) return null;
+  if (profileDetails.value) return profileDetails.value.about;
+  return resolvedUser.value?.about;
+});
 const responseTime = computed(() => {
   const minutes = profileDetails.value?.responseMinutes;
   if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes < 1)
     return '';
-  const unit = minutes < 60 ? 'minute' : minutes < 1440 ? 'hour' : 'day';
-  const divisor = unit === 'minute' ? 1 : unit === 'hour' ? 60 : 1440;
-  return new Intl.NumberFormat('ru', {
-    style: 'unit',
-    unit,
-    unitDisplay: 'long',
-    maximumFractionDigits: 1
-  }).format(minutes / divisor);
+  if (minutes < 60)
+    return `${minutes} ${getRussianPlural(minutes, 'минуту', 'минуты', 'минут')}`;
+  const hours = Math.round(minutes / 60);
+  return `${hours} ${getRussianPlural(hours, 'час', 'часа', 'часов')}`;
 });
 const isOnline = computed(
   () =>
@@ -508,6 +506,7 @@ const handleOpenChat = async () => {
   line-height: 22px;
   font-weight: 600;
   display: flex;
+  justify-content: center;
   gap: 5px;
 }
 

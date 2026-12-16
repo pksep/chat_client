@@ -5,21 +5,24 @@ test('карточка сотрудника показывает время от
   page
 }) => {
   await openFixture(page);
-  await page.route('**/users/*/profile-details', route =>
-    route.fulfill({
+  let responseMinutes = 40;
+  await page.route('**/users/*/profile-details', route => {
+    if (route.request().url().includes('/performance-user/'))
+      return route.fulfill({ status: 404, json: { message: 'Не найдено' } });
+    return route.fulfill({
       json: route.request().url().includes('profile-test-peer')
         ? {
             about: 'Отвечаю на вопросы по проекту',
             archived: false,
-            responseMinutes: 40
+            responseMinutes
           }
         : {
             about: null,
             archived: route.request().url().includes('profile-test-archived'),
             responseMinutes: null
           }
-    })
-  );
+    });
+  });
   const saved: (string | null)[] = [];
   await page.route('**/performance-api/users', route => {
     if (route.request().method() !== 'PATCH') return route.fallback();
@@ -36,6 +39,12 @@ test('карточка сотрудника показывает время от
   const panel = page.getByTestId('UserInfoPanel-Container');
   await expect(panel.getByText('Обычно отвечает за 40 минут')).toBeVisible();
   await expect(panel.getByText('Отвечаю на вопросы по проекту')).toBeVisible();
+  responseMinutes = 95;
+  await page.evaluate(() => (window as any).memberProfileFixture.reopen());
+  await expect(panel.getByText('Обычно отвечает за 2 часа')).toBeVisible();
+  responseMinutes = 1;
+  await page.evaluate(() => (window as any).memberProfileFixture.reopen());
+  await expect(panel.getByText('Обычно отвечает за 1 минуту')).toBeVisible();
   await page.evaluate(() =>
     (window as any).memberProfileFixture.showArchived()
   );
@@ -46,16 +55,26 @@ test('карточка сотрудника показывает время от
   await expect(panel.getByText('Отвечаю на вопросы по проекту')).toHaveCount(0);
 
   const edit = page.getByRole('button', { name: 'О себе', exact: true });
-  const field = page.getByRole('textbox', { name: 'О себе' });
+  const dialog = page.getByRole('dialog', { name: 'О себе', exact: true });
+  const field = dialog.getByRole('textbox', { name: 'О себе' });
+  const save = dialog.getByRole('button', { name: 'Сохранить', exact: true });
   await edit.click();
+  await expect(dialog).toBeVisible();
   await field.fill('  Моё описание  ');
-  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  await expect(page.getByText('Моё описание')).toBeVisible();
+  await save.click();
+  await expect(dialog).not.toBeVisible();
+  await edit.click();
+  await expect(field).toHaveValue('Моё описание');
+  await field.fill('Несохранённый черновик');
+  await dialog.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
   await edit.click();
   await expect(field).toHaveValue('Моё описание');
   await field.clear();
-  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
-  await expect(page.getByText('Моё описание')).toHaveCount(0);
+  await save.click();
+  await expect(dialog).not.toBeVisible();
+  await edit.click();
+  await expect(field).toHaveValue('');
   expect(saved).toEqual(['Моё описание', null]);
 });
 

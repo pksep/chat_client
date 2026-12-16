@@ -95,6 +95,7 @@
           v-else
           :user="activeUser"
           :topic="activeTopic"
+          :open="isUserInfoOpen"
           show-header
           :data-testid="`${props.dataTestid}-ChatContainer-UserInfoPanel`"
           @close="closeUserInfo"
@@ -131,6 +132,7 @@
         v-else
         :user="activeUser"
         :topic="activeTopic"
+        :open="isUserInfoOpen"
         :data-testid="`${props.dataTestid}-ChatContainer-MobileUserInfoPanel`"
         @close="closeUserInfo"
       />

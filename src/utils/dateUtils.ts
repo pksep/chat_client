@@ -49,7 +49,7 @@ export const formatLastSeen = (
   return 'Был(а) давно';
 };
 
-const getRussianPlural = (
+export const getRussianPlural = (
   n: number,
   one: string,
   two: string,

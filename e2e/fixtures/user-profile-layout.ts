@@ -1,4 +1,4 @@
-import { createApp, h, ref } from 'vue';
+import { createApp, h, nextTick, ref } from 'vue';
 import { createPinia } from 'pinia';
 import UserProfile from '../../src/components/UserProfile/UserProfile.vue';
 import { upsertLocalUser } from '../../src/composables/useUsers';
@@ -36,15 +36,21 @@ export async function mountMemberProfileFixture() {
     id: 'profile-test-peer',
     initials: 'Тестовый сотрудник'
   } as IUser);
+  const open = ref(true);
   createApp({
     render: () => [
-      h(UserInfoPanel, { user: member.value }),
+      h(UserInfoPanel, { user: member.value, open: open.value }),
       h(ProfileAboutEditor, { user: authedUser.value! })
     ]
   })
     .use(createPinia())
     .mount(root);
   return {
+    async reopen() {
+      open.value = false;
+      await nextTick();
+      open.value = true;
+    },
     showArchived() {
       member.value = {
         id: 'profile-test-archived',
