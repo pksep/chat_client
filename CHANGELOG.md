@@ -1,3 +1,18 @@
+# [1.69.0](https://github.com/pksep/chat_client/compare/v1.68.2...v1.69.0) (2026-12-16)
+
+
+### Bug Fixes
+
+* **desktop:** align call controls and theme settings hover (CHAT-579) ([d4e3ec0](https://github.com/pksep/chat_client/commit/d4e3ec0d8d9d75eaa8f10475759ed38cf4a38b29))
+* **profile:** align bio spacing and move reply time (CHAT-579) ([066f645](https://github.com/pksep/chat_client/commit/066f6457aaf936617f82390ac1060486451f87b0))
+* **profile:** keep draft edits during profile load (CHAT-579) ([029effc](https://github.com/pksep/chat_client/commit/029effc093ed2e5b3702a9ab6808b7a56e6e0283))
+* **profile:** use server for bio and show whole reply units (CHAT-579) ([8bd9769](https://github.com/pksep/chat_client/commit/8bd97697df2772af175d78b09a390c5bcdf7a738))
+
+
+### Features
+
+* **profile:** show reply time, editable bio and archived users (CHAT-579) ([29fa84c](https://github.com/pksep/chat_client/commit/29fa84c08c279c51451562931613a650ceeee50f))
+
 ## [1.68.2](https://github.com/pksep/chat_client/compare/v1.68.1...v1.68.2) (2026-12-16)
 
 
