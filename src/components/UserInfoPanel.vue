@@ -47,6 +47,7 @@
       <div class="user-info-panel__identity">
         <h3
           class="user-info-panel__name"
+          :class="{ 'user-info-panel__name--archived': archived }"
           :data-testid="`${props.dataTestid}-Name`"
         >
           {{ resolvedUser?.initials || 'Пользователь' }}
@@ -61,6 +62,10 @@
             "
           />
         </h3>
+        <p v-if="archived" class="user-info-panel__archive-label">В архиве</p>
+        <p v-else-if="responseTime" class="user-info-panel__response-time">
+          Обычно отвечает за {{ responseTime }}
+        </p>
         <p
           class="user-info-panel__subtitle"
           :data-testid="`${props.dataTestid}-Subtitle`"
@@ -142,6 +147,11 @@
         </Button>
       </div>
 
+      <section v-if="about" class="user-info-panel__about">
+        <h4>О себе</h4>
+        <p>{{ about }}</p>
+      </section>
+
       <ClientDetails
         v-if="clientInquiry"
         :key="clientInquiry.id"
@@ -182,6 +192,7 @@ import { useUserInfoModal } from '../composables/useUserInfoModal';
 import { getUserById, getUserLastOnline } from '../composables/useUsers';
 import { getChatSDK } from '../services/useChat';
 import { TopicType } from '../services/useChatSDK/types';
+import type { UserProfileDetails } from '../services/useChatSDK/user';
 import { isBotUser, isDeletedBotUser } from '../utils/bot';
 import { parseUserEx } from '../utils/parseUserEx';
 import type { ITopic, IUser } from './interfaces/interfaces';
@@ -263,10 +274,60 @@ const role = computed(() =>
 );
 const isDeletedAccount = computed(() => isDeletedBotUser(resolvedUser.value));
 const isBotAccount = computed(() => isBotUser(resolvedUser.value));
+const profileDetails = ref<UserProfileDetails | null>(null);
+const profileUserId = computed(() =>
+  !clientInquiry.value && !isBotAccount.value && !resolvedUser.value?.isExternal
+    ? resolvedUser.value?.id
+    : undefined
+);
+watch(
+  [profileUserId, () => getAuthUser()?.id],
+  async ([userId, viewerId], _, onCleanup) => {
+    profileDetails.value = null;
+    if (!userId || !viewerId) return;
+    let active = true;
+    onCleanup(() => {
+      active = false;
+    });
+    try {
+      const details = await getChatSDK()?.getUserProfileDetails(userId);
+      if (active) profileDetails.value = details ?? null;
+    } catch {
+      // Карточку можно открыть и с кешированными данными.
+    }
+  },
+  { immediate: true }
+);
+const archived = computed(
+  () =>
+    (parseUserEx(resolvedUser.value?.ex).erpBanned ??
+      profileDetails.value?.archived) === true
+);
+const about = computed(() =>
+  profileUserId.value
+    ? resolvedUser.value?.about === undefined
+      ? profileDetails.value?.about
+      : resolvedUser.value.about
+    : null
+);
+const responseTime = computed(() => {
+  const minutes = profileDetails.value?.responseMinutes;
+  if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes < 1)
+    return '';
+  const unit = minutes < 60 ? 'minute' : minutes < 1440 ? 'hour' : 'day';
+  const divisor = unit === 'minute' ? 1 : unit === 'hour' ? 60 : 1440;
+  return new Intl.NumberFormat('ru', {
+    style: 'unit',
+    unit,
+    unitDisplay: 'long',
+    maximumFractionDigits: 1
+  }).format(minutes / divisor);
+});
 const isOnline = computed(
   () =>
     !clientInquiry.value &&
     !isDeletedAccount.value &&
+    !archived.value &&
     !isCurrentUser.value &&
     lastOnline.value === null
 );
@@ -275,6 +336,7 @@ const canCall = computed(
   () =>
     !!resolvedUser.value?.id &&
     !isDeletedAccount.value &&
+    !archived.value &&
     !isCurrentUser.value &&
     !isBotAccount.value &&
     !clientInquiry.value
@@ -454,6 +516,38 @@ const handleOpenChat = async () => {
   font-size: 14px;
   line-height: 17px;
   color: var(--text-secondary);
+}
+
+.user-info-panel__name--archived,
+.user-info-panel__archive-label {
+  color: var(--text-error);
+}
+
+.user-info-panel__archive-label,
+.user-info-panel__response-time {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.user-info-panel__response-time {
+  color: var(--text-secondary);
+}
+
+.user-info-panel__about {
+  align-self: stretch;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+
+.user-info-panel__about h4 {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+
+.user-info-panel__about p {
+  margin: 0;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
 }
 
 .user-info-panel__subtitle__icon {

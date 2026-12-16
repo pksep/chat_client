@@ -1,6 +1,64 @@
 import { expect, test } from '@playwright/test';
 import { openFixture } from './fixtures/topic-performance-page';
 
+test('карточка сотрудника показывает время ответа и архив, свой профиль сохраняет описание', async ({
+  page
+}) => {
+  await openFixture(page);
+  await page.route('**/users/*/profile-details', route =>
+    route.fulfill({
+      json: route.request().url().includes('profile-test-peer')
+        ? {
+            about: 'Отвечаю на вопросы по проекту',
+            archived: false,
+            responseMinutes: 40
+          }
+        : {
+            about: null,
+            archived: route.request().url().includes('profile-test-archived'),
+            responseMinutes: null
+          }
+    })
+  );
+  const saved: (string | null)[] = [];
+  await page.route('**/performance-api/users', route => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    const { about } = route.request().postDataJSON();
+    saved.push(about);
+    return route.fulfill({ json: { id: 'performance-user', about } });
+  });
+  await page.evaluate(async () => {
+    const path = '/e2e/fixtures/user-profile-layout.ts';
+    const { mountMemberProfileFixture } = await import(/* @vite-ignore */ path);
+    (window as any).memberProfileFixture = await mountMemberProfileFixture();
+  });
+
+  const panel = page.getByTestId('UserInfoPanel-Container');
+  await expect(panel.getByText('Обычно отвечает за 40 минут')).toBeVisible();
+  await expect(panel.getByText('Отвечаю на вопросы по проекту')).toBeVisible();
+  await page.evaluate(() =>
+    (window as any).memberProfileFixture.showArchived()
+  );
+  await expect(panel.getByText('В архиве')).toBeVisible();
+  await expect(
+    panel.getByText('Обычно отвечает', { exact: false })
+  ).toHaveCount(0);
+  await expect(panel.getByText('Отвечаю на вопросы по проекту')).toHaveCount(0);
+
+  const edit = page.getByRole('button', { name: 'О себе', exact: true });
+  const field = page.getByRole('textbox', { name: 'О себе' });
+  await edit.click();
+  await field.fill('  Моё описание  ');
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByText('Моё описание')).toBeVisible();
+  await edit.click();
+  await expect(field).toHaveValue('Моё описание');
+  await field.clear();
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(page.getByText('Моё описание')).toHaveCount(0);
+  expect(saved).toEqual(['Моё описание', null]);
+});
+
 test('имя в заголовке не смещается при появлении и обновлении присутствия', async ({
   page
 }) => {

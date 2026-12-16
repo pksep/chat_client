@@ -1,6 +1,8 @@
-import { createApp, h } from 'vue';
+import { createApp, h, ref } from 'vue';
+import { createPinia } from 'pinia';
 import UserProfile from '../../src/components/UserProfile/UserProfile.vue';
 import { upsertLocalUser } from '../../src/composables/useUsers';
+import { authedUser } from '../../src/composables/useAuth';
 import type { IUser } from '../../src/components/interfaces/interfaces';
 
 export function mountUserProfileLayout() {
@@ -17,6 +19,38 @@ export function mountUserProfileLayout() {
         ...user,
         lastOnline: lastOnline === null ? null : new Date(lastOnline)
       });
+    }
+  };
+}
+
+export async function mountMemberProfileFixture() {
+  const { default: UserInfoPanel } = await import(
+    '../../src/components/UserInfoPanel.vue'
+  );
+  const { default: ProfileAboutEditor } = await import(
+    '../../src/components/Menu/ProfileAboutEditor.vue'
+  );
+  const root = document.createElement('main');
+  document.body.replaceChildren(root);
+  const member = ref({
+    id: 'profile-test-peer',
+    initials: 'Тестовый сотрудник'
+  } as IUser);
+  createApp({
+    render: () => [
+      h(UserInfoPanel, { user: member.value }),
+      h(ProfileAboutEditor, { user: authedUser.value! })
+    ]
+  })
+    .use(createPinia())
+    .mount(root);
+  return {
+    showArchived() {
+      member.value = {
+        id: 'profile-test-archived',
+        initials: 'Архивный сотрудник',
+        ex: { erpBanned: true }
+      } as IUser;
     }
   };
 }
