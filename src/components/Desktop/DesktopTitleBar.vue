@@ -253,6 +253,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .desktop-titlebar {
+  --desktop-titlebar-control-height: 28px;
   position: fixed;
   inset: 0 0 auto;
   z-index: 100010;
@@ -317,7 +318,12 @@ onBeforeUnmount(() => {
 }
 
 .desktop-titlebar__sharing button {
-  padding: 5px 9px;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  height: var(--desktop-titlebar-control-height);
+  padding: 0 9px;
   border-radius: 7px;
   color: var(--action-primary-bg);
   background: var(--action-secondary-pressed-bg);
@@ -335,7 +341,7 @@ onBeforeUnmount(() => {
   display: grid;
   place-items: center;
   width: 38px;
-  height: 28px;
+  height: var(--desktop-titlebar-control-height);
   padding: 0;
   border-radius: 7px;
   color: var(--text-secondary);
