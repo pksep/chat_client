@@ -5,6 +5,9 @@ test('карточка сотрудника показывает время от
   page
 }) => {
   await openFixture(page);
+  await page.route('**/messages/topic/profile-test-topic/{media,files}*', route =>
+    route.fulfill({ json: { items: [], nextCursor: null, hasMore: false } })
+  );
   let responseMinutes = 40;
   await page.route('**/users/*/profile-details', route => {
     if (route.request().url().includes('/performance-user/'))
@@ -39,12 +42,29 @@ test('карточка сотрудника показывает время от
   const panel = page.getByTestId('UserInfoPanel-Container');
   await expect(panel.getByText('Обычно отвечает за 40 минут')).toBeVisible();
   await expect(panel.getByText('Отвечаю на вопросы по проекту')).toBeVisible();
+  const spacing = await panel
+    .locator('.user-info-panel__about')
+    .evaluate(about => {
+      const box = about.getBoundingClientRect();
+      return {
+        above:
+          box.top - about.previousElementSibling!.getBoundingClientRect().bottom,
+        below: about.nextElementSibling!.getBoundingClientRect().top - box.bottom
+      };
+    });
+  expect(spacing.above).toBe(12);
+  expect(spacing.below).toBeCloseTo(spacing.above);
   responseMinutes = 95;
   await page.evaluate(() => (window as any).memberProfileFixture.reopen());
   await expect(panel.getByText('Обычно отвечает за 2 часа')).toBeVisible();
   responseMinutes = 1;
   await page.evaluate(() => (window as any).memberProfileFixture.reopen());
-  await expect(panel.getByText('Обычно отвечает за 1 минуту')).toBeVisible();
+  const replyTime = panel.getByText('Обычно отвечает за 1 минуту');
+  await expect(replyTime).toBeVisible();
+  await expect(panel.getByTestId('UserInfoPanel-Subtitle')).toHaveText('Дизайнер');
+  await expect(
+    panel.locator('[data-testid="UserInfoPanel-Subtitle"] + p')
+  ).toHaveText('Обычно отвечает за 1 минуту');
   await page.evaluate(() =>
     (window as any).memberProfileFixture.showArchived()
   );

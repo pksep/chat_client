@@ -3,7 +3,8 @@ import { createPinia } from 'pinia';
 import UserProfile from '../../src/components/UserProfile/UserProfile.vue';
 import { upsertLocalUser } from '../../src/composables/useUsers';
 import { authedUser } from '../../src/composables/useAuth';
-import type { IUser } from '../../src/components/interfaces/interfaces';
+import type { ITopic, IUser } from '../../src/components/interfaces/interfaces';
+import { TopicType } from '../../src/services/useChatSDK/types';
 
 export function mountUserProfileLayout() {
   const root = document.createElement('header');
@@ -34,12 +35,18 @@ export async function mountMemberProfileFixture() {
   document.body.replaceChildren(root);
   const member = ref({
     id: 'profile-test-peer',
-    initials: 'Тестовый сотрудник'
+    initials: 'Тестовый сотрудник',
+    ex: { erpRole: 'Дизайнер' }
   } as IUser);
+  const topic = {
+    id: 'profile-test-topic',
+    type: TopicType.DM,
+    user: member.value
+  } as ITopic;
   const open = ref(true);
   createApp({
     render: () => [
-      h(UserInfoPanel, { user: member.value, open: open.value }),
+      h(UserInfoPanel, { user: member.value, topic, open: open.value }),
       h(ProfileAboutEditor, { user: authedUser.value! })
     ]
   })

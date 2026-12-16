@@ -63,14 +63,18 @@
           />
         </h3>
         <p v-if="archived" class="user-info-panel__archive-label">В архиве</p>
-        <p v-else-if="responseTime" class="user-info-panel__response-time">
-          Обычно отвечает за {{ responseTime }}
-        </p>
         <p
+          v-if="role"
           class="user-info-panel__subtitle"
           :data-testid="`${props.dataTestid}-Subtitle`"
         >
           {{ role }}
+        </p>
+        <p
+          v-if="!archived && responseTime"
+          class="user-info-panel__response-time"
+        >
+          Обычно отвечает за {{ responseTime }}
         </p>
       </div>
 
@@ -592,6 +596,10 @@ const handleOpenChat = async () => {
 .user-info-panel__attachments {
   width: 100%;
   margin-top: 15px;
+}
+
+.user-info-panel__about + .user-info-panel__attachments {
+  margin-top: 0;
 }
 
 @media screen and (width <= 768px) {
