@@ -1,3 +1,10 @@
+## [1.69.1](https://github.com/pksep/chat_client/compare/v1.69.0...v1.69.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **profile:** use SEP UI textarea for the About field (CHAT-579) [skip ci] ([1289500](https://github.com/pksep/chat_client/commit/1289500ce1b70a75774a1b5e023e0163cec89fda))
+
 # [1.69.0](https://github.com/pksep/chat_client/compare/v1.68.2...v1.69.0) (2026-12-16)
 
 
