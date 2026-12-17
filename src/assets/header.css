@@ -301,6 +301,12 @@ button.button-yui-kit {
   }
 }
 
+@media screen and (width > 768px) {
+  .chat__header-active-call:not(:has(+ .chat__header-main)) {
+    border-bottom: 0;
+  }
+}
+
 .chat__header-active-call:hover {
   opacity: 0.8;
 }
