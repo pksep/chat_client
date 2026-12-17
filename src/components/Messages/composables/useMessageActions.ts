@@ -23,7 +23,7 @@ export function useMessageActions(
     forwardMessages: IMessage[];
     messages: IMessage[];
   },
-  inputText: Ref<string>,
+  editInputText: Ref<string>,
   messageListInputRef: Ref<any>
 ) {
   const clearSellectedMessage = () => {
@@ -41,7 +41,7 @@ export function useMessageActions(
         (fallback?.id === messageId ? fallback : null)
       : null;
 
-    inputText.value = state.editMessage?.text || '';
+    editInputText.value = state.editMessage?.text || '';
   };
 
   const handleSetReplyMessage = (payload?: ReplyMessagePayload) => {

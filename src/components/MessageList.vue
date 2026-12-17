@@ -374,7 +374,7 @@
     :inert="props.suspended || undefined"
     :topic-id="activeTopic?.id"
     enable-link-preview
-    v-model="inputText"
+    v-model="composerInputText"
     ref="messageListInputRef"
     :class="{
       'chat__input--after-call-actions': shouldShowDockedCallTopicActions
@@ -620,6 +620,7 @@ const getLocalStorageInputText = computed(() => {
 });
 
 const inputText = ref(getLocalStorageInputText.value);
+const editInputText = ref('');
 const bottomBarHeight = ref(0);
 const messageInlineEndInset = ref(20);
 const floatingDateDividerLabel = ref('');
@@ -2462,7 +2463,15 @@ const {
   handleSetEditMessage,
   handleSetReplyMessage,
   handleSetForwardMessage
-} = useMessageActions(state, inputText, messageListInputRef);
+} = useMessageActions(state, editInputText, messageListInputRef);
+
+const composerInputText = computed({
+  get: () => (state.editMessage ? editInputText.value : inputText.value),
+  set: (text: string) => {
+    if (state.editMessage) editInputText.value = text;
+    else inputText.value = text;
+  }
+});
 
 const applyPendingForwardMessages = () => {
   if (
@@ -3783,7 +3792,7 @@ const {
   handleRetryMessage
 } = useMessageSender(
   route,
-  inputText,
+  composerInputText,
   state,
   authUser,
   mastraResult,

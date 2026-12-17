@@ -1,5 +1,80 @@
 import { expect, test } from '@playwright/test';
-import { openFixture, openTopic } from './fixtures/topic-performance-page';
+import {
+  makeMessages,
+  openFixture,
+  openTopic
+} from './fixtures/topic-performance-page';
+
+test('сохранение и отмена правки возвращают черновик нового сообщения', async ({
+  page
+}) => {
+  const { errors } = await openFixture(page, { shell: true, count: 2 });
+  await openTopic(page, 0);
+  const topicId = 'performance-0';
+  const row = {
+    ...makeMessages(topicId, 1)[0],
+    id: 'existing-own-message',
+    text: 'Уже отправленное сообщение',
+    senderUserId: 'performance-user',
+    senderUser: { id: 'performance-user', name: 'Автор' }
+  };
+  await page.evaluate(row => {
+    const fixture = (window as any).topicPerformance;
+    const send = fixture.sdk.sendWebSocketEvent.bind(fixture.sdk);
+    fixture.emitChatEvent({
+      type: 'changeMessage',
+      payload: { type: 'NEW', topicId: row.topicId, data: row }
+    });
+    fixture.sdk.sendWebSocketEvent = (type: string, payload: any) => {
+      if (type !== 'editMessage') return send(type, payload);
+      fixture.emitChatEvent({
+        type: 'changeMessage',
+        payload: {
+          type: 'CHANGE',
+          topicId: row.topicId,
+          data: { ...row, isEdit: true, text: payload.text }
+        }
+      });
+      return true;
+    };
+  }, row);
+
+  const editor = page.locator('.chat__input .ProseMirror');
+  const existing = page.locator(`[data-message-id="${row.id}"]`);
+  const startEdit = async () => {
+    await existing.dispatchEvent('contextmenu', {
+      button: 2,
+      clientX: 180,
+      clientY: 130
+    });
+    await page
+      .getByRole('button', { name: 'Редактировать', exact: true })
+      .dispatchEvent('click');
+  };
+  await editor.fill('Новый черновик');
+  await startEdit();
+  await expect(editor).toHaveText(row.text);
+  await editor.fill('Исправленное сообщение');
+  await expect
+    .poll(() =>
+      page.evaluate(
+        topicId => JSON.parse(localStorage.getItem('inputs') || '{}')[topicId],
+        topicId
+      )
+    )
+    .toContain('Новый черновик');
+  await page.locator('.chat__input button.toolbar-button.right:visible').click();
+  await expect(existing).toContainText('Исправленное сообщение');
+  await expect(editor).toHaveText('Новый черновик');
+
+  await startEdit();
+  await expect(editor).toHaveText('Исправленное сообщение');
+  await editor.fill('Отменённая правка');
+  await page.getByRole('button', { name: 'Отменить редактирование' }).click();
+  await expect(existing).toContainText('Исправленное сообщение');
+  await expect(editor).toHaveText('Новый черновик');
+  expect(errors).toEqual([]);
+});
 
 test('смена топика сохраняет редактор и кнопки, разделяя черновики и отмену ввода', async ({
   page

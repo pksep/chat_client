@@ -1747,23 +1747,25 @@ export function useMessageSender(
       );
       return;
     }
-    inputText.value = '';
-
-    const aiSource = takeAiForwardSource(topicId, stripHtml(rawText));
-    if (aiSource) Object.assign(replyQuoteEx, { aiSource });
-
     const textToSend = isTextEmpty ? '' : normalizedText;
-
-    if (state.editMessage) {
-      await sendMessageChat({
-        messageId: state.editMessage.id,
+    const editedMessage = state.editMessage;
+    if (editedMessage) {
+      const sent = await sendMessageChat({
+        messageId: editedMessage.id,
         topicId,
         text: textToSend,
         editLinkPreview: sendPayload.editLinkPreview
       });
-      state.editMessage = null;
+      if (state.editMessage === editedMessage) {
+        if (sent) state.editMessage = null;
+        else showErrorNotification('Не удалось сохранить изменения');
+      }
       return;
     }
+
+    inputText.value = '';
+    const aiSource = takeAiForwardSource(topicId, stripHtml(rawText));
+    if (aiSource) Object.assign(replyQuoteEx, { aiSource });
 
     const parts = textToSend ? splitHtmlByLength(textToSend) : [];
     const callTopicPromptText = stripHtml(textToSend)
