@@ -1,3 +1,10 @@
+## [1.69.2](https://github.com/pksep/chat_client/compare/v1.69.1...v1.69.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **desktop:** hide call divider without an open topic [skip ci] ([e5ff8d3](https://github.com/pksep/chat_client/commit/e5ff8d31b8ed9ea406fbf31b1b6709b8462d5cd7))
+
 ## [1.69.1](https://github.com/pksep/chat_client/compare/v1.69.0...v1.69.1) (2026-12-16)
 
 
