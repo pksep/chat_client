@@ -1,3 +1,10 @@
+## [1.69.3](https://github.com/pksep/chat_client/compare/v1.69.2...v1.69.3) (2026-12-17)
+
+
+### Bug Fixes
+
+* **chat:** restore the draft after editing a sent message [skip ci] ([f47511c](https://github.com/pksep/chat_client/commit/f47511c3eb214229ad70352eaf60c841b28edbda))
+
 ## [1.69.2](https://github.com/pksep/chat_client/compare/v1.69.1...v1.69.2) (2026-12-17)
 
 
