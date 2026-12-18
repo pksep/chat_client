@@ -65,8 +65,11 @@ export function createPreviewCallActions(addReply: (text: string) => void) {
   }
 
   return {
-    summary: () =>
-      addReply('Участники проверили воспроизведение записи рабочего звонка.'),
+    available: true,
+    summary: async () => {
+      await new Promise(resolve => window.setTimeout(resolve, 700));
+      addReply('Участники проверили воспроизведение записи рабочего звонка.');
+    },
     transcript: () => {
       const transcript =
         'Это тестовая запись рабочего звонка. Давайте проверим, как работает аудиоплеер. Можно поставить запись на паузу и перемотать вперёд. Спасибо, проверка закончена.';
@@ -77,7 +80,9 @@ export function createPreviewCallActions(addReply: (text: string) => void) {
       window.setTimeout(() => URL.revokeObjectURL(href), 1000);
     },
     audio: () => download(previewCallAudio, 'Тестовый-звонок.wav'),
-    actions: () =>
-      addReply('Проверить паузу и перемотку, затем скачать аудиозапись.')
+    actions: async () => {
+      await new Promise(resolve => window.setTimeout(resolve, 700));
+      addReply('Проверить паузу и перемотку, затем скачать аудиозапись.');
+    }
   };
 }

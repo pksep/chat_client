@@ -164,17 +164,22 @@
           "
           #before
         >
-          <CallTopicDefaultMessage
-            :topic="activeTopic ?? undefined"
-            :preview="callInformation"
-            :data-testid="`${props.dataTestid}-CallTopicDefaultMessage`"
-          />
-          <PbxCallPreviewAudio v-if="props.localCallPreview" />
-          <ExternalCallRecording
-            v-else-if="externalCall"
-            v-model:recording-id="recordingId"
-            :call="externalCall"
-          />
+          <div
+            class="call-topic-information"
+            @contextmenu="openCallRecordingMenu"
+          >
+            <CallTopicDefaultMessage
+              :topic="activeTopic ?? undefined"
+              :preview="callInformation"
+              :data-testid="`${props.dataTestid}-CallTopicDefaultMessage`"
+            />
+            <PbxCallPreviewAudio v-if="props.localCallPreview" />
+            <ExternalCallRecording
+              v-else-if="externalCall"
+              v-model:recording-id="recordingId"
+              :call="externalCall"
+            />
+          </div>
         </template>
         <template #after>
           <CallTopicActions
@@ -381,6 +386,20 @@
     :external="callRecordingActions"
     :data-testid="`${props.dataTestid}-CallTopicActions`"
   />
+  <Teleport
+    v-if="previewCallActions && contextMenuOpen[recordingMenuId]"
+    to="body"
+  >
+    <MessageContextMenu
+      :is-open="contextMenuOpen"
+      :position="contextMenuPosition"
+      :message-id="recordingMenuId"
+      :topic-id="route.id"
+      :message="previewCallInformation.title"
+      :preview-recording="{ download: previewCallActions.audio }"
+      :data-testid="`${props.dataTestid}-CallRecording`"
+    />
+  </Teleport>
   <MessageListInput
     v-if="shouldRenderMessageComposer"
     :suspended="props.suspended"
@@ -429,6 +448,7 @@ import {
   reactive,
   watch,
   useTemplateRef,
+  useId,
   nextTick,
   onUnmounted,
   onMounted,
@@ -481,6 +501,7 @@ import {
   hydrateMessagesFromCache,
   hydratePendingMessagesFromCache,
   hydrateMessagePreviewFromCache,
+  latestMessageArrival,
   MOBILE_NOTIFICATION_HISTORY_LIMIT,
   mergeMessagesForTopic,
   prefetchAroundMessageContext,
@@ -524,6 +545,13 @@ import { isIosWeb } from '../utils/ios-pwa-viewport';
 import SelectedMessagesContent from './Header/SelectedMessagesContent.vue';
 import CallTopicActions from './Calls/CallTopicActions.vue';
 import CallTopicDefaultMessage from './Calls/CallTopicDefaultMessage.vue';
+import MessageContextMenu from './Messages/MessageContextMenu.vue';
+import {
+  closeActivePopover,
+  isOpen as contextMenuOpen,
+  openActivePopover,
+  position as contextMenuPosition
+} from '../composables/useContextMenu';
 import ExternalCallRecording from './Calls/ExternalCallRecording.vue';
 import {
   getExternalCallForTopic,
@@ -859,6 +887,20 @@ const callRecordingActions = computed(
         }
       : undefined)
 );
+const recordingMenuId = `external-call-recording:${useId()}`;
+
+function openCallRecordingMenu(event: MouseEvent) {
+  if (!previewCallActions) return;
+  openActivePopover(recordingMenuId, event);
+}
+
+function closeCallRecordingMenu() {
+  if (contextMenuOpen.value[recordingMenuId])
+    closeActivePopover(recordingMenuId);
+}
+
+watch(() => route.value.id, closeCallRecordingMenu);
+onBeforeUnmount(closeCallRecordingMenu);
 const isActiveCallTopic = computed(
   () => route.value.type === RouteTypes.CALL || isCallTopic(activeTopic.value)
 );
@@ -3993,7 +4035,7 @@ function appendPreviewMessage(
   replyMessage?: IMessage | null
 ) {
   const now = new Date();
-  previewMessages.value.push({
+  const message: IMessage = {
     id: crypto.randomUUID(),
     topicId: localPbxPreviewTopic,
     senderUserId,
@@ -4007,7 +4049,9 @@ function appendPreviewMessage(
     deletedAt: null,
     replyMessageId: replyMessage?.id ?? null,
     replyMessage: replyMessage ?? undefined
-  });
+  };
+  latestMessageArrival.value = message;
+  previewMessages.value.push(message);
   void nextTick(() => scrollToBottom({ preferUnreadMarker: false }));
 }
 
@@ -5438,6 +5482,10 @@ defineExpose({
 </script>
 
 <style scoped>
+.call-topic-information {
+  display: contents;
+}
+
 .chat__deleted-account-message > .system-message-text {
   display: inline-flex;
   align-items: center;

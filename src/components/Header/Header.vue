@@ -706,7 +706,7 @@ import { useChatAccess } from '../../composables/useChatAccess';
 import { getExternalCallForTopic } from '../../services/useExternalCalls';
 import { useCallBot } from '../../services/useCallBot';
 import {
-  isCallSummaryMaterialTypingInTopic,
+  getCallMaterialActivity,
   ensureCallSummaryEvents
 } from '../../services/useCallSummaries';
 
@@ -1072,7 +1072,9 @@ const headerTypingLabel = computed(() =>
   getTopicActivityLabel(currentTopic.value, currentTypingUsers.value)
 );
 const callTopicTypingLabel = computed(() =>
-  isCallSummaryMaterialTypingInTopic(currentTopic.value?.id) ? 'печатает' : ''
+  isCallTopicRoute.value
+    ? getCallMaterialActivity(route.value.id) || headerTypingLabel.value
+    : ''
 );
 const activeCallTopic = computed(() =>
   activeCallTopicId.value ? getSelectedTopic(activeCallTopicId.value) : null

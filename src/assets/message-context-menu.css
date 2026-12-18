@@ -289,3 +289,7 @@ button.button-yui-kit.select-reactions-list-button {
     min-width: 236px;
   }
 }
+.select-reactions-item[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}

@@ -60,6 +60,7 @@ export interface IMessageBubbleProps {
 
 export interface IMessageContextMenu extends IMessageBubbleProps {
   contextMediaId?: string | null;
+  previewRecording?: { download: () => void };
   isOpen: any;
   position: any;
 }

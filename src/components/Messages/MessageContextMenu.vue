@@ -135,6 +135,7 @@
           <div
             v-for="value in quickReactonList"
             :key="value"
+            :aria-disabled="props.previewRecording ? true : undefined"
             @click.stop="handleReactMessage(value)"
             class="select-reactions-item"
             v-emoji
@@ -146,6 +147,7 @@
               class="select-reactions-list-button"
               :type="ButtonTypeEnum.primary"
               :size="SizesEnum.little"
+              :disabled="!!props.previewRecording"
               @click="toggleShowEmojies"
             >
               <Icon
@@ -172,6 +174,7 @@
         <Button
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
+          :disabled="!!props.previewRecording"
           @click.stop="handleReplyMessage"
           :data-testid="`${props.dataTestid}-MessageBubble-ReplyButton`"
         >
@@ -179,9 +182,9 @@
         </Button>
 
         <Button
-          v-if="!previewMessages"
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
+          :disabled="!!previewMessages || !!props.previewRecording"
           @click.stop="handleOpenForwardModal"
           :data-testid="`${props.dataTestid}-MessageBubble-ForwardButton`"
         >
@@ -223,9 +226,9 @@
         </Button>
 
         <Button
-          v-if="!previewMessages"
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
+          :disabled="!!previewMessages || !!props.previewRecording"
           @click.stop="handlePinMessage"
           :data-testid="`${props.dataTestid}-MessageBubble-PinButton`"
         >
@@ -234,9 +237,9 @@
         </Button>
 
         <Button
-          v-if="!previewMessages"
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
+          :disabled="!!previewMessages || !!props.previewRecording"
           @click.stop="handleSelectMessage"
           :data-testid="`${props.dataTestid}-MessageBubble-SelectButton`"
         >
@@ -245,14 +248,16 @@
         </Button>
 
         <Button
-          v-if="hasDownloadableMedia"
+          v-if="hasDownloadableMedia || props.previewRecording"
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
-          @click.stop="handleDownloadMessageMedia"
+          @click.stop="handleDownloadMenuAction"
           :data-testid="`${props.dataTestid}-MessageBubble-DownloadButton`"
         >
           <Icon :name="IconNameEnum.download" />
-          {{ downloadButtonLabel }}
+          {{
+            props.previewRecording ? 'Скачать аудиозапись' : downloadButtonLabel
+          }}
         </Button>
 
         <Button
@@ -1184,6 +1189,7 @@ const handleCancelSelection = () => {
 };
 
 const handleReactMessage = (emoji: string) => {
+  if (props.previewRecording) return;
   if (previewMessages) {
     togglePreviewReaction(
       previewMessages,
@@ -1200,6 +1206,15 @@ const handleReactMessage = (emoji: string) => {
   }
   handleClosePopover();
 };
+
+function handleDownloadMenuAction(): void {
+  if (props.previewRecording) {
+    props.previewRecording.download();
+    handleClosePopover();
+    return;
+  }
+  handleDownloadMessageMedia();
+}
 
 const handlePinMessage = async () => {
   if (props.isPin) {
