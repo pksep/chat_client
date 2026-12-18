@@ -46,7 +46,7 @@ import {
 const props = defineProps<{ call: ExternalCall; recordingId: string }>();
 const emit = defineEmits<{ 'update:recordingId': [id: string] }>();
 // Старые выпуски YUI позволяют воспроизводить запись системным плеером.
-const audioPlayer = (yui as { AudioPlayer?: Component }).AudioPlayer;
+const audioPlayer = Reflect.get(yui, 'AudioPlayer') as Component | undefined;
 const source = ref('');
 const loading = ref(false);
 const failed = ref(false);
