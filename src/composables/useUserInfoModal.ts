@@ -3,13 +3,20 @@ import type { ITopic, IUser } from '../components/interfaces/interfaces';
 import { TopicType } from '../services/useChatSDK/types';
 import { getTopicList } from './useTopics';
 import { getAuthUser } from './useAuth';
-import { useManagerInquiries } from './useManagerInquiries';
+import {
+  clientUser,
+  useManagerInquiries,
+  type ManagerInquiry
+} from './useManagerInquiries';
 import { currentRoute } from './navigation';
 import { isDeletedBotUser } from '../utils/bot';
 
 const isUserInfoOpen = ref(false);
 const selectedUser = ref<IUser | null>(null);
 const selectedTopic = ref<ITopic | null>(null);
+const selectedInquiryId = ref<string | null>(null);
+const selectedContactDescription = ref<string>();
+const selectedErpPhone = ref<string>();
 const onUserInfoOpenChat = ref<(() => void) | null>(null);
 
 const resolveDirectTopicByUserId = (userId?: string | null): ITopic | null => {
@@ -54,11 +61,23 @@ const resolveUserInfoTopic = (
 };
 
 export const useUserInfoModal = () => {
-  const activeTopic = computed(() =>
-    resolveUserInfoTopic(selectedUser.value, selectedTopic.value)
+  const { inquiries } = useManagerInquiries();
+  const activeInquiry = computed(() =>
+    selectedInquiryId.value
+      ? inquiries.value.find(inquiry => inquiry.id === selectedInquiryId.value)
+      : undefined
   );
-  const activeUser = computed(
-    () => activeTopic.value?.user || selectedUser.value
+  const activeTopic = computed(() =>
+    activeInquiry.value
+      ? getTopicList().find(
+          topic => topic.id === activeInquiry.value?.topic_id
+        ) || null
+      : resolveUserInfoTopic(selectedUser.value, selectedTopic.value)
+  );
+  const activeUser = computed(() =>
+    activeInquiry.value
+      ? clientUser(activeInquiry.value)
+      : activeTopic.value?.user || selectedUser.value
   );
   const canOpenUserInfo = (user?: IUser | null): boolean =>
     !!user?.id && user.id !== getAuthUser()?.id && !isDeletedBotUser(user);
@@ -74,7 +93,37 @@ export const useUserInfoModal = () => {
 
     selectedUser.value = user;
     selectedTopic.value = topic || null;
+    selectedInquiryId.value = null;
+    selectedContactDescription.value = undefined;
+    selectedErpPhone.value = undefined;
     onUserInfoOpenChat.value = onOpenChat || null;
+    isUserInfoOpen.value = true;
+  };
+
+  const openClientInfo = (
+    inquiry: ManagerInquiry,
+    erpPhone?: string | null
+  ): void => {
+    selectedUser.value = clientUser(inquiry);
+    selectedTopic.value = null;
+    selectedInquiryId.value = inquiry.id;
+    selectedContactDescription.value = undefined;
+    selectedErpPhone.value = erpPhone || undefined;
+    onUserInfoOpenChat.value = null;
+    isUserInfoOpen.value = true;
+  };
+
+  const openCallContactInfo = (
+    user: IUser,
+    description: string,
+    erpPhone?: string | null
+  ): void => {
+    selectedUser.value = user;
+    selectedTopic.value = null;
+    selectedInquiryId.value = null;
+    selectedContactDescription.value = description;
+    selectedErpPhone.value = erpPhone || undefined;
+    onUserInfoOpenChat.value = null;
     isUserInfoOpen.value = true;
   };
 
@@ -93,7 +142,12 @@ export const useUserInfoModal = () => {
     isUserInfoOpen,
     activeUser,
     activeTopic,
+    activeInquiry,
+    contactDescription: computed(() => selectedContactDescription.value),
+    erpPhone: computed(() => selectedErpPhone.value),
     openUserInfo,
+    openClientInfo,
+    openCallContactInfo,
     closeUserInfo,
     handleUserInfoOpenChat,
     canOpenUserInfo,

@@ -1,4 +1,5 @@
 import { authedUser } from './useAuth';
+import { isTauri } from '@tauri-apps/api/core';
 import { getConfig } from '../services/useConfig';
 import {
   loadInquiry,
@@ -44,7 +45,7 @@ async function receiveContact(event: MessageEvent): Promise<void> {
         contactId: entry.contactId,
         draft: {
           name: entry.inquiry.contacts.name || entry.inquiry.name,
-          phone: entry.inquiry.contacts.phone || '',
+          phone: entry.phone,
           email: entry.inquiry.contacts.email || ''
         }
       },
@@ -124,21 +125,70 @@ window.addEventListener('message', event => {
   void receiveContact(event);
 });
 
+function contactPage(): URL {
+  const base = getConfig().CHAT_ERP_URL;
+  if (!base) throw new Error('Адрес СЭП не настроен');
+  const url = new URL('contactbase', `${base.replace(/\/+$/, '')}/`);
+  if (
+    !['https:', 'http:'].includes(url.protocol) ||
+    url.username ||
+    url.password
+  )
+    throw new Error('Некорректный адрес СЭП');
+  return url;
+}
+
+async function openHandoff(
+  url: URL,
+  path: string,
+  phone: string,
+  popup: Window | null,
+  contactId?: number
+) {
+  const { token } = await managerRequest<{ token: string }>(path, {
+    contactId,
+    phone
+  });
+  if (!/^[0-9a-f-]{36}$/i.test(token))
+    throw new Error('Не удалось получить ссылку на форму СЭП');
+  url.hash = new URLSearchParams({ managerHandoff: token }).toString();
+  if (popup) {
+    popup.location.replace(url.href);
+  } else {
+    const { openUrl } = await import('@tauri-apps/plugin-opener');
+    await openUrl(url.href);
+  }
+}
+
+export async function openErpPhone(phone: string) {
+  const url = contactPage();
+  const desktop = isTauri();
+  const popup = desktop ? null : window.open('about:blank', '_blank');
+  if (!desktop && !popup)
+    throw new Error('Разрешите открытие вкладки СЭП в браузере');
+  try {
+    await openHandoff(url, 'erp/handoff', phone, popup);
+  } catch (error) {
+    popup?.close();
+    throw error;
+  }
+}
+
 /** Открывает обычную ЕРП; создание происходит только после сохранения её формы. */
 export async function openErpContact(
   inquiry: ManagerInquiry,
-  selectedContactId?: number
+  selectedContactId?: number,
+  callPhone?: string
 ): Promise<ErpContactCandidate[]> {
-  const base = getConfig().CHAT_ERP_URL;
-  if (!base) throw new Error('Адрес СЭП не настроен');
+  const url = contactPage();
   const actorId = authedUser.value?.id;
   if (!actorId) throw new Error('Пользователь не авторизован');
-  const url = new URL('contactbase', `${base.replace(/\/+$/, '')}/`);
-  if (!['https:', 'http:'].includes(url.protocol))
-    throw new Error('Некорректный адрес СЭП');
-  // Окно резервируется в момент клика, до сетевого поиска совпадений.
-  const popup = window.open('about:blank', '_blank');
-  if (!popup) throw new Error('Разрешите открытие вкладки СЭП в браузере');
+  const desktop = isTauri();
+  // Web сохраняет связь с исходной вкладкой после асинхронного поиска.
+  const popup = desktop ? null : window.open('about:blank', '_blank');
+  if (!desktop && !popup)
+    throw new Error('Разрешите открытие вкладки СЭП в браузере');
+  const phone = callPhone?.trim() || inquiry.contacts.phone || '';
   try {
     let contactId =
       selectedContactId || Number(inquiry.erp_contact_id) || undefined;
@@ -147,13 +197,23 @@ export async function openErpContact(
         `inquiries/${inquiry.id}/erp/candidates`
       );
       if (candidates.length > 1 || candidates.some(item => item.ban)) {
-        popup.close();
+        popup?.close();
         return candidates;
       }
       contactId = candidates[0]?.id;
     }
     if (authedUser.value?.id !== actorId)
       throw new Error('Сеанс чата изменился');
+    if (!popup) {
+      await openHandoff(
+        url,
+        `inquiries/${inquiry.id}/erp/handoff`,
+        phone,
+        null,
+        contactId
+      );
+      return [];
+    }
     const requestId = crypto.randomUUID();
     url.searchParams.set('managerContact', requestId);
     url.searchParams.set('managerOrigin', window.location.origin);
@@ -165,6 +225,7 @@ export async function openErpContact(
       origin: url.origin,
       actorId,
       inquiry,
+      phone,
       contactId,
       saving: false,
       cleanup
@@ -173,7 +234,7 @@ export async function openErpContact(
     popup.location.replace(url.href);
     return [];
   } catch (error) {
-    popup.close();
+    popup?.close();
     throw error;
   }
 }

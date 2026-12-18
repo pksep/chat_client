@@ -64,7 +64,7 @@ const summariesByTopic = reactive<Record<string, CallSummaryDto | undefined>>(
 const loadingTopicIds = reactive(new Set<string>());
 const startingRoomIds = reactive(new Set<string>());
 const stoppingRoomIds = reactive(new Set<string>());
-const materialTypingCountsByTopic = reactive<Record<string, number>>({});
+const callMaterialActivities = reactive(new Map<string, Map<symbol, string>>());
 const notifiedRecordingSummaryIds = new Set<string>();
 const activeRecordersByRoom = reactive<
   Record<string, Record<string, CallSummaryRecorderDto>>
@@ -726,36 +726,38 @@ export const generateCallActionList = async (
   }
 };
 
-export const withCallSummaryTyping = async <T>(
-  targetTopicId: string,
+export const withCallMaterialActivity = async <T>(
+  topicId: string,
+  label: string,
   action: () => Promise<T>
 ): Promise<T> => {
-  let trackedTypingTopicId = '';
-
-  if (targetTopicId) {
-    trackedTypingTopicId = targetTopicId;
-    materialTypingCountsByTopic[targetTopicId] =
-      (materialTypingCountsByTopic[targetTopicId] || 0) + 1;
-  }
-
+  if (!topicId) return action();
+  const token = Symbol();
+  if (!callMaterialActivities.has(topicId))
+    callMaterialActivities.set(topicId, new Map());
+  const activities = callMaterialActivities.get(topicId)!;
+  activities.set(token, label);
   try {
     return await action();
   } finally {
-    if (trackedTypingTopicId) {
-      const nextCount =
-        (materialTypingCountsByTopic[trackedTypingTopicId] || 1) - 1;
-      if (nextCount > 0) {
-        materialTypingCountsByTopic[trackedTypingTopicId] = nextCount;
-      } else {
-        delete materialTypingCountsByTopic[trackedTypingTopicId];
-      }
-    }
+    activities.delete(token);
+    if (!activities.size) callMaterialActivities.delete(topicId);
   }
 };
 
+export const withCallSummaryTyping = <T>(
+  topicId: string,
+  action: () => Promise<T>
+): Promise<T> => withCallMaterialActivity(topicId, 'печатает', action);
+
+export function getCallMaterialActivity(topicId?: string | null): string {
+  const activities = topicId && callMaterialActivities.get(topicId);
+  return activities ? Array.from(activities.values()).at(-1) || '' : '';
+}
+
 export const isCallSummaryMaterialTypingInTopic = (
   topicId?: string | null
-): boolean => !!topicId && (materialTypingCountsByTopic[topicId] || 0) > 0;
+): boolean => Boolean(getCallMaterialActivity(topicId));
 
 const escapeCallSummaryMessageHtml = (value: string): string =>
   value

@@ -122,6 +122,19 @@
         </Tooltip>
       </button>
 
+      <UserProfile
+        v-else-if="isCallTopicRoute && callContactUser"
+        class="chat__header-profile user-profile--interactive"
+        :user="callContactUser"
+        :description="callContactDescription"
+        :typing-label="callTopicTypingLabel || undefined"
+        role="button"
+        tabindex="0"
+        :data-testid="`${props.dataTestid}-Header-CallContact`"
+        @click.stop="openSelectedCallContact"
+        @keydown.enter.prevent="openSelectedCallContact"
+        @keydown.space.prevent="openSelectedCallContact"
+      />
       <div
         v-else-if="isCallTopicRoute"
         class="user-profile chat__header-profile chat__header-call-topic"
@@ -553,6 +566,7 @@ import {
 import { isTauri } from '@tauri-apps/api/core';
 import {
   useManagerInquiries,
+  loadInquiry,
   clientUser,
   clientPlatform,
   isClientTopic
@@ -684,7 +698,15 @@ import {
 import { isFavoriteTopic } from '../../utils/favorite-topic';
 import { isCallTopic } from '../../utils/call-topic';
 import {
-  isCallSummaryMaterialTypingInTopic,
+  localPbxPreview,
+  localPbxPreviewTopic,
+  previewCallPhone
+} from '../Calls/pbx-local-preview';
+import { useChatAccess } from '../../composables/useChatAccess';
+import { getExternalCallForTopic } from '../../services/useExternalCalls';
+import { useCallBot } from '../../services/useCallBot';
+import {
+  getCallMaterialActivity,
   ensureCallSummaryEvents
 } from '../../services/useCallSummaries';
 
@@ -716,7 +738,8 @@ function preloadAiInfo(): void {
 }
 
 const { getSelectedTopic } = useTopics();
-const { openUserInfo, canOpenUserInfo } = useUserInfoModal();
+const { openUserInfo, openClientInfo, openCallContactInfo, canOpenUserInfo } =
+  useUserInfoModal();
 const { isOpen, position, openActivePopover, closeActivePopover } =
   useContextMenu();
 
@@ -813,7 +836,7 @@ const currentTopic = computed(() =>
   route.value.id ? getSelectedTopic(route.value.id) : undefined
 );
 
-const { byTopic: clientInquiries } = useManagerInquiries();
+const { byTopic: clientInquiries, inquiries } = useManagerInquiries();
 const clientInquiry = computed(() =>
   clientInquiries.value.get(currentTopic.value?.id || '')
 );
@@ -851,6 +874,106 @@ const headerDmUser = computed<IUser | undefined>(() => {
 const isCallTopicRoute = computed(
   () => route.value.type === RouteTypes.CALL || isCallTopic(currentTopic.value)
 );
+const { access: previewChatAccess } = useChatAccess();
+const isPreviewCallHeader = computed(
+  () =>
+    localPbxPreview &&
+    previewChatAccess.value.client &&
+    route.value.type === RouteTypes.CALL &&
+    route.value.id === localPbxPreviewTopic
+);
+const { selectedCall } = useCallBot();
+const displayedCall = computed(() =>
+  selectedCall.value?.topicId === route.value.id ? selectedCall.value : null
+);
+const callSourceTopic = computed(() => {
+  const id = displayedCall.value?.sourceTopicId;
+  return id ? getSelectedTopic(id) : undefined;
+});
+const externalCall = computed(() =>
+  getExternalCallForTopic(route.value.id || '', currentTopic.value)
+);
+const callClientInquiry = computed(() => {
+  if (!previewChatAccess.value.client) return undefined;
+  const id = externalCall.value?.inquiryId;
+  if (id) return inquiries.value.find(inquiry => inquiry.id === id);
+  const sourceId = displayedCall.value?.sourceTopicId;
+  return sourceId ? clientInquiries.value.get(sourceId) : undefined;
+});
+let pendingCallInquiry: { id: string; load: Promise<unknown> } | undefined;
+function ensureCallInquiry() {
+  const id = externalCall.value?.inquiryId;
+  if (!id || callClientInquiry.value || !previewChatAccess.value.client) return;
+  if (pendingCallInquiry?.id === id) return pendingCallInquiry.load;
+  const load = loadInquiry(id)
+    .catch(() => undefined)
+    .finally(() => {
+      if (pendingCallInquiry?.load === load) pendingCallInquiry = undefined;
+    });
+  pendingCallInquiry = { id, load };
+  return load;
+}
+watch(
+  [() => externalCall.value?.inquiryId, () => previewChatAccess.value.client],
+  () => {
+    void ensureCallInquiry();
+  },
+  { immediate: true }
+);
+
+const callContactUser = computed<IUser | undefined>(() => {
+  if (callClientInquiry.value) return clientUser(callClientInquiry.value);
+  if (callSourceTopic.value?.user) return callSourceTopic.value.user;
+  const name = isPreviewCallHeader.value
+    ? 'Тестовый клиент'
+    : externalCall.value
+      ? externalCall.value.number || 'Скрытый номер'
+      : displayedCall.value?.displayName;
+  if (!name) return undefined;
+  return {
+    id: '',
+    initials: name,
+    nickname: '',
+    avatarUrl: displayedCall.value?.avatarUrl ?? null,
+    isExternal: true,
+    lastOnline: null,
+    deletedAt: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0)
+  };
+});
+
+const callContactDescription = computed(() => {
+  if (callTopicTypingLabel.value) return undefined;
+  if (callClientInquiry.value) return clientPlatform(callClientInquiry.value);
+  if (isPreviewCallHeader.value) return previewCallPhone;
+  if (externalCall.value)
+    return externalCall.value.direction === 1
+      ? 'Входящий звонок'
+      : 'Исходящий звонок';
+  return callSourceTopic.value?.user ? undefined : displayedCall.value?.title;
+});
+
+async function openSelectedCallContact() {
+  const topicId = route.value.id;
+  await ensureCallInquiry();
+  if (route.value.id !== topicId || !callContactUser.value) return;
+  if (callClientInquiry.value) {
+    openClientInfo(callClientInquiry.value, externalCall.value?.number);
+  } else if (callSourceTopic.value?.user) {
+    openUserInfo(callSourceTopic.value.user, callSourceTopic.value);
+  } else {
+    openCallContactInfo(
+      callContactUser.value,
+      externalCall.value?.number ||
+        (isPreviewCallHeader.value
+          ? previewCallPhone
+          : callContactDescription.value || ''),
+      externalCall.value?.number ||
+        (isPreviewCallHeader.value ? previewCallPhone : undefined)
+    );
+  }
+}
 const canOrganizeHeaderTopic = computed(
   () =>
     !!currentTopic.value &&
@@ -949,7 +1072,9 @@ const headerTypingLabel = computed(() =>
   getTopicActivityLabel(currentTopic.value, currentTypingUsers.value)
 );
 const callTopicTypingLabel = computed(() =>
-  isCallSummaryMaterialTypingInTopic(currentTopic.value?.id) ? 'печатает' : ''
+  isCallTopicRoute.value
+    ? getCallMaterialActivity(route.value.id) || headerTypingLabel.value
+    : ''
 );
 const activeCallTopic = computed(() =>
   activeCallTopicId.value ? getSelectedTopic(activeCallTopicId.value) : null
@@ -1496,7 +1621,7 @@ const handleUserProfileClick = (): void => {
 
 const handleClickHeader = async (): Promise<void> => {
   if (clientInquiry.value) {
-    openUserInfo(clientUser(clientInquiry.value), currentTopic.value);
+    openClientInfo(clientInquiry.value);
     return;
   }
   if (isExternalInquiry.value) return;

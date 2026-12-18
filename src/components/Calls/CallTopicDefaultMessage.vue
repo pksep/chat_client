@@ -1,20 +1,38 @@
 <template>
   <div
-    v-if="callTopicMeta && shouldRenderMessage"
+    v-if="props.preview || (callTopicMeta && shouldRenderMessage)"
     class="call-topic-default-message"
     :data-testid="`${props.dataTestid}-Container`"
   >
     <div class="top-element">
       <div class="date-divider">
-        <span>{{ dividerLabel }}</span>
+        <span>{{ props.preview?.date || dividerLabel }}</span>
       </div>
     </div>
 
     <article class="call-topic-default-message__bubble">
-      <p class="call-topic-default-message__title">{{ titleText }}</p>
-      <p v-if="statusText">{{ statusText }}</p>
-      <p v-if="hasRecording">Вы можете выбрать доступное действие из меню.</p>
-      <time class="call-topic-default-message__time">{{ timeLabel }}</time>
+      <p class="call-topic-default-message__title">
+        {{ props.preview?.title || titleText }}
+      </p>
+      <p v-if="props.preview || statusText">
+        {{
+          props.preview
+            ? props.preview.hasRecording === false
+              ? 'Запись звонка не найдена.'
+              : 'Запись звонка найдена.'
+            : statusText
+        }}
+      </p>
+      <p
+        v-if="
+          props.preview ? props.preview.hasRecording !== false : hasRecording
+        "
+      >
+        Вы можете выбрать доступное действие из меню.
+      </p>
+      <time class="call-topic-default-message__time">{{
+        props.preview?.time || timeLabel
+      }}</time>
     </article>
   </div>
 </template>
@@ -36,7 +54,13 @@ import { parseCallTopicDescription } from '../../utils/call-topic';
 
 const props = withDefaults(
   defineProps<{
-    topic: ITopic;
+    topic?: ITopic;
+    preview?: {
+      title: string;
+      date: string;
+      time: string;
+      hasRecording?: boolean;
+    };
     dataTestid?: string;
   }>(),
   {
@@ -50,10 +74,10 @@ const isLoadingSummary = ref(false);
 let summaryLoadToken = 0;
 
 const callTopicMeta = computed(() =>
-  parseCallTopicDescription(props.topic.group?.description)
+  parseCallTopicDescription(props.topic?.group?.description)
 );
 const selectedCallForTopic = computed(() =>
-  selectedCall.value?.topicId === props.topic.id ? selectedCall.value : null
+  selectedCall.value?.topicId === props.topic?.id ? selectedCall.value : null
 );
 const selectedCallSummary = computed(
   () => selectedCallForTopic.value?.callSummary || null
@@ -118,7 +142,7 @@ const hydrateSummary = async (): Promise<void> => {
   const roomId = callTopicMeta.value?.roomId || null;
   summary.value = selectedCallSummary.value;
 
-  if (!props.topic.id || !roomId) {
+  if (props.preview || !props.topic?.id || !roomId) {
     return;
   }
 
@@ -137,8 +161,8 @@ const hydrateSummary = async (): Promise<void> => {
 
 watch(
   () => [
-    props.topic.id,
-    props.topic.group?.description,
+    props.topic?.id,
+    props.topic?.group?.description,
     selectedCall.value?.messageId,
     selectedCallSummary.value?.id
   ],

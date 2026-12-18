@@ -7,7 +7,11 @@
       type="button"
       class="call-topic-actions__button"
       :disabled="isActionPending || !canUseTranscriptActions"
-      @click="handleSendSummary"
+      @click="
+        props.external
+          ? runExternalAction('генерируем текст', props.external.summary)
+          : handleSendSummary()
+      "
     >
       <span
         class="call-topic-actions__icon call-topic-actions__icon--file-text"
@@ -19,7 +23,14 @@
       type="button"
       class="call-topic-actions__button"
       :disabled="isActionPending || !canUseTranscriptActions"
-      @click="handleDownloadTranscript"
+      @click="
+        props.external
+          ? runExternalAction(
+              'скачиваем транскрибацию',
+              props.external.transcript
+            )
+          : handleDownloadTranscript()
+      "
     >
       <span
         class="call-topic-actions__icon call-topic-actions__icon--download"
@@ -30,20 +41,32 @@
     <button
       type="button"
       class="call-topic-actions__button"
-      disabled
-      @click="handleDownloadVideo"
+      :disabled="
+        isActionPending || !props.external || props.external.available === false
+      "
+      @click="
+        props.external
+          ? runExternalAction('скачиваем аудиозапись', props.external.audio)
+          : handleDownloadVideo()
+      "
     >
       <span
         class="call-topic-actions__icon call-topic-actions__icon--download"
         aria-hidden="true"
       />
-      <span>Скачать видео-запись</span>
+      <span>{{
+        props.external ? 'Скачать аудиозапись' : 'Скачать видео-запись'
+      }}</span>
     </button>
     <button
       type="button"
       class="call-topic-actions__button"
       :disabled="isActionPending || !canUseTranscriptActions"
-      @click="handleSendActionList"
+      @click="
+        props.external
+          ? runExternalAction('генерируем текст', props.external.actions)
+          : handleSendActionList()
+      "
     >
       <span
         class="call-topic-actions__icon call-topic-actions__icon--list"
@@ -65,7 +88,7 @@ import {
   sendGeneratedCallActionListToChat,
   sendGeneratedCallSummaryBriefToChat,
   type CallSummaryDto,
-  withCallSummaryTyping
+  withCallMaterialActivity
 } from '../../services/useCallSummaries';
 import { showErrorNotification } from '../../composables/useNotifications';
 import { parseCallTopicDescription } from '../../utils/call-topic';
@@ -76,6 +99,13 @@ const props = withDefaults(
     topicId?: string;
     roomId?: string | null;
     dataTestid?: string;
+    external?: {
+      available?: boolean;
+      summary: () => void | Promise<void>;
+      transcript: () => void | Promise<void>;
+      audio: () => void | Promise<void>;
+      actions: () => void | Promise<void>;
+    };
   }>(),
   {
     dataTestid: 'CallTopicActions'
@@ -100,8 +130,28 @@ const summaryRoomId = computed(
 );
 
 const canUseTranscriptActions = computed(() =>
-  Boolean(summary.value?.transcript || summary.value?.hasTranscript)
+  props.external
+    ? props.external.available !== false
+    : Boolean(summary.value?.transcript || summary.value?.hasTranscript)
 );
+
+async function runExternalAction(
+  label: string,
+  action: () => void | Promise<void>
+) {
+  isActionPending.value = true;
+  try {
+    await withCallMaterialActivity(summaryTopicId.value, label, async () => {
+      await action();
+    });
+  } catch (error) {
+    showErrorNotification(
+      error instanceof Error ? error.message : 'Материалы звонка недоступны'
+    );
+  } finally {
+    isActionPending.value = false;
+  }
+}
 
 const hydrateSummary = async (): Promise<void> => {
   const token = ++summaryLoadToken;
@@ -109,7 +159,7 @@ const hydrateSummary = async (): Promise<void> => {
   const topicId = summaryTopicId.value;
   summary.value = null;
 
-  if (!topicId) {
+  if (props.external || !topicId) {
     return;
   }
 
@@ -155,6 +205,7 @@ const ensureReadySummary = async (
 };
 
 const runSummaryAction = async (
+  label: string,
   action: (
     readySummary: CallSummaryDto,
     context: SummaryActionContext
@@ -167,20 +218,22 @@ const runSummaryAction = async (
   const context = getSummaryActionContext();
   isActionPending.value = true;
   try {
-    const readySummary = await ensureReadySummary(context);
-    if (!readySummary || !isSummaryForContext(readySummary, context)) {
-      showErrorNotification('Запись звонка не найдена');
-      return;
-    }
+    await withCallMaterialActivity(context.topicId, label, async () => {
+      const readySummary = await ensureReadySummary(context);
+      if (!readySummary || !isSummaryForContext(readySummary, context)) {
+        showErrorNotification('Запись звонка не найдена');
+        return;
+      }
 
-    await action(readySummary, context);
+      await action(readySummary, context);
+    });
   } finally {
     isActionPending.value = false;
   }
 };
 
 const handleSendSummary = (): void => {
-  void runSummaryAction(async (readySummary, context) => {
+  void runSummaryAction('генерируем текст', async (readySummary, context) => {
     if (!readySummary.transcript && !readySummary.hasTranscript) {
       showErrorNotification('Краткое содержание ещё не готово');
       return false;
@@ -195,32 +248,33 @@ const handleSendSummary = (): void => {
       return false;
     }
 
-    return withCallSummaryTyping(context.topicId, () =>
-      sendGeneratedCallSummaryBriefToChat(readySummary, context.topicId)
-    );
+    return sendGeneratedCallSummaryBriefToChat(readySummary, context.topicId);
   });
 };
 
 const handleDownloadTranscript = (): void => {
-  void runSummaryAction(async (readySummary, context) => {
-    const summaryWithTranscript = readySummary.transcript
-      ? readySummary
-      : await ensureReadySummary(context, { requireTranscript: true });
+  void runSummaryAction(
+    'скачиваем транскрибацию',
+    async (readySummary, context) => {
+      const summaryWithTranscript = readySummary.transcript
+        ? readySummary
+        : await ensureReadySummary(context, { requireTranscript: true });
 
-    if (
-      !summaryWithTranscript?.transcript ||
-      !isSummaryForContext(summaryWithTranscript, context)
-    ) {
-      showErrorNotification('Транскрибация ещё не готова');
-      return false;
+      if (
+        !summaryWithTranscript?.transcript ||
+        !isSummaryForContext(summaryWithTranscript, context)
+      ) {
+        showErrorNotification('Транскрибация ещё не готова');
+        return false;
+      }
+
+      return downloadCallTranscript(summaryWithTranscript);
     }
-
-    return downloadCallTranscript(summaryWithTranscript);
-  });
+  );
 };
 
 const handleDownloadVideo = (): void => {
-  void runSummaryAction(async readySummary => {
+  void runSummaryAction('скачиваем видеозапись', async readySummary => {
     if (!readySummary.videoAvailable) {
       showErrorNotification('Видео-запись для этого звонка недоступна');
       return false;
@@ -231,7 +285,7 @@ const handleDownloadVideo = (): void => {
 };
 
 const handleSendActionList = (): void => {
-  void runSummaryAction(async (readySummary, context) => {
+  void runSummaryAction('генерируем текст', async (readySummary, context) => {
     if (!readySummary.transcript && !readySummary.hasTranscript) {
       showErrorNotification('Список действий ещё не готов');
       return false;
@@ -246,9 +300,7 @@ const handleSendActionList = (): void => {
       return false;
     }
 
-    return withCallSummaryTyping(context.topicId, () =>
-      sendGeneratedCallActionListToChat(readySummary, context.topicId)
-    );
+    return sendGeneratedCallActionListToChat(readySummary, context.topicId);
   });
 };
 
