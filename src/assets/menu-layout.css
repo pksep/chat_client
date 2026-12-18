@@ -66,6 +66,11 @@
 }
 
 @media screen and (width > 768px) {
+  .menu:not(.menu--collapse) .menu__start:has(> .calls-page) {
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+  }
+
   .menu:not(.menu--collapse) .calls-page__content {
     padding-inline: var(--menu-section-content-inset) 0;
   }

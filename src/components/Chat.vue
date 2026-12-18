@@ -45,20 +45,26 @@
           {
             'chat__mobile-route-view--call': route.type === RouteTypes.CALL,
             'chat__mobile-route-view--content-deferred':
-              !isMobileMessageContentReady
+              !isMobileMessageContentReady && !isLocalPbxPreviewRoute
           }
         ]"
       >
         <PinnedMessages
-          v-if="shouldShowPinnedMessages"
+          v-if="!isLocalPbxPreviewRoute && shouldShowPinnedMessages"
           :topic-id="pinnedMessagesTopicId"
           :viewport-snapshot="messageViewportSnapshot"
           :inert="isPinnedListOpen || undefined"
           @unmount-set-selected-message="scrollToMessage"
         />
         <MessageList
-          v-if="isMobileMessageListMounted"
+          v-if="
+            isLocalPbxPreviewRoute
+              ? chatAccess.client
+              : isMobileMessageListMounted
+          "
+          :key="isLocalPbxPreviewRoute ? localPbxPreviewTopic : 'messages'"
           ref="messageListRef"
+          :local-call-preview="isLocalPbxPreviewRoute"
           :defer-content-render="false"
           :suspended="isPinnedListOpen"
           :baseUrl="props.baseUrl"
@@ -74,15 +80,17 @@
 
     <template v-if="!isAiRoute && !isMobile">
       <PinnedMessages
-        v-if="shouldShowPinnedMessages"
+        v-if="!isLocalPbxPreviewRoute && shouldShowPinnedMessages"
         :topic-id="pinnedMessagesTopicId"
         :viewport-snapshot="messageViewportSnapshot"
         :inert="isPinnedListOpen || undefined"
         @unmount-set-selected-message="scrollToMessage"
       />
       <MessageList
-        v-if="hasActiveChatRoute"
+        v-if="isLocalPbxPreviewRoute ? chatAccess.client : hasActiveChatRoute"
+        :key="isLocalPbxPreviewRoute ? localPbxPreviewTopic : 'messages'"
         ref="messageListRef"
+        :local-call-preview="isLocalPbxPreviewRoute"
         :suspended="isPinnedListOpen"
         :baseUrl="props.baseUrl"
         :contact="props.contact"
@@ -91,7 +99,7 @@
         @viewport-snapshot-change="handleViewportSnapshotChange"
         @rendered-topic-change="handleRenderedTopicChange"
       />
-      <div class="chat__unselected-topic" v-else>
+      <div v-else class="chat__unselected-topic">
         <UnselectedTopicIcon />
         <p>Выберите чат</p>
       </div>
@@ -127,7 +135,14 @@ import ContactListMobile from './ContactList/MobileList.vue';
 import type { IMessageListProps } from './interfaces/message-list';
 import { MAX_W_MD } from '../utils/constants';
 import { useUrlWatcher } from '../composables/navigation';
-import { RouteTypes } from '../composables/navigation/useUrlRouting';
+import {
+  navigateToCallsList,
+  RouteTypes
+} from '../composables/navigation/useUrlRouting';
+import {
+  localPbxPreview,
+  localPbxPreviewTopic
+} from './Calls/pbx-local-preview';
 import { getAuthUser } from '../composables/useAuth';
 import PinnedMessages from './Messages/PinnedMessages.vue';
 import type {
@@ -177,6 +192,12 @@ const messageListRef = useTemplateRef<any>('messageListRef');
 const aiAssistantRef = useTemplateRef<any>('aiAssistantRef');
 
 const route = useUrlWatcher();
+const isLocalPbxPreviewRoute = computed(
+  () =>
+    localPbxPreview &&
+    route.value.type === RouteTypes.CALL &&
+    route.value.id === localPbxPreviewTopic
+);
 const { mediaViewer, mediaViewerOpen, closeMediaViewer } =
   provideConversationMediaViewer();
 useBackButtonHandler(
@@ -201,6 +222,13 @@ watch(() => authUser.value?.id, closePinnedMessagesView);
 onBeforeUnmount(closePinnedMessagesView);
 const { setActiveSection } = useChatMenu();
 const { access: chatAccess, ready: isChatAccessReady } = useChatAccess();
+watch(
+  [isLocalPbxPreviewRoute, isChatAccessReady, () => chatAccess.value.client],
+  ([preview, ready, allowed]) => {
+    if (preview && ready && !allowed) navigateToCallsList();
+  },
+  { immediate: true }
+);
 const activeChatRouteKey = computed(() =>
   route.value.type === RouteTypes.AI ? RouteTypes.AI : route.value.id
 );
@@ -521,7 +549,7 @@ watch(activeChatRouteKey, (topicId, previousTopicId) => {
     return;
   }
 
-  prepareMobileMessageRoute(topicId);
+  if (!isLocalPbxPreviewRoute.value) prepareMobileMessageRoute(topicId);
 });
 
 watch(

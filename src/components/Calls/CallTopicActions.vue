@@ -7,7 +7,11 @@
       type="button"
       class="call-topic-actions__button"
       :disabled="isActionPending || !canUseTranscriptActions"
-      @click="handleSendSummary"
+      @click="
+        props.external
+          ? runExternalAction(props.external.summary)
+          : handleSendSummary()
+      "
     >
       <span
         class="call-topic-actions__icon call-topic-actions__icon--file-text"
@@ -19,7 +23,11 @@
       type="button"
       class="call-topic-actions__button"
       :disabled="isActionPending || !canUseTranscriptActions"
-      @click="handleDownloadTranscript"
+      @click="
+        props.external
+          ? runExternalAction(props.external.transcript)
+          : handleDownloadTranscript()
+      "
     >
       <span
         class="call-topic-actions__icon call-topic-actions__icon--download"
@@ -30,20 +38,32 @@
     <button
       type="button"
       class="call-topic-actions__button"
-      disabled
-      @click="handleDownloadVideo"
+      :disabled="
+        isActionPending || !props.external || props.external.available === false
+      "
+      @click="
+        props.external
+          ? runExternalAction(props.external.audio)
+          : handleDownloadVideo()
+      "
     >
       <span
         class="call-topic-actions__icon call-topic-actions__icon--download"
         aria-hidden="true"
       />
-      <span>Скачать видео-запись</span>
+      <span>{{
+        props.external ? 'Скачать аудиозапись' : 'Скачать видео-запись'
+      }}</span>
     </button>
     <button
       type="button"
       class="call-topic-actions__button"
       :disabled="isActionPending || !canUseTranscriptActions"
-      @click="handleSendActionList"
+      @click="
+        props.external
+          ? runExternalAction(props.external.actions)
+          : handleSendActionList()
+      "
     >
       <span
         class="call-topic-actions__icon call-topic-actions__icon--list"
@@ -76,6 +96,13 @@ const props = withDefaults(
     topicId?: string;
     roomId?: string | null;
     dataTestid?: string;
+    external?: {
+      available?: boolean;
+      summary: () => void | Promise<void>;
+      transcript: () => void | Promise<void>;
+      audio: () => void | Promise<void>;
+      actions: () => void | Promise<void>;
+    };
   }>(),
   {
     dataTestid: 'CallTopicActions'
@@ -100,8 +127,23 @@ const summaryRoomId = computed(
 );
 
 const canUseTranscriptActions = computed(() =>
-  Boolean(summary.value?.transcript || summary.value?.hasTranscript)
+  props.external
+    ? props.external.available !== false
+    : Boolean(summary.value?.transcript || summary.value?.hasTranscript)
 );
+
+async function runExternalAction(action: () => void | Promise<void>) {
+  isActionPending.value = true;
+  try {
+    await action();
+  } catch (error) {
+    showErrorNotification(
+      error instanceof Error ? error.message : 'Материалы звонка недоступны'
+    );
+  } finally {
+    isActionPending.value = false;
+  }
+}
 
 const hydrateSummary = async (): Promise<void> => {
   const token = ++summaryLoadToken;
@@ -109,7 +151,7 @@ const hydrateSummary = async (): Promise<void> => {
   const topicId = summaryTopicId.value;
   summary.value = null;
 
-  if (!topicId) {
+  if (props.external || !topicId) {
     return;
   }
 

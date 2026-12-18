@@ -179,6 +179,7 @@
         </Button>
 
         <Button
+          v-if="!previewMessages"
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
           @click.stop="handleOpenForwardModal"
@@ -222,6 +223,7 @@
         </Button>
 
         <Button
+          v-if="!previewMessages"
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
           @click.stop="handlePinMessage"
@@ -232,6 +234,7 @@
         </Button>
 
         <Button
+          v-if="!previewMessages"
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
           @click.stop="handleSelectMessage"
@@ -370,12 +373,17 @@ import {
 } from '../../composables/useBackButton';
 import {
   computed,
+  inject,
   nextTick,
   onBeforeUnmount,
   ref,
   shallowRef,
   watch
 } from 'vue';
+import {
+  previewCallMessagesKey,
+  togglePreviewReaction
+} from '../Calls/pbx-local-preview';
 import {
   Button,
   ButtonTypeEnum,
@@ -463,6 +471,7 @@ const props = withDefaults(defineProps<IMessageContextMenu>(), {
   dataTestid: 'MessageContextMenu'
 });
 const { openUserInfo } = useUserInfoModal();
+const previewMessages = inject(previewCallMessagesKey, null);
 
 const emits = defineEmits([
   'unmount-edit-message-id',
@@ -476,6 +485,7 @@ const emits = defineEmits([
 const quickReactonList = computed(() => ['❤️', '🔥', '👍', '😂', '👌', '😭']);
 const { state: isMobile } = useResizeState(MAX_W_MD);
 const messages = computed(() => {
+  if (previewMessages) return previewMessages.value;
   if (!props.topicId) return [];
   const loaded = getMessagesByTopicId(props.topicId);
   if (!props.pinListMode) return loaded;
@@ -1048,6 +1058,14 @@ const handleCloseForwardModal = () => {
 };
 
 const handleDeleteMessage = async (): Promise<void> => {
+  if (previewMessages) {
+    previewMessages.value = previewMessages.value.filter(
+      message => message.id !== props.messageId
+    );
+    handleCloseDeleteModal();
+    return;
+  }
+
   if (isSelectionContextMenu.value) {
     if (!isAllDeletableSelectedMessages.value) {
       handleCloseDeleteModal();
@@ -1166,11 +1184,20 @@ const handleCancelSelection = () => {
 };
 
 const handleReactMessage = (emoji: string) => {
-  setReactionMessage({
-    messageId: props.messageId,
-    emoji,
-    topicId: props.topicId
-  });
+  if (previewMessages) {
+    togglePreviewReaction(
+      previewMessages,
+      props.messageId,
+      getAuthUser()?.id || '',
+      emoji
+    );
+  } else {
+    setReactionMessage({
+      messageId: props.messageId,
+      emoji,
+      topicId: props.topicId
+    });
+  }
   handleClosePopover();
 };
 

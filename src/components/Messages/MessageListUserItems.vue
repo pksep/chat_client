@@ -187,6 +187,7 @@ interface Props {
   unreadMarkerMessageId?: string | null;
   navigationAnchorMessageId?: string;
   animationsPaused?: boolean;
+  precedingDate?: string;
 }
 
 type RenderItem =
@@ -720,7 +721,10 @@ const renderItems = computed<RenderItem[]>(() => {
       });
     }
 
-    if (isNewDate(index)) {
+    if (
+      isNewDate(index) &&
+      (index > 0 || getCachedMessageDay(message) !== props.precedingDate)
+    ) {
       items.push({
         kind: 'date',
         key: `date-${message.id || index}`,

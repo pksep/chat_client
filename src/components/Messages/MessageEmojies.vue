@@ -106,7 +106,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import {
+  previewCallMessagesKey,
+  togglePreviewReaction
+} from '../Calls/pbx-local-preview';
 import { Reaction } from '@pksep/zod-shared-chat';
 import { setReactionMessage } from '../../services/useChat';
 import { useUrlWatcher } from '../../composables/navigation';
@@ -126,6 +130,7 @@ const LONG_PRESS_DELAY_MS = 450;
 const VIEWPORT_OFFSET_PX = 8;
 
 const props = defineProps<{ reactions: Reaction[] }>();
+const previewMessages = inject(previewCallMessagesKey, null);
 
 const currentUserId = computed(() => getAuthUser()?.id || '');
 
@@ -336,12 +341,21 @@ const handleToggleEmoji = (messageReaction: MessageReactions) => {
     return;
   }
 
-  setReactionMessage({
-    messageId: messageReaction.messageId,
-    emoji: messageReaction.text,
-    topicId: route.value.id
-  });
+  toggleMessageReaction(messageReaction.messageId, messageReaction.text);
 };
+
+function toggleMessageReaction(messageId: string, emoji: string) {
+  if (previewMessages) {
+    togglePreviewReaction(
+      previewMessages,
+      messageId,
+      currentUserId.value,
+      emoji
+    );
+    return;
+  }
+  void setReactionMessage({ messageId, emoji, topicId: route.value.id });
+}
 
 const handleOpenReactionDetails = (event: MouseEvent) => {
   event.preventDefault();
@@ -382,11 +396,7 @@ const handleReactionDetailsItemClick = (reaction: ReactionDetailsItem) => {
   }
 
   closeReactionDetails();
-  setReactionMessage({
-    messageId: reaction.messageId,
-    emoji: reaction.emoji,
-    topicId: route.value.id
-  });
+  toggleMessageReaction(reaction.messageId, reaction.emoji);
 };
 
 onBeforeUnmount(() => {

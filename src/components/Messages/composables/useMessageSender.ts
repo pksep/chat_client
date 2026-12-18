@@ -1774,6 +1774,9 @@ export function useMessageSender(
     const callTopicButtonAction = getCallTopicButtonAction(callTopicPromptText);
     const shouldHandleCallTopicPrompt =
       routeType === RouteTypes.CALL &&
+      !parseCallTopicDescription(
+        getSelectedTopic(topicId)?.group?.description
+      )?.roomId.startsWith('telphin:') &&
       !!callTopicPromptText &&
       !hasAttachments &&
       !hasForwardMessages &&

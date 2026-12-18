@@ -154,7 +154,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import {
+  previewCallMessagesKey,
+  togglePreviewReaction
+} from '../Calls/pbx-local-preview';
 import { isIosWeb } from '../../utils/ios-pwa-viewport';
 import { Capacitor } from '@capacitor/core';
 import { Checkbox, CheckboxCircularEnum } from '@pksep/yui';
@@ -549,6 +553,8 @@ const setSliderElement = async (
   isSliderOpen.value = true;
 };
 
+const previewMessages = inject(previewCallMessagesKey, null);
+
 const handleContextMenu = (event: MouseEvent) => {
   if (!props.messageId) return;
   if (isMessageSelectionModeForTopic(props.topicId) && !props.isSelected) {
@@ -644,6 +650,16 @@ const handleDoubleTap = (event: MouseEvent): void => {
   );
 
   if (hasOwnHeartReaction) {
+    return;
+  }
+
+  if (previewMessages) {
+    togglePreviewReaction(
+      previewMessages,
+      props.messageId,
+      props.authUserId || '',
+      '❤️'
+    );
     return;
   }
 
