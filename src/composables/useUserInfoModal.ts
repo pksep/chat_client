@@ -16,6 +16,7 @@ const selectedUser = ref<IUser | null>(null);
 const selectedTopic = ref<ITopic | null>(null);
 const selectedInquiryId = ref<string | null>(null);
 const selectedContactDescription = ref<string>();
+const selectedExternalCallContact = ref(false);
 const selectedErpPhone = ref<string>();
 const onUserInfoOpenChat = ref<(() => void) | null>(null);
 
@@ -95,6 +96,7 @@ export const useUserInfoModal = () => {
     selectedTopic.value = topic || null;
     selectedInquiryId.value = null;
     selectedContactDescription.value = undefined;
+    selectedExternalCallContact.value = false;
     selectedErpPhone.value = undefined;
     onUserInfoOpenChat.value = onOpenChat || null;
     isUserInfoOpen.value = true;
@@ -108,6 +110,7 @@ export const useUserInfoModal = () => {
     selectedTopic.value = null;
     selectedInquiryId.value = inquiry.id;
     selectedContactDescription.value = undefined;
+    selectedExternalCallContact.value = false;
     selectedErpPhone.value = erpPhone || undefined;
     onUserInfoOpenChat.value = null;
     isUserInfoOpen.value = true;
@@ -116,12 +119,14 @@ export const useUserInfoModal = () => {
   const openCallContactInfo = (
     user: IUser,
     description: string,
-    erpPhone?: string | null
+    erpPhone?: string | null,
+    external = false
   ): void => {
     selectedUser.value = user;
     selectedTopic.value = null;
     selectedInquiryId.value = null;
     selectedContactDescription.value = description;
+    selectedExternalCallContact.value = external;
     selectedErpPhone.value = erpPhone || undefined;
     onUserInfoOpenChat.value = null;
     isUserInfoOpen.value = true;
@@ -144,6 +149,7 @@ export const useUserInfoModal = () => {
     activeTopic,
     activeInquiry,
     contactDescription: computed(() => selectedContactDescription.value),
+    externalCallContact: computed(() => selectedExternalCallContact.value),
     erpPhone: computed(() => selectedErpPhone.value),
     openUserInfo,
     openClientInfo,

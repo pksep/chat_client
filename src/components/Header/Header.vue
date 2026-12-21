@@ -923,7 +923,12 @@ watch(
 
 const callContactUser = computed<IUser | undefined>(() => {
   if (callClientInquiry.value) return clientUser(callClientInquiry.value);
-  if (callSourceTopic.value?.user) return callSourceTopic.value.user;
+  if (
+    !externalCall.value &&
+    !isPreviewCallHeader.value &&
+    callSourceTopic.value?.user
+  )
+    return callSourceTopic.value.user;
   const name = isPreviewCallHeader.value
     ? 'Тестовый клиент'
     : externalCall.value
@@ -957,21 +962,24 @@ const callContactDescription = computed(() => {
 async function openSelectedCallContact() {
   const topicId = route.value.id;
   await ensureCallInquiry();
-  if (route.value.id !== topicId || !callContactUser.value) return;
+  const user = callContactUser.value;
+  if (route.value.id !== topicId || !user) return;
   if (callClientInquiry.value) {
     openClientInfo(callClientInquiry.value, externalCall.value?.number);
+  } else if (externalCall.value || isPreviewCallHeader.value) {
+    const phone = isPreviewCallHeader.value
+      ? previewCallPhone
+      : externalCall.value?.number;
+    openCallContactInfo(
+      user,
+      phone === user.initials ? '' : phone || '',
+      phone,
+      true
+    );
   } else if (callSourceTopic.value?.user) {
     openUserInfo(callSourceTopic.value.user, callSourceTopic.value);
   } else {
-    openCallContactInfo(
-      callContactUser.value,
-      externalCall.value?.number ||
-        (isPreviewCallHeader.value
-          ? previewCallPhone
-          : callContactDescription.value || ''),
-      externalCall.value?.number ||
-        (isPreviewCallHeader.value ? previewCallPhone : undefined)
-    );
+    openCallContactInfo(user, callContactDescription.value || '');
   }
 }
 const canOrganizeHeaderTopic = computed(

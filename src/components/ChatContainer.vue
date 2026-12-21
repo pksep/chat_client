@@ -97,6 +97,7 @@
           :topic="activeTopic"
           :inquiry="activeInquiry"
           :contact-description="contactDescription"
+          :external-call-contact="externalCallContact"
           :erp-phone="erpPhone"
           :open="isUserInfoOpen"
           show-header
@@ -137,6 +138,7 @@
         :topic="activeTopic"
         :inquiry="activeInquiry"
         :contact-description="contactDescription"
+        :external-call-contact="externalCallContact"
         :erp-phone="erpPhone"
         :open="isUserInfoOpen"
         :data-testid="`${props.dataTestid}-ChatContainer-MobileUserInfoPanel`"
@@ -497,6 +499,7 @@ const {
   activeTopic,
   activeInquiry,
   contactDescription,
+  externalCallContact,
   erpPhone,
   closeUserInfo
 } = useUserInfoModal();

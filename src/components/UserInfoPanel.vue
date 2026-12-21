@@ -90,7 +90,7 @@
         ]"
       >
         <Button
-          v-if="canCall || clientInquiry"
+          v-if="canCall || isClientContact"
           :type="ButtonTypeEnum.secondary"
           :size="SizesEnum.large"
           class="menu-info__secondary-button user-info-panel__action-button"
@@ -103,7 +103,7 @@
         </Button>
 
         <Button
-          v-if="canToggleMute && !clientInquiry"
+          v-if="canToggleMute && !isClientContact"
           :type="ButtonTypeEnum.secondary"
           :size="SizesEnum.large"
           class="menu-info__secondary-button user-info-panel__action-button"
@@ -118,12 +118,13 @@
         </Button>
 
         <Button
-          v-if="clientInquiry || props.erpPhone"
+          v-if="isClientContact || props.erpPhone"
           :type="ButtonTypeEnum.secondary"
           :size="SizesEnum.large"
           class="menu-info__secondary-button user-info-panel__action-button"
           :disabled="
             erpOpening ||
+            (!clientInquiry && !props.erpPhone) ||
             (!clientInquiry?.erp_contact_id && clientDetails?.erpBusy)
           "
           data-testid="Client-ErpButton"
@@ -143,11 +144,12 @@
         </Button>
 
         <Button
-          v-if="canOpenChat"
+          v-if="canOpenChat || isClientContact"
           :type="ButtonTypeEnum.secondary"
           :size="SizesEnum.large"
           class="menu-info__secondary-button user-info-panel__action-button"
           :data-testid="`${props.dataTestid}-OpenChatButton`"
+          :disabled="!canOpenChat"
           @click="handleOpenChat"
         >
           <MessageIcon class="user-info-panel__action-icon" />
@@ -226,6 +228,7 @@ const props = withDefaults(
     topic?: ITopic | null;
     inquiry?: ManagerInquiry;
     contactDescription?: string;
+    externalCallContact?: boolean;
     erpPhone?: string;
     showHeader?: boolean;
     open?: boolean;
@@ -259,6 +262,9 @@ const clientInquiry = computed(
           item => item.guest_user_id && item.guest_user_id === props.user?.id
         )
       : undefined)
+);
+const isClientContact = computed(
+  () => !!clientInquiry.value || props.externalCallContact
 );
 const resolvedUser = computed(() =>
   clientInquiry.value
@@ -346,7 +352,7 @@ const responseTime = computed(() => {
 });
 const isOnline = computed(
   () =>
-    !clientInquiry.value &&
+    !isClientContact.value &&
     !isDeletedAccount.value &&
     !archived.value &&
     !isCurrentUser.value &&
@@ -360,7 +366,7 @@ const canCall = computed(
     !archived.value &&
     !isCurrentUser.value &&
     !isBotAccount.value &&
-    !clientInquiry.value
+    !isClientContact.value
 );
 const canOpenChat = computed(
   () =>
@@ -373,7 +379,7 @@ const canToggleMute = computed(
   () => !!directTopic.value?.id && !isDeletedAccount.value
 );
 const actionButtonCount = computed(() =>
-  clientInquiry.value
+  isClientContact.value
     ? 3
     : Number(canCall.value) +
       Number(canToggleMute.value) +
