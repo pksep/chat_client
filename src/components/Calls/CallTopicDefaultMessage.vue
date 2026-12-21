@@ -5,7 +5,10 @@
     :data-testid="`${props.dataTestid}-Container`"
   >
     <div class="top-element">
-      <div class="date-divider">
+      <div
+        class="date-divider"
+        :data-date-divider-label="props.externalCall?.date || dividerLabel"
+      >
         <span>{{ props.externalCall?.date || dividerLabel }}</span>
       </div>
     </div>
@@ -186,12 +189,5 @@ watch(
   align-items: flex-start;
   gap: 5px;
   width: 100%;
-}
-
-.call-topic-default-message > .top-element {
-  width: 100%;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
 }
 </style>
