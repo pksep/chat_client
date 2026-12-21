@@ -10,32 +10,27 @@
       </div>
     </div>
 
-    <article class="call-topic-default-message__bubble">
-      <p class="call-topic-default-message__title">
-        {{ props.externalCall?.title || titleText }}
-      </p>
-      <p v-if="props.externalCall || statusText">
-        {{
-          props.externalCall
-            ? props.externalCall.hasRecording
-              ? 'Запись звонка найдена.'
-              : 'Запись звонка не найдена.'
-            : statusText
-        }}
-      </p>
-      <p v-if="props.externalCall?.hasRecording ?? hasRecording">
-        Вы можете выбрать доступное действие из меню.
-      </p>
-      <time class="call-topic-default-message__time">{{
-        props.externalCall?.time || timeLabel
-      }}</time>
-    </article>
+    <div class="message-group">
+      <div class="message-group__messages">
+        <MessageBubble
+          class="message__bubble"
+          :message="messageHtml"
+          :message-ex="messageEx"
+          :time="props.externalCall?.time || timeLabel"
+          :parsed-call-message="null"
+          :is-me-sender="false"
+          :is-dialog="true"
+          :data-testid="props.dataTestid"
+        />
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { ITopic } from '../interfaces/interfaces';
+import MessageBubble from '../Messages/MessageBubble.vue';
 import { formatDay, formatTime } from '../../composables/useTime';
 import {
   loadLatestCallSummary,
@@ -46,7 +41,10 @@ import {
   type CallBotCallSummaryBrief
 } from '../../services/useCallBot';
 import { TopicType } from '../../services/useChatSDK/types';
-import { parseCallTopicDescription } from '../../utils/call-topic';
+import {
+  CALL_TOPIC_DEFAULT_MESSAGE_TYPE,
+  parseCallTopicDescription
+} from '../../utils/call-topic';
 
 const props = withDefaults(
   defineProps<{
@@ -121,13 +119,25 @@ const hasRecording = computed(
       summary.value.videoStatus !== 'FAILED')
 );
 const statusText = computed(() => {
-  if (!summary.value && isLoadingSummary.value) {
+  if (!props.externalCall && !summary.value && isLoadingSummary.value) {
     return '';
   }
 
-  return hasRecording.value
+  return (props.externalCall?.hasRecording ?? hasRecording.value)
     ? 'Запись звонка найдена.'
     : 'Запись звонка не найдена.';
+});
+const messageEx = { type: CALL_TOPIC_DEFAULT_MESSAGE_TYPE };
+const messageHtml = computed(() => {
+  const title = (props.externalCall?.title || titleText.value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+  const status = statusText.value ? `<p>${statusText.value}</p>` : '';
+  const actions = (props.externalCall?.hasRecording ?? hasRecording.value)
+    ? '<p>Вы можете выбрать доступное действие из меню.</p>'
+    : '';
+  return `<p><strong>${title}</strong></p>${status}${actions}`;
 });
 const shouldRenderMessage = computed(
   () => !!selectedCallForTopic.value || !!summary.value
@@ -174,7 +184,7 @@ watch(
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 10px;
+  gap: 5px;
   width: 100%;
 }
 
@@ -183,49 +193,5 @@ watch(
   display: flex;
   justify-content: center;
   pointer-events: none;
-}
-
-.call-topic-default-message__bubble {
-  position: relative;
-  width: min(365px, calc(100% - 20px));
-  box-sizing: border-box;
-  margin: 0;
-  padding: 12px 54px 18px 12px;
-  border-radius: 8px;
-  background: var(--surface-overlay);
-  color: var(--text-primary);
-  font-family: 'Inter Variable', sans-serif;
-  font-size: 13px;
-  line-height: 16px;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
-}
-
-.call-topic-default-message__bubble p {
-  margin: 0 0 8px;
-}
-
-.call-topic-default-message__bubble p:last-of-type {
-  margin-bottom: 0;
-}
-
-.call-topic-default-message__title {
-  font-weight: 700;
-}
-
-.call-topic-default-message__time {
-  position: absolute;
-  right: 12px;
-  bottom: 6px;
-  color: var(--text-secondary);
-  font-size: 11px;
-  line-height: 13px;
-}
-
-@media screen and (width <= 768px) {
-  .call-topic-default-message__bubble {
-    width: min(320px, calc(100% - 8px));
-    font-size: 12px;
-    line-height: 15px;
-  }
 }
 </style>
