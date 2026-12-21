@@ -16,35 +16,19 @@
         Запись {{ index + 1 }}
       </option>
     </select>
-    <component
-      :is="audioPlayer"
-      v-if="source && audioPlayer"
-      :src="source"
-      data-testid="ExternalCallAudio"
-      @error="markPlaybackFailed"
+    <CallRecordingPlayer
+      :recording="recording"
+      :loading="loading"
+      :failed="failed"
+      @load="load"
+      @playback-error="markPlaybackFailed"
     />
-    <audio
-      v-else-if="source"
-      :src="source"
-      controls
-      autoplay
-      @error="markPlaybackFailed"
-    />
-    <button v-else type="button" :disabled="loading" @click="load">
-      {{
-        loading
-          ? 'Загрузка записи…'
-          : failed
-            ? 'Повторить загрузку записи'
-            : 'Воспроизвести запись'
-      }}
-    </button>
   </div>
 </template>
 
 <script setup lang="ts">
-import * as yui from '@pksep/yui';
-import { onBeforeUnmount, ref, watch, type Component } from 'vue';
+import { onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import CallRecordingPlayer from './CallRecordingPlayer.vue';
 import {
   requestExternalRecording,
   type ExternalCall
@@ -52,9 +36,7 @@ import {
 
 const props = defineProps<{ call: ExternalCall; recordingId: string }>();
 const emit = defineEmits<{ 'update:recordingId': [id: string] }>();
-// Старые выпуски YUI позволяют воспроизводить запись системным плеером.
-const audioPlayer = Reflect.get(yui, 'AudioPlayer') as Component | undefined;
-const source = ref('');
+const recording = shallowRef<Blob>();
 const loading = ref(false);
 const failed = ref(false);
 let request: AbortController | undefined;
@@ -62,13 +44,12 @@ let request: AbortController | undefined;
 function reset() {
   request?.abort();
   request = undefined;
-  if (source.value) URL.revokeObjectURL(source.value);
-  source.value = '';
+  recording.value = undefined;
   loading.value = false;
   failed.value = false;
 }
 
-watch(() => [props.call.id, props.recordingId], reset);
+watch([() => props.call.id, () => props.recordingId], reset);
 onBeforeUnmount(reset);
 
 function markPlaybackFailed() {
@@ -91,7 +72,7 @@ async function load() {
       signal
     );
     const audio = await response.blob();
-    if (!signal.aborted) source.value = URL.createObjectURL(audio);
+    if (!signal.aborted) recording.value = audio;
   } catch {
     if (!signal.aborted) failed.value = true;
   } finally {
@@ -104,20 +85,21 @@ async function load() {
 .external-call-recording {
   display: grid;
   gap: 6px;
-  width: min(320px, 100%);
+  width: min(365px, calc(100% - 20px));
   margin-top: 6px;
 }
 
-.external-call-recording audio {
-  width: 100%;
-}
-
-.external-call-recording button,
 .external-call-recording select {
   padding: 8px 12px;
   border: 0;
   border-radius: 8px;
   color: var(--text-primary);
   background: var(--surface-overlay);
+}
+
+@media (width <= 768px) {
+  .external-call-recording {
+    width: min(320px, calc(100% - 8px));
+  }
 }
 </style>
