@@ -18,7 +18,7 @@
       @playing="startProgress"
       @waiting="stopProgress"
       @pause="pauseProgress"
-      @ended="pauseProgress"
+      @ended="finishPlayback"
       @error="handleMediaError"
     />
     <button
@@ -47,6 +47,7 @@
       <div
         ref="waveformElement"
         class="call-audio__waveform"
+        :style="{ '--call-audio-bar-size': `${barSize}px` }"
         :class="{
           'call-audio__waveform--seekable': duration > 0,
           'call-audio__waveform--placeholder': !waveform.length
@@ -113,6 +114,7 @@
 </template>
 
 <script setup lang="ts">
+import { useElementSize } from '@vueuse/core';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 const props = defineProps<{
@@ -133,12 +135,23 @@ const duration = ref(0);
 const displayedDuration = computed(
   () => duration.value || props.durationHint || 0
 );
+const barSize = 2;
 const barCount = 44;
 const placeholderWaveform = Array.from({ length: barCount }, () => 18);
 const waveform = ref<number[]>([]);
-const visibleWaveform = computed(() =>
-  waveform.value.length ? waveform.value : placeholderWaveform
-);
+const { width: waveformWidth } = useElementSize(waveformElement);
+const visibleWaveform = computed(() => {
+  const samples = waveform.value.length ? waveform.value : placeholderWaveform;
+  const count = Math.min(
+    samples.length,
+    Math.floor((waveformWidth.value + barSize) / (barSize * 2))
+  );
+  return Array.from({ length: count }, (_, index) => {
+    const start = Math.floor((index * samples.length) / count);
+    const end = Math.floor(((index + 1) * samples.length) / count);
+    return Math.max(...samples.slice(start, end));
+  });
+});
 const speeds = [1, 1.5, 2] as const;
 const speedIndex = ref(0);
 const speed = computed(() => speeds[speedIndex.value]);
@@ -285,6 +298,11 @@ function pauseProgress() {
   playing.value = false;
   stopProgress();
   syncTime();
+}
+
+function finishPlayback() {
+  if (audio.value) audio.value.currentTime = 0;
+  pauseProgress();
 }
 
 function handleMediaError(event: Event) {
@@ -477,14 +495,14 @@ async function play(element: HTMLAudioElement) {
   inset: 2px 0;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--call-audio-bar-size);
+  overflow: hidden;
   color: var(--text-secondary);
   pointer-events: none;
 }
 
 .call-audio__bars span {
-  flex: 1;
-  min-width: 0;
+  flex: 0 0 var(--call-audio-bar-size);
   border-radius: 0.5px;
   background: currentColor;
 }

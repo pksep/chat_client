@@ -173,6 +173,7 @@
             v-if="externalCall"
             v-model:recording-id="recordingId"
             :call="externalCall"
+            :download="downloadExternalAudioFromMenu"
           />
         </template>
         <template #after>
@@ -527,7 +528,12 @@ import {
   requestExternalRecording,
   useExternalCalls
 } from '../services/useExternalCalls';
-import { sendCallSummaryTextToChat } from '../services/useCallSummaries';
+import {
+  getCallMaterialActivity,
+  sendCallSummaryTextToChat,
+  withCallMaterialActivity
+} from '../services/useCallSummaries';
+import { showErrorNotification } from '../composables/useNotifications';
 import { usePendingForwardMessages } from '../composables/useForwardMessages';
 import { usePendingMessageDraft } from '../composables/useMessageDraftTransfer';
 import { ensureMediaObjectUrl } from '../services/useMediaBlobCache';
@@ -861,6 +867,20 @@ const callRecordingActions = computed(() =>
       }
     : undefined
 );
+
+async function downloadExternalAudioFromMenu() {
+  const topic = route.value.id;
+  if (!topic || getCallMaterialActivity(topic)) return;
+  try {
+    await withCallMaterialActivity(topic, 'скачиваем аудиозапись', () =>
+      handleExternalMaterial('audio')
+    );
+  } catch (error) {
+    showErrorNotification(
+      error instanceof Error ? error.message : 'Не удалось скачать аудиозапись'
+    );
+  }
+}
 const isActiveCallTopic = computed(
   () => route.value.type === RouteTypes.CALL || isCallTopic(activeTopic.value)
 );

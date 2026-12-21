@@ -27,20 +27,43 @@
       :failed="failed"
       @load="load"
       @playback-error="markPlaybackFailed"
+      @contextmenu="openMenu"
     />
+    <Teleport v-if="props.download && isOpen[menuKey]" to="body">
+      <MessageContextMenu
+        :message-id="menuKey"
+        :message="''"
+        :is-open="isOpen"
+        :position="position"
+        :download-recording="props.download"
+        data-testid="ExternalCallRecording"
+      />
+    </Teleport>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import CallRecordingPlayer from './CallRecordingPlayer.vue';
+import MessageContextMenu from '../Messages/MessageContextMenu.vue';
+import {
+  closeActivePopover,
+  isOpen,
+  openActivePopover,
+  position
+} from '../../composables/useContextMenu';
 import {
   requestExternalRecording,
   type ExternalCall
 } from '../../services/useExternalCalls';
 
-const props = defineProps<{ call: ExternalCall; recordingId: string }>();
+const props = defineProps<{
+  call: ExternalCall;
+  recordingId: string;
+  download?: () => void;
+}>();
 const emit = defineEmits<{ 'update:recordingId': [id: string] }>();
+const menuKey = computed(() => `external-call-recording:${props.call.id}`);
 const recording = shallowRef<Blob>();
 const loading = ref(false);
 const failed = ref(false);
@@ -65,7 +88,17 @@ watch(
   },
   { immediate: true }
 );
-onBeforeUnmount(reset);
+watch(menuKey, (_, previous) => {
+  if (isOpen.value[previous]) closeActivePopover(previous);
+});
+onBeforeUnmount(() => {
+  if (isOpen.value[menuKey.value]) closeActivePopover(menuKey.value);
+  reset();
+});
+
+function openMenu(event: MouseEvent) {
+  if (props.recordingId && props.download) openActivePopover(menuKey.value, event);
+}
 
 function markPlaybackFailed() {
   reset();
