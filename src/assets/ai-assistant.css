@@ -721,6 +721,23 @@
   height: 16px;
 }
 
+:is([data-theme='dark'], .theme-dark)
+  :is(.chat__input-editor, .attach-modal__toolbar)
+  button.toolbar-button.button-yui-kit.ai-assistant__dictation-button--chat:not(
+    :disabled,
+    :hover,
+    [data-dictation-phase='recording']
+  ) {
+  background-color: var(--action-secondary-bg);
+}
+
+:is(.chat__input-editor, .attach-modal__toolbar)
+  button.toolbar-button.button-yui-kit.ai-assistant__dictation-button--chat[data-dictation-phase='recording']:not(
+    :disabled
+  ) {
+  color: var(--text-on-brand);
+}
+
 .ai-assistant .ai-assistant__dictation-button.mobile-buttons {
   margin-left: auto;
 }

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { openFixture, openTopic } from './fixtures/topic-performance-page';
 import { stickerPreviewBytes } from './fixtures/sticker-catalog';
 
@@ -11,33 +11,6 @@ test.use({
   },
   permissions: ['microphone']
 });
-
-const microphoneGeometry = (button: Locator) =>
-  button.evaluate(element => {
-    const icon = element.querySelector('svg')!;
-    const { width, height } = getComputedStyle(element);
-    const iconStyle = getComputedStyle(icon);
-    return {
-      width,
-      height,
-      iconWidth: iconStyle.width,
-      iconHeight: iconStyle.height,
-      paths: Array.from(
-        icon.querySelectorAll('path[fill="currentColor"]'),
-        path => path.getAttribute('d')
-      )
-    };
-  });
-
-const toolbarPalette = (button: Locator) =>
-  button.evaluate(async element => {
-    await Promise.allSettled(
-      element.getAnimations().map(animation => animation.finished)
-    );
-    const { backgroundColor, color } = getComputedStyle(element);
-    const iconColor = getComputedStyle(element.querySelector('svg')!).color;
-    return [backgroundColor, color, iconColor].join('|');
-  });
 
 async function openDictationFixture(page: Page) {
   await openFixture(page, {
@@ -129,37 +102,82 @@ const openAgent = (page: Page) =>
   });
 
 for (const theme of ['light', 'dark']) {
-  test(`диктовка в чате ${theme} использует цвета ИИ-агента`, async ({
-    page
+  test(`диктовка в чате ${theme} сохраняет иконку и меняет фон при записи`, async ({
+    page,
+    isMobile
   }) => {
+    test.skip(isMobile, 'Диктовка чата на телефоне доступна в клавиатуре.');
     await openDictationFixture(page);
     await page.evaluate(theme => {
       document.documentElement.dataset.theme = theme;
     }, theme);
 
     const microphone = page.getByRole('button', { name: 'Начать диктовку' });
-    const disabled = page.getByRole('button', {
-      name: 'Диктовка недоступна без связи с Чатом'
+    const palette = await microphone.evaluate(element => {
+      const style = getComputedStyle(element);
+      return {
+        background: style
+          .getPropertyValue(
+            document.documentElement.dataset.theme === 'dark'
+              ? '--action-secondary-bg'
+              : '--table-surface-search'
+          )
+          .trim(),
+        active: style.getPropertyValue('--action-primary-bg').trim(),
+        activeIcon: style.getPropertyValue('--text-on-brand').trim()
+      };
     });
-    const connect = (connected: boolean) =>
-      page.evaluate(connected => {
-        (window as any).topicPerformance.dictation.connect(connected);
-      }, connected);
-
-    const chatPalette = await toolbarPalette(microphone);
-    await connect(false);
-    const chatDisabledPalette = await toolbarPalette(disabled);
-    await connect(true);
-    await openAgent(page);
-    expect(await toolbarPalette(microphone)).toEqual(chatPalette);
-    await connect(false);
-    expect(await toolbarPalette(disabled)).toEqual(chatDisabledPalette);
+    const color = (value: string) =>
+      microphone.evaluate((element, value) => {
+        const sample = document.createElement('span');
+        sample.style.color = value;
+        element.append(sample);
+        const computed = getComputedStyle(sample).color;
+        sample.remove();
+        return computed;
+      }, value);
+    const [idleBg, activeBg, activeIcon] = await Promise.all([
+      color(palette.background),
+      color(palette.active),
+      color(palette.activeIcon)
+    ]);
+    await expect(microphone).toHaveCSS('background-color', idleBg);
+    await expect(microphone.locator('svg rect')).toBeVisible();
+    await microphone.click();
+    const recording = page.getByRole('button', { name: 'Завершить диктовку' });
+    await expect(recording).toHaveAttribute('aria-pressed', 'true');
+    await expect(recording).toHaveCSS('background-color', activeBg);
+    await expect(recording).toHaveCSS('color', activeIcon);
+    await expect(recording.locator('svg rect')).toBeVisible();
   });
 }
 
-test('диктовка дополняет черновик чата и оставляет текст в редакторе', async ({
-  page
+test('в мобильном чате нет отдельной кнопки диктовки', async ({
+  page,
+  isMobile
 }) => {
+  test.skip(!isMobile, 'Проверка мобильной раскладки.');
+  await openDictationFixture(page);
+  await expect(
+    page.locator('.chat__input .ai-assistant__dictation-button')
+  ).toHaveCount(0);
+  await page
+    .locator('.chat__input input[type="file"][accept="image/*,video/*"]')
+    .setInputFiles({
+      name: 'photo.png',
+      mimeType: 'image/png',
+      buffer: stickerPreviewBytes
+    });
+  const modal = page.locator('dialog.attach-modal-container[open]');
+  await expect(modal.locator('.tiptap')).toBeVisible();
+  await expect(modal.locator('.ai-assistant__dictation-button')).toHaveCount(0);
+});
+
+test('диктовка дополняет черновик чата и оставляет текст в редакторе', async ({
+  page,
+  isMobile
+}) => {
+  test.skip(isMobile, 'Диктовка чата на телефоне доступна в клавиатуре.');
   await openDictationFixture(page);
   const editor = page.locator('.chat__input .ProseMirror');
   await editor.fill('Мой черновик');
@@ -190,6 +208,7 @@ test('диктовка в окне фото дополняет подпись и
   page,
   isMobile
 }) => {
+  test.skip(isMobile, 'Диктовка чата на телефоне доступна в клавиатуре.');
   await openDictationFixture(page);
   await page
     .locator('.chat__input input[type="file"][accept="image/*,video/*"]')
@@ -215,7 +234,6 @@ test('диктовка в окне фото дополняет подпись и
   await stop.click();
   await expect(caption.locator('p')).toHaveText([
     'Подпись к фото',
-    ...(isMobile ? [''] : []),
     'Готовый текст <3',
     'Вторая строка'
   ]);
@@ -231,8 +249,10 @@ test('диктовка в окне фото дополняет подпись и
 });
 
 test('обрыв диктовки сохраняет черновик и показывает общее уведомление', async ({
-  page
+  page,
+  isMobile
 }) => {
+  test.skip(isMobile, 'Диктовка чата на телефоне доступна в клавиатуре.');
   await openDictationFixture(page);
   const editor = page.locator('.chat__input .ProseMirror');
   await page.getByRole('button', { name: 'Начать диктовку' }).click();
@@ -282,14 +302,13 @@ test('ошибка диктовки в ИИ-агенте показываетс�
   page
 }) => {
   await openDictationFixture(page);
-  const chatMicrophone = await microphoneGeometry(
-    page.getByRole('button', { name: 'Начать диктовку' })
-  );
   await openAgent(page);
   const assistant = page.locator('.ai-assistant');
-  await expect(assistant.getByRole('button', { name: 'Голосовой режим' })).toHaveCount(0);
+  await expect(
+    assistant.getByRole('button', { name: 'Голосовой режим' })
+  ).toHaveCount(0);
   const microphone = assistant.getByRole('button', { name: 'Начать диктовку' });
-  expect(await microphoneGeometry(microphone)).toEqual(chatMicrophone);
+  await expect(microphone).toBeVisible();
   await microphone.click();
   await expect(
     assistant.getByRole('button', { name: 'Завершить диктовку' })

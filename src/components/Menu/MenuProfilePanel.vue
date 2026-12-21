@@ -278,6 +278,7 @@
                       selectedWallpaperId === wallpaper.id
                   }
                 ]"
+                :aria-pressed="selectedWallpaperId === wallpaper.id"
                 @click="selectWallpaperOption(wallpaper.id)"
                 @contextmenu="
                   handleBackgroundContextMenu('wallpaper', wallpaper, $event)
@@ -287,12 +288,13 @@
                   class="menu-profile__wallpaper-tile-preview"
                   :style="wallpaper.previewStyle"
                 />
-                <Checkbox
+                <Icon
                   v-if="selectedWallpaperId === wallpaper.id"
                   class="menu-profile__wallpaper-tile-check"
-                  :model-value="true"
-                  :circular="CheckboxCircularEnum.circled"
-                  @click.stop
+                  :name="IconNameEnum.checked"
+                  :width="18"
+                  :height="18"
+                  aria-hidden="true"
                 />
               </button>
             </div>
@@ -361,6 +363,7 @@
                       selectedCallBackgroundId === background.id
                   }
                 ]"
+                :aria-pressed="selectedCallBackgroundId === background.id"
                 @click="selectCallBackgroundOption(background.id)"
                 @contextmenu="
                   handleBackgroundContextMenu('call', background, $event)
@@ -376,12 +379,13 @@
                 >
                   {{ background.label }}
                 </span>
-                <Checkbox
+                <Icon
                   v-if="selectedCallBackgroundId === background.id"
                   class="menu-profile__wallpaper-tile-check"
-                  :model-value="true"
-                  :circular="CheckboxCircularEnum.circled"
-                  @click.stop
+                  :name="IconNameEnum.checked"
+                  :width="18"
+                  :height="18"
+                  aria-hidden="true"
                 />
               </button>
             </div>
@@ -881,8 +885,6 @@ import MenuSectionHeading from '../UI/MenuSectionHeading.vue';
 import {
   Button,
   ButtonTypeEnum,
-  Checkbox,
-  CheckboxCircularEnum,
   EmojiPickerPanel,
   Icon,
   IconNameEnum,

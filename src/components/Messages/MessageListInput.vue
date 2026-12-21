@@ -58,16 +58,7 @@
         <template #desktop-right-action>
           <AiDictationButton
             v-if="canDictate"
-            :disabled="dictationDisabled"
-            :label="dictationButtonLabel"
-            :phase="dictationPhase"
-            @toggle="toggleDictation"
-          />
-        </template>
-        <template #mobile-trailing-action>
-          <AiDictationButton
-            v-if="canDictate"
-            mobile
+            chat-composer
             :disabled="dictationDisabled"
             :label="dictationButtonLabel"
             :phase="dictationPhase"
@@ -76,6 +67,7 @@
         </template>
         <template v-if="canDictate" #attachment-right-action>
           <AiDictationButton
+            chat-composer
             :disabled="dictationDisabled"
             :label="dictationButtonLabel"
             :phase="dictationPhase"
@@ -315,6 +307,8 @@ import { useManagerRouteSubscription } from '../../composables/useManagerRoutes'
 import { useComposerKeyboard } from '../../composables/useComposerKeyboard';
 import { useComposerDictation } from '../../composables/useComposerDictation';
 import { useChatAccess } from '../../composables/useChatAccess';
+import { useResizeState } from '../../composables/useResizeState';
+import { MAX_W_MD } from '../../utils/constants';
 import { useIosPwaFilePicker } from '../../composables/useIosPwaFilePicker';
 import { useTauriFilePicker } from '../../composables/useTauriFilePicker';
 import { getStickerReference } from '../../utils/stickers';
@@ -627,7 +621,10 @@ const attachmentCaptionOpen = computed(
   () => !!contentEditorRef.value?.attachmentCaptionOpen
 );
 const { access: chatAccess } = useChatAccess();
-const canDictate = computed(() => chatAccess.value.ai && !props.suspended);
+const { state: isMobile } = useResizeState(MAX_W_MD);
+const canDictate = computed(
+  () => chatAccess.value.ai && !props.suspended && !isMobile.value
+);
 const {
   phase: dictationPhase,
   disabled: dictationDisabled,
