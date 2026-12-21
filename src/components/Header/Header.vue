@@ -697,11 +697,6 @@ import {
 } from '../../utils/bot';
 import { isFavoriteTopic } from '../../utils/favorite-topic';
 import { isCallTopic } from '../../utils/call-topic';
-import {
-  localPbxPreview,
-  localPbxPreviewTopic,
-  previewCallPhone
-} from '../Calls/pbx-local-preview';
 import { useChatAccess } from '../../composables/useChatAccess';
 import { getExternalCallForTopic } from '../../services/useExternalCalls';
 import { useCallBot } from '../../services/useCallBot';
@@ -874,14 +869,7 @@ const headerDmUser = computed<IUser | undefined>(() => {
 const isCallTopicRoute = computed(
   () => route.value.type === RouteTypes.CALL || isCallTopic(currentTopic.value)
 );
-const { access: previewChatAccess } = useChatAccess();
-const isPreviewCallHeader = computed(
-  () =>
-    localPbxPreview &&
-    previewChatAccess.value.client &&
-    route.value.type === RouteTypes.CALL &&
-    route.value.id === localPbxPreviewTopic
-);
+const { access: chatAccess } = useChatAccess();
 const { selectedCall } = useCallBot();
 const displayedCall = computed(() =>
   selectedCall.value?.topicId === route.value.id ? selectedCall.value : null
@@ -894,7 +882,7 @@ const externalCall = computed(() =>
   getExternalCallForTopic(route.value.id || '', currentTopic.value)
 );
 const callClientInquiry = computed(() => {
-  if (!previewChatAccess.value.client) return undefined;
+  if (!chatAccess.value.client) return undefined;
   const id = externalCall.value?.inquiryId;
   if (id) return inquiries.value.find(inquiry => inquiry.id === id);
   const sourceId = displayedCall.value?.sourceTopicId;
@@ -903,7 +891,7 @@ const callClientInquiry = computed(() => {
 let pendingCallInquiry: { id: string; load: Promise<unknown> } | undefined;
 function ensureCallInquiry() {
   const id = externalCall.value?.inquiryId;
-  if (!id || callClientInquiry.value || !previewChatAccess.value.client) return;
+  if (!id || callClientInquiry.value || !chatAccess.value.client) return;
   if (pendingCallInquiry?.id === id) return pendingCallInquiry.load;
   const load = loadInquiry(id)
     .catch(() => undefined)
@@ -914,7 +902,7 @@ function ensureCallInquiry() {
   return load;
 }
 watch(
-  [() => externalCall.value?.inquiryId, () => previewChatAccess.value.client],
+  [() => externalCall.value?.inquiryId, () => chatAccess.value.client],
   () => {
     void ensureCallInquiry();
   },
@@ -923,17 +911,11 @@ watch(
 
 const callContactUser = computed<IUser | undefined>(() => {
   if (callClientInquiry.value) return clientUser(callClientInquiry.value);
-  if (
-    !externalCall.value &&
-    !isPreviewCallHeader.value &&
-    callSourceTopic.value?.user
-  )
+  if (!externalCall.value && callSourceTopic.value?.user)
     return callSourceTopic.value.user;
-  const name = isPreviewCallHeader.value
-    ? 'Тестовый клиент'
-    : externalCall.value
-      ? externalCall.value.number || 'Скрытый номер'
-      : displayedCall.value?.displayName;
+  const name = externalCall.value
+    ? externalCall.value.number || 'Скрытый номер'
+    : displayedCall.value?.displayName;
   if (!name) return undefined;
   return {
     id: '',
@@ -951,7 +933,6 @@ const callContactUser = computed<IUser | undefined>(() => {
 const callContactDescription = computed(() => {
   if (callTopicTypingLabel.value) return undefined;
   if (callClientInquiry.value) return clientPlatform(callClientInquiry.value);
-  if (isPreviewCallHeader.value) return previewCallPhone;
   if (externalCall.value)
     return externalCall.value.direction === 1
       ? 'Входящий звонок'
@@ -966,10 +947,8 @@ async function openSelectedCallContact() {
   if (route.value.id !== topicId || !user) return;
   if (callClientInquiry.value) {
     openClientInfo(callClientInquiry.value, externalCall.value?.number);
-  } else if (externalCall.value || isPreviewCallHeader.value) {
-    const phone = isPreviewCallHeader.value
-      ? previewCallPhone
-      : externalCall.value?.number;
+  } else if (externalCall.value) {
+    const phone = externalCall.value.number;
     openCallContactInfo(
       user,
       phone === user.initials ? '' : phone || '',

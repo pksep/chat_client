@@ -21,8 +21,15 @@
       v-if="source && audioPlayer"
       :src="source"
       data-testid="ExternalCallAudio"
+      @error="markPlaybackFailed"
     />
-    <audio v-else-if="source" :src="source" controls autoplay />
+    <audio
+      v-else-if="source"
+      :src="source"
+      controls
+      autoplay
+      @error="markPlaybackFailed"
+    />
     <button v-else type="button" :disabled="loading" @click="load">
       {{
         loading
@@ -63,6 +70,11 @@ function reset() {
 
 watch(() => [props.call.id, props.recordingId], reset);
 onBeforeUnmount(reset);
+
+function markPlaybackFailed() {
+  reset();
+  failed.value = true;
+}
 
 async function load() {
   if (!props.recordingId || loading.value) return;

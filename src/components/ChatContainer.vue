@@ -255,10 +255,6 @@ import {
   isClientTopic,
   useManagerInquiries
 } from '../composables/useManagerInquiries';
-import {
-  localPbxPreview,
-  localPbxPreviewTopic
-} from './Calls/pbx-local-preview';
 
 const MenuInfo = defineAsyncComponent(() => import('./MenuInfo.vue'));
 const UserInfoPanel = defineAsyncComponent(() => import('./UserInfoPanel.vue'));
@@ -284,13 +280,6 @@ useMobileApp();
 
 const route = useUrlWatcher();
 const { access: chatAccess, ready: chatAccessReady } = useChatAccess();
-const showPreviewCallHeader = computed(
-  () =>
-    localPbxPreview &&
-    chatAccess.value.client &&
-    route.value.type === RouteTypes.CALL &&
-    route.value.id === localPbxPreviewTopic
-);
 const { activeSection, setActiveSection } = useChatMenu();
 const { isShareSelectionActive, closeShareSelection } = useShareSelection();
 useBackButtonHandler(isShareSelectionActive, closeShareSelection);
@@ -488,8 +477,7 @@ const {
 } = useAiConversationInfo();
 const { activeSessionId: aiSessionId } = useAiAssistant();
 const shouldShowHeader = computed(
-  () =>
-    state.isActiveHeader || isCallActive.value || showPreviewCallHeader.value
+  () => state.isActiveHeader || isCallActive.value
 );
 
 const users = computed(() => getUsersList());

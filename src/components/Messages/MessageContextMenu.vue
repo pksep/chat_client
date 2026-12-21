@@ -135,7 +135,6 @@
           <div
             v-for="value in quickReactonList"
             :key="value"
-            :aria-disabled="props.previewRecording ? true : undefined"
             @click.stop="handleReactMessage(value)"
             class="select-reactions-item"
             v-emoji
@@ -147,7 +146,6 @@
               class="select-reactions-list-button"
               :type="ButtonTypeEnum.primary"
               :size="SizesEnum.little"
-              :disabled="!!props.previewRecording"
               @click="toggleShowEmojies"
             >
               <Icon
@@ -174,7 +172,6 @@
         <Button
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
-          :disabled="!!props.previewRecording"
           @click.stop="handleReplyMessage"
           :data-testid="`${props.dataTestid}-MessageBubble-ReplyButton`"
         >
@@ -184,7 +181,6 @@
         <Button
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
-          :disabled="!!previewMessages || !!props.previewRecording"
           @click.stop="handleOpenForwardModal"
           :data-testid="`${props.dataTestid}-MessageBubble-ForwardButton`"
         >
@@ -228,7 +224,6 @@
         <Button
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
-          :disabled="!!previewMessages || !!props.previewRecording"
           @click.stop="handlePinMessage"
           :data-testid="`${props.dataTestid}-MessageBubble-PinButton`"
         >
@@ -239,7 +234,6 @@
         <Button
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
-          :disabled="!!previewMessages || !!props.previewRecording"
           @click.stop="handleSelectMessage"
           :data-testid="`${props.dataTestid}-MessageBubble-SelectButton`"
         >
@@ -248,16 +242,14 @@
         </Button>
 
         <Button
-          v-if="hasDownloadableMedia || props.previewRecording"
+          v-if="hasDownloadableMedia"
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
-          @click.stop="handleDownloadMenuAction"
+          @click.stop="handleDownloadMessageMedia"
           :data-testid="`${props.dataTestid}-MessageBubble-DownloadButton`"
         >
           <Icon :name="IconNameEnum.download" />
-          {{
-            props.previewRecording ? 'Скачать аудиозапись' : downloadButtonLabel
-          }}
+          {{ downloadButtonLabel }}
         </Button>
 
         <Button
@@ -378,17 +370,12 @@ import {
 } from '../../composables/useBackButton';
 import {
   computed,
-  inject,
   nextTick,
   onBeforeUnmount,
   ref,
   shallowRef,
   watch
 } from 'vue';
-import {
-  previewCallMessagesKey,
-  togglePreviewReaction
-} from '../Calls/pbx-local-preview';
 import {
   Button,
   ButtonTypeEnum,
@@ -476,7 +463,6 @@ const props = withDefaults(defineProps<IMessageContextMenu>(), {
   dataTestid: 'MessageContextMenu'
 });
 const { openUserInfo } = useUserInfoModal();
-const previewMessages = inject(previewCallMessagesKey, null);
 
 const emits = defineEmits([
   'unmount-edit-message-id',
@@ -490,7 +476,6 @@ const emits = defineEmits([
 const quickReactonList = computed(() => ['❤️', '🔥', '👍', '😂', '👌', '😭']);
 const { state: isMobile } = useResizeState(MAX_W_MD);
 const messages = computed(() => {
-  if (previewMessages) return previewMessages.value;
   if (!props.topicId) return [];
   const loaded = getMessagesByTopicId(props.topicId);
   if (!props.pinListMode) return loaded;
@@ -1063,14 +1048,6 @@ const handleCloseForwardModal = () => {
 };
 
 const handleDeleteMessage = async (): Promise<void> => {
-  if (previewMessages) {
-    previewMessages.value = previewMessages.value.filter(
-      message => message.id !== props.messageId
-    );
-    handleCloseDeleteModal();
-    return;
-  }
-
   if (isSelectionContextMenu.value) {
     if (!isAllDeletableSelectedMessages.value) {
       handleCloseDeleteModal();
@@ -1189,32 +1166,13 @@ const handleCancelSelection = () => {
 };
 
 const handleReactMessage = (emoji: string) => {
-  if (props.previewRecording) return;
-  if (previewMessages) {
-    togglePreviewReaction(
-      previewMessages,
-      props.messageId,
-      getAuthUser()?.id || '',
-      emoji
-    );
-  } else {
-    setReactionMessage({
-      messageId: props.messageId,
-      emoji,
-      topicId: props.topicId
-    });
-  }
+  setReactionMessage({
+    messageId: props.messageId,
+    emoji,
+    topicId: props.topicId
+  });
   handleClosePopover();
 };
-
-function handleDownloadMenuAction(): void {
-  if (props.previewRecording) {
-    props.previewRecording.download();
-    handleClosePopover();
-    return;
-  }
-  handleDownloadMessageMedia();
-}
 
 const handlePinMessage = async () => {
   if (props.isPin) {

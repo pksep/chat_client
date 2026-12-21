@@ -1,37 +1,33 @@
 <template>
   <div
-    v-if="props.preview || (callTopicMeta && shouldRenderMessage)"
+    v-if="props.externalCall || (callTopicMeta && shouldRenderMessage)"
     class="call-topic-default-message"
     :data-testid="`${props.dataTestid}-Container`"
   >
     <div class="top-element">
       <div class="date-divider">
-        <span>{{ props.preview?.date || dividerLabel }}</span>
+        <span>{{ props.externalCall?.date || dividerLabel }}</span>
       </div>
     </div>
 
     <article class="call-topic-default-message__bubble">
       <p class="call-topic-default-message__title">
-        {{ props.preview?.title || titleText }}
+        {{ props.externalCall?.title || titleText }}
       </p>
-      <p v-if="props.preview || statusText">
+      <p v-if="props.externalCall || statusText">
         {{
-          props.preview
-            ? props.preview.hasRecording === false
-              ? 'Запись звонка не найдена.'
-              : 'Запись звонка найдена.'
+          props.externalCall
+            ? props.externalCall.hasRecording
+              ? 'Запись звонка найдена.'
+              : 'Запись звонка не найдена.'
             : statusText
         }}
       </p>
-      <p
-        v-if="
-          props.preview ? props.preview.hasRecording !== false : hasRecording
-        "
-      >
+      <p v-if="props.externalCall?.hasRecording ?? hasRecording">
         Вы можете выбрать доступное действие из меню.
       </p>
       <time class="call-topic-default-message__time">{{
-        props.preview?.time || timeLabel
+        props.externalCall?.time || timeLabel
       }}</time>
     </article>
   </div>
@@ -55,11 +51,11 @@ import { parseCallTopicDescription } from '../../utils/call-topic';
 const props = withDefaults(
   defineProps<{
     topic?: ITopic;
-    preview?: {
+    externalCall?: {
       title: string;
       date: string;
       time: string;
-      hasRecording?: boolean;
+      hasRecording: boolean;
     };
     dataTestid?: string;
   }>(),
@@ -142,7 +138,7 @@ const hydrateSummary = async (): Promise<void> => {
   const roomId = callTopicMeta.value?.roomId || null;
   summary.value = selectedCallSummary.value;
 
-  if (props.preview || !props.topic?.id || !roomId) {
+  if (props.externalCall || !props.topic?.id || !roomId) {
     return;
   }
 

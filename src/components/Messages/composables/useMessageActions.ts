@@ -24,9 +24,7 @@ export function useMessageActions(
     messages: IMessage[];
   },
   editInputText: Ref<string>,
-  messageListInputRef: Ref<any>,
-  resolveMessage = (id: string) =>
-    state.messages.find(message => message.id === id)
+  messageListInputRef: Ref<any>
 ) {
   const clearSellectedMessage = () => {
     messageListInputRef.value?.focus();
@@ -39,7 +37,7 @@ export function useMessageActions(
   const handleSetEditMessage = (messageId?: string, fallback?: IMessage) => {
     clearSellectedMessage();
     state.editMessage = messageId
-      ? resolveMessage(messageId) ||
+      ? state.messages.find(m => m.id === messageId) ||
         (fallback?.id === messageId ? fallback : null)
       : null;
 
@@ -56,7 +54,7 @@ export function useMessageActions(
     const quoteOccurrenceIndex =
       typeof payload === 'string' ? undefined : payload?.quoteOccurrenceIndex;
     const message = messageId
-      ? resolveMessage(messageId) ||
+      ? state.messages.find(m => m.id === messageId) ||
         (typeof payload === 'object' && payload?.message?.id === messageId
           ? payload.message
           : null)

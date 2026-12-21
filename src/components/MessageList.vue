@@ -124,7 +124,7 @@
       @vue:mounted="scrollToBottom"
       @pointerdown.capture="preserveMobileMessageInputFocus"
       @mousedown.capture="preserveMobileMessageInputFocus"
-      @scroll="!props.localCallPreview && handleScroll()"
+      @scroll="handleScroll"
       @wheel.passive="handleFloatingDateDividerUserScroll"
       @touchmove.passive="handleUserMessageTouchMove"
       @touchstart="handleUserMessageTouchStart"
@@ -164,22 +164,16 @@
           "
           #before
         >
-          <div
-            class="call-topic-information"
-            @contextmenu="openCallRecordingMenu"
-          >
-            <CallTopicDefaultMessage
-              :topic="activeTopic ?? undefined"
-              :preview="callInformation"
-              :data-testid="`${props.dataTestid}-CallTopicDefaultMessage`"
-            />
-            <PbxCallPreviewAudio v-if="props.localCallPreview" />
-            <ExternalCallRecording
-              v-else-if="externalCall"
-              v-model:recording-id="recordingId"
-              :call="externalCall"
-            />
-          </div>
+          <CallTopicDefaultMessage
+            :topic="activeTopic ?? undefined"
+            :external-call="callInformation"
+            :data-testid="`${props.dataTestid}-CallTopicDefaultMessage`"
+          />
+          <ExternalCallRecording
+            v-if="externalCall"
+            v-model:recording-id="recordingId"
+            :call="externalCall"
+          />
         </template>
         <template #after>
           <CallTopicActions
@@ -386,20 +380,6 @@
     :external="callRecordingActions"
     :data-testid="`${props.dataTestid}-CallTopicActions`"
   />
-  <Teleport
-    v-if="previewCallActions && contextMenuOpen[recordingMenuId]"
-    to="body"
-  >
-    <MessageContextMenu
-      :is-open="contextMenuOpen"
-      :position="contextMenuPosition"
-      :message-id="recordingMenuId"
-      :topic-id="route.id"
-      :message="previewCallInformation.title"
-      :preview-recording="{ download: previewCallActions.audio }"
-      :data-testid="`${props.dataTestid}-CallRecording`"
-    />
-  </Teleport>
   <MessageListInput
     v-if="shouldRenderMessageComposer"
     :suspended="props.suspended"
@@ -418,9 +398,9 @@
     :is-call-topic-actions-open="isCallTopicActionsOpen"
     :data-testid="props.dataTestid"
     @send="handleSend"
-    @send-sticker="sendSticker"
-    @send-keyboard-media="sendKeyboardMedia"
-    @attach-file="attachFile"
+    @send-sticker="handleSendSticker"
+    @send-keyboard-media="handleSendKeyboardMedia"
+    @attach-file="handleAttachFile"
     @clear-edit="handleSetEditMessage(null)"
     @clear-reply="handleSetReplyMessage(null)"
     @clear-forward="handleSetForwardMessage(null)"
@@ -448,14 +428,11 @@ import {
   reactive,
   watch,
   useTemplateRef,
-  useId,
   nextTick,
   onUnmounted,
   onMounted,
   onBeforeUnmount,
-  computed,
-  defineAsyncComponent,
-  provide
+  computed
 } from 'vue';
 import MessageListAIItems from './Messages/MessageListAIItems.vue';
 import {
@@ -501,7 +478,6 @@ import {
   hydrateMessagesFromCache,
   hydratePendingMessagesFromCache,
   hydrateMessagePreviewFromCache,
-  latestMessageArrival,
   MOBILE_NOTIFICATION_HISTORY_LIMIT,
   mergeMessagesForTopic,
   prefetchAroundMessageContext,
@@ -545,13 +521,6 @@ import { isIosWeb } from '../utils/ios-pwa-viewport';
 import SelectedMessagesContent from './Header/SelectedMessagesContent.vue';
 import CallTopicActions from './Calls/CallTopicActions.vue';
 import CallTopicDefaultMessage from './Calls/CallTopicDefaultMessage.vue';
-import MessageContextMenu from './Messages/MessageContextMenu.vue';
-import {
-  closeActivePopover,
-  isOpen as contextMenuOpen,
-  openActivePopover,
-  position as contextMenuPosition
-} from '../composables/useContextMenu';
 import ExternalCallRecording from './Calls/ExternalCallRecording.vue';
 import {
   getExternalCallForTopic,
@@ -559,14 +528,6 @@ import {
   useExternalCalls
 } from '../services/useExternalCalls';
 import { sendCallSummaryTextToChat } from '../services/useCallSummaries';
-import {
-  createPreviewCallActions,
-  localPbxPreview,
-  localPbxPreviewTopic,
-  previewCallInformation,
-  previewCallMessages as previewMessages,
-  previewCallMessagesKey
-} from './Calls/pbx-local-preview';
 import { usePendingForwardMessages } from '../composables/useForwardMessages';
 import { usePendingMessageDraft } from '../composables/useMessageDraftTransfer';
 import { ensureMediaObjectUrl } from '../services/useMediaBlobCache';
@@ -618,7 +579,6 @@ export interface IMessageListExtendedProps extends IMessageListProps {
   deferContentRender?: boolean;
   suppressInitialSkeleton?: boolean;
   suspended?: boolean;
-  localCallPreview?: boolean;
 }
 
 let cleanupAndroidKeyboardViewport = () => {};
@@ -633,15 +593,6 @@ const props = withDefaults(defineProps<IMessageListExtendedProps>(), {
   suppressInitialSkeleton: false,
   suspended: false
 });
-const PbxCallPreviewAudio = defineAsyncComponent(
-  () => import('./Calls/PbxCallPreviewAudio.vue')
-);
-if (props.localCallPreview) provide(previewCallMessagesKey, previewMessages);
-const previewCallActions = props.localCallPreview
-  ? createPreviewCallActions(text =>
-      appendPreviewMessage(text, 'pbx-preview-bot')
-    )
-  : undefined;
 const emit = defineEmits<{
   (
     e: 'viewport-snapshot-change',
@@ -817,7 +768,6 @@ watch(
 );
 
 const callInformation = computed(() => {
-  if (props.localCallPreview) return previewCallInformation;
   const call = externalCall.value;
   if (!call) return undefined;
   const started = new Date(call.startedAt * 1000);
@@ -846,61 +796,71 @@ async function handleExternalMaterial(
   const recording = recordingId.value;
   const topic = route.value.id;
   if (!call || !recording || !topic) return;
-  const response = await requestExternalRecording(
-    call,
-    recording,
-    action === 'audio' ? undefined : action,
-    action === 'audio' ? 'GET' : 'POST'
-  );
+  const isCurrentRecording = () =>
+    route.value.id === topic &&
+    externalCall.value?.id === call.id &&
+    recordingId.value === recording;
   if (action === 'audio') {
+    const response = await requestExternalRecording(call, recording);
     const blob = await response.blob();
-    if (route.value.id === topic && externalCall.value?.id === call.id) {
+    if (isCurrentRecording()) {
       downloadExternalFile(blob, 'Аудиозапись звонка.mp3');
     }
     return;
   }
-  const result: { status: string; text?: string } = await response.json();
-  if (result.status === 'processing')
-    throw new Error('Готовим транскрибацию. Попробуйте чуть позже.');
-  if (!result.text) throw new Error('Материалы звонка недоступны');
-  if (route.value.id !== topic || externalCall.value?.id !== call.id) return;
+
+  const loadTranscript = async (method: 'GET' | 'POST') => {
+    const response = await requestExternalRecording(
+      call,
+      recording,
+      'transcript',
+      method
+    );
+    return (await response.json()) as { status: string; text?: string };
+  };
+  let transcript = await loadTranscript('POST');
+  const deadline = Date.now() + 120_000;
+  while (transcript.status === 'processing' && Date.now() < deadline) {
+    if (!isCurrentRecording()) return;
+    await new Promise(resolve => window.setTimeout(resolve, 2000));
+    if (!isCurrentRecording()) return;
+    transcript = await loadTranscript('GET');
+  }
+  if (!isCurrentRecording()) return;
+  if (transcript.status === 'processing')
+    throw new Error('Транскрибация ещё готовится. Откройте её чуть позже.');
+  if (!transcript.text) throw new Error('Транскрибация звонка недоступна');
   if (action === 'transcript') {
     downloadExternalFile(
-      new Blob([result.text], { type: 'text/plain;charset=utf-8' }),
+      new Blob([transcript.text], { type: 'text/plain;charset=utf-8' }),
       'Транскрибация звонка.txt'
     );
-  } else {
-    await sendCallSummaryTextToChat(result.text, topic);
+    return;
   }
+
+  const response = await requestExternalRecording(
+    call,
+    recording,
+    action,
+    'POST'
+  );
+  const result: { text?: string } = await response.json();
+  if (!isCurrentRecording()) return;
+  if (!result.text) throw new Error('Материалы звонка недоступны');
+  await sendCallSummaryTextToChat(result.text, topic);
 }
 
-const callRecordingActions = computed(
-  () =>
-    previewCallActions ??
-    (externalCall.value
-      ? {
-          available: Boolean(recordingId.value),
-          summary: () => handleExternalMaterial('brief'),
-          transcript: () => handleExternalMaterial('transcript'),
-          audio: () => handleExternalMaterial('audio'),
-          actions: () => handleExternalMaterial('actions')
-        }
-      : undefined)
+const callRecordingActions = computed(() =>
+  externalCall.value
+    ? {
+        available: Boolean(recordingId.value),
+        summary: () => handleExternalMaterial('brief'),
+        transcript: () => handleExternalMaterial('transcript'),
+        audio: () => handleExternalMaterial('audio'),
+        actions: () => handleExternalMaterial('actions')
+      }
+    : undefined
 );
-const recordingMenuId = `external-call-recording:${useId()}`;
-
-function openCallRecordingMenu(event: MouseEvent) {
-  if (!previewCallActions) return;
-  openActivePopover(recordingMenuId, event);
-}
-
-function closeCallRecordingMenu() {
-  if (contextMenuOpen.value[recordingMenuId])
-    closeActivePopover(recordingMenuId);
-}
-
-watch(() => route.value.id, closeCallRecordingMenu);
-onBeforeUnmount(closeCallRecordingMenu);
 const isActiveCallTopic = computed(
   () => route.value.type === RouteTypes.CALL || isCallTopic(activeTopic.value)
 );
@@ -943,8 +903,6 @@ let cancelInitialHistoryRecovery: (() => void) | undefined;
 const initialNotificationPositionReady = ref(true);
 let initialNotificationPositionMessageId = '';
 const renderedUserMessages = computed(() => {
-  if (props.localCallPreview) return previewMessages.value;
-
   const topicId = route.value.id;
 
   if (
@@ -2643,14 +2601,7 @@ const {
   handleSetEditMessage,
   handleSetReplyMessage,
   handleSetForwardMessage
-} = useMessageActions(
-  state,
-  editInputText,
-  messageListInputRef,
-  props.localCallPreview
-    ? id => previewMessages.value.find(message => message.id === id)
-    : undefined
-);
+} = useMessageActions(state, editInputText, messageListInputRef);
 
 const composerInputText = computed({
   get: () => (state.editMessage ? editInputText.value : inputText.value),
@@ -3989,92 +3940,8 @@ const {
 );
 
 const handleSend: typeof handleMessageSend = (...args) => {
-  if (props.localCallPreview) {
-    const [payload] = args;
-    const content = Array.isArray(payload) ? undefined : payload;
-    const text = new DOMParser()
-      .parseFromString(content?.content ?? composerInputText.value, 'text/html')
-      .body.textContent?.trim();
-    const editing = state.editMessage;
-    if (editing) {
-      if (!text) return Promise.resolve();
-      previewMessages.value = previewMessages.value.map(message =>
-        message.id === editing.id
-          ? {
-              ...message,
-              text: escapePreviewText(text),
-              isEdit: true,
-              updatedAt: new Date()
-            }
-          : message
-      );
-    } else {
-      if (text)
-        appendPreviewMessage(text, authUserId.value, state.replyMessage);
-      appendPreviewFiles(content?.files);
-      appendPreviewFiles(content?.mediaFiles);
-      inputText.value = '';
-    }
-    clearSellectedMessage();
-    return Promise.resolve();
-  }
-
   applyPendingForwardMessages();
   return handleMessageSend(...args);
-};
-
-function escapePreviewText(text: string): string {
-  const body = document.createElement('span');
-  body.textContent = text;
-  return body.innerHTML;
-}
-
-function appendPreviewMessage(
-  text: string,
-  senderUserId = authUserId.value,
-  replyMessage?: IMessage | null
-) {
-  const now = new Date();
-  const message: IMessage = {
-    id: crypto.randomUUID(),
-    topicId: localPbxPreviewTopic,
-    senderUserId,
-    text: escapePreviewText(text),
-    status: 'DELIVERED',
-    isEdit: false,
-    isPin: false,
-    isSystem: false,
-    createdAt: now,
-    updatedAt: now,
-    deletedAt: null,
-    replyMessageId: replyMessage?.id ?? null,
-    replyMessage: replyMessage ?? undefined
-  };
-  latestMessageArrival.value = message;
-  previewMessages.value.push(message);
-  void nextTick(() => scrollToBottom({ preferUnreadMarker: false }));
-}
-
-function appendPreviewFiles(files?: FileList) {
-  for (const file of Array.from(files ?? [])) appendPreviewMessage(file.name);
-}
-
-const sendSticker: typeof handleSendSticker = (...args) => {
-  if (!props.localCallPreview) return handleSendSticker(...args);
-  appendPreviewMessage('Стикер');
-  return Promise.resolve();
-};
-
-const sendKeyboardMedia: typeof handleSendKeyboardMedia = file => {
-  if (!props.localCallPreview) return handleSendKeyboardMedia(file);
-  appendPreviewMessage(file.name);
-  return Promise.resolve();
-};
-
-const attachFile: typeof handleAttachFile = (...args) => {
-  if (!props.localCallPreview) return handleAttachFile(...args);
-  appendPreviewFiles(args[0]);
-  return Promise.resolve();
 };
 
 onMounted(async () => {
@@ -4244,8 +4111,6 @@ watch(
     [topicId, routeType, notificationRefreshRequestId],
     [previousTopicId, previousRouteType, previousNotificationRefreshRequestId]
   ) => {
-    if (localPbxPreview && topicId === localPbxPreviewTopic) return;
-
     const notificationRefreshRequest = notificationTopicRefreshRequest.value;
     const isOnlyUnrelatedNotificationRefresh =
       topicId === previousTopicId &&
@@ -5056,7 +4921,7 @@ watch(
   ([topicId, routeType]) => {
     resetActiveTopicPreviewRefreshRetries();
 
-    if (!topicId || routeType === RouteTypes.AI || props.localCallPreview) {
+    if (!topicId || routeType === RouteTypes.AI) {
       return;
     }
 
@@ -5331,7 +5196,7 @@ onUnmounted(() => {
 watch(
   () => inputText.value,
   () => {
-    if (!props.localCallPreview) updateLocalStorageInputText();
+    updateLocalStorageInputText();
   }
 );
 
@@ -5482,10 +5347,6 @@ defineExpose({
 </script>
 
 <style scoped>
-.call-topic-information {
-  display: contents;
-}
-
 .chat__deleted-account-message > .system-message-text {
   display: inline-flex;
   align-items: center;

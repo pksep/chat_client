@@ -7,7 +7,9 @@
       <CallsHeader
         class="calls-page__header"
         :total-count="
-          showExternalPreview ? 1 : state.totalItems || callHistory.length
+          showExternalCalls
+            ? externalCalls.length
+            : state.totalItems || callHistory.length
         "
         :data-testid="`${props.dataTestid}-Header`"
       />
@@ -17,19 +19,17 @@
         :search-testid="`${props.dataTestid}-Search`"
       >
         <ChatsToolbarFilters
-          v-if="canViewExternalPreview && !props.isCollapse"
-          v-model="previewCallTab"
-          :options="previewCallTabs"
+          v-if="access.client && !props.isCollapse"
+          v-model="callTab"
+          :options="callTabs"
           tablist-label="Тип звонков"
           :data-testid="`${props.dataTestid}-CallType`"
         />
       </ChatsToolbarControls>
     </div>
     <div class="calls-page__content">
-      <PbxCallLocalPreview v-if="showExternalPreview" :query="searchValue" />
-
       <div
-        v-else-if="
+        v-if="
           showExternalCalls
             ? externalHistory.loading && !externalCalls.length
             : state.isLoading && !callHistory.length
@@ -242,7 +242,6 @@ import ChatsToolbarControls from '../Menu/ChatsToolbarControls.vue';
 import { vMenuListPress } from '../../directives/menu-list-press';
 import {
   computed,
-  defineAsyncComponent,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -252,11 +251,6 @@ import {
 
 import CachedAvatar from '../UI/CachedAvatar.vue';
 import ChatsToolbarFilters from '../Menu/ChatsToolbarFilters.vue';
-import {
-  localPbxPreview,
-  localPbxPreviewTopic,
-  previewCallTab
-} from './pbx-local-preview';
 import { useChatAccess } from '../../composables/useChatAccess';
 import MessageCallInfoIcon from '../Messages/MessageCallInfoIcon.vue';
 import MessageCallTypeIcon from '../Messages/MessageCallTypeIcon.vue';
@@ -335,18 +329,15 @@ const props = withDefaults(
   }
 );
 
-type PreviewCallTab = 'internal' | 'external';
-const previewCallTabs: Array<{ value: PreviewCallTab; label: string }> = [
+type CallTab = 'internal' | 'external';
+const callTab = ref<CallTab>('internal');
+const callTabs: Array<{ value: CallTab; label: string }> = [
   { value: 'internal', label: 'Внутренние' },
   { value: 'external', label: 'Внешние' }
 ];
 const { access } = useChatAccess();
-const canViewExternalPreview = computed(() => access.value.client);
 const showExternalCalls = computed(
-  () => access.value.client && previewCallTab.value === 'external'
-);
-const showExternalPreview = computed(
-  () => localPbxPreview && showExternalCalls.value
+  () => access.value.client && callTab.value === 'external'
 );
 const {
   calls: externalCalls,
@@ -356,13 +347,9 @@ const {
 watch(
   [showExternalCalls, () => props.isActive],
   ([visible, active]) => {
-    if (visible && active && !localPbxPreview && !externalHistory.loaded)
-      void loadExternalCalls();
+    if (visible && active && !externalHistory.loaded) void loadExternalCalls();
   },
   { immediate: true }
-);
-const PbxCallLocalPreview = defineAsyncComponent(
-  () => import('./PbxCallLocalPreview.vue')
 );
 const searchValue = ref('');
 const callListRef = ref<HTMLElement | null>(null);
@@ -385,8 +372,7 @@ const route = useUrlWatcher();
 watch(
   () =>
     route.value.type === RouteTypes.CALL && route.value.id
-      ? route.value.id === localPbxPreviewTopic ||
-        Boolean(
+      ? Boolean(
           getExternalCallForTopic(
             route.value.id,
             getSelectedTopic(route.value.id)
@@ -395,7 +381,7 @@ watch(
       : false,
   external => {
     if (external) {
-      previewCallTab.value = 'external';
+      callTab.value = 'external';
     }
   },
   { immediate: true }
