@@ -17,7 +17,12 @@
       </option>
     </select>
     <CallRecordingPlayer
+      :key="`${props.call.id}:${props.recordingId}`"
       :recording="recording"
+      :duration-hint="
+        props.call.recordingIds.length === 1 ? props.call.durationSeconds : 0
+      "
+      :outgoing="props.call.direction !== 1"
       :loading="loading"
       :failed="failed"
       @load="load"
@@ -49,7 +54,17 @@ function reset() {
   failed.value = false;
 }
 
-watch([() => props.call.id, () => props.recordingId], reset);
+watch(
+  [() => props.call.id, () => props.recordingId],
+  () => {
+    reset();
+    // У коротких записей волна готова к первому нажатию. Большие грузим по запросу.
+    if (props.call.durationSeconds > 0 && props.call.durationSeconds <= 600) {
+      void load();
+    }
+  },
+  { immediate: true }
+);
 onBeforeUnmount(reset);
 
 function markPlaybackFailed() {
@@ -85,7 +100,7 @@ async function load() {
 .external-call-recording {
   display: grid;
   gap: 6px;
-  width: min(365px, calc(100% - 20px));
+  width: min(288px, calc(100% - 20px));
   margin-top: 6px;
 }
 
@@ -99,7 +114,7 @@ async function load() {
 
 @media (width <= 768px) {
   .external-call-recording {
-    width: min(320px, calc(100% - 8px));
+    width: min(288px, calc(100% - 8px));
   }
 }
 </style>

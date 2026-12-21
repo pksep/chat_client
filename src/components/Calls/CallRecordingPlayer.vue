@@ -1,12 +1,16 @@
 <template>
-  <div class="call-audio" data-testid="ExternalCallAudio">
+  <div
+    class="call-audio"
+    :class="{ 'call-audio--outgoing': props.outgoing }"
+    data-testid="ExternalCallAudio"
+  >
     <audio
       v-if="source"
       :key="source"
       ref="audio"
       :src="source"
-      autoplay
       preload="metadata"
+      @loadedmetadata="handleMetadata"
       @durationchange="syncTime"
       @timeupdate="syncTime"
       @seeked="syncTime"
@@ -20,8 +24,9 @@
     <button
       class="call-audio__play"
       type="button"
-      :disabled="props.loading"
+      :disabled="props.loading && playRequested"
       :aria-label="playLabel"
+      :aria-busy="props.loading && playRequested"
       data-testid="ExternalCallAudio-Play"
       @click="togglePlayback"
     >
@@ -29,7 +34,7 @@
         aria-hidden="true"
         :class="[
           'call-audio__glyph',
-          props.loading
+          props.loading && playRequested
             ? 'call-audio__glyph--loading'
             : playing
               ? 'call-audio__glyph--pause'
@@ -42,7 +47,15 @@
       <div
         ref="waveformElement"
         class="call-audio__waveform"
-        :class="{ 'call-audio__waveform--flat': !waveform.length }"
+        :class="{
+          'call-audio__waveform--seekable': duration > 0,
+          'call-audio__waveform--placeholder': !waveform.length
+        }"
+        @pointerdown="startSeek"
+        @pointermove="moveSeek"
+        @pointerup="finishSeek"
+        @pointercancel="cancelSeek"
+        @lostpointercapture="cancelSeek"
       >
         <div
           v-for="layer in ['base', 'elapsed']"
@@ -52,7 +65,7 @@
           aria-hidden="true"
         >
           <span
-            v-for="(height, index) in waveform"
+            v-for="(height, index) in visibleWaveform"
             :key="index"
             :style="{ height: `${height}%` }"
           />
@@ -66,20 +79,23 @@
           step="0.1"
           :disabled="!duration"
           aria-label="Позиция воспроизведения"
-          :aria-valuetext="`${formatTime(position)} из ${formatTime(duration)}`"
+          :aria-valuetext="`${formatTime(position)} из ${formatTime(Math.round(duration))}`"
           @input="seek"
         />
       </div>
       <div class="call-audio__meta">
-        <span
-          v-if="props.loading || props.failed"
-          class="call-audio__status"
-          role="status"
-          >{{ props.loading ? 'Загружаем запись…' : 'Запись недоступна' }}</span
+        <span v-if="props.failed" class="call-audio__status" role="status"
+          >Запись недоступна</span
         >
         <template v-else>
-          <span class="call-audio__elapsed">{{ formatTime(position) }}</span>
-          <span>{{ duration ? formatTime(duration) : '–:––' }}</span>
+          <span v-if="position > 0" class="call-audio__elapsed">{{
+            formatTime(position)
+          }}</span>
+          <span>{{
+            displayedDuration
+              ? formatTime(Math.round(displayedDuration))
+              : '–:––'
+          }}</span>
         </template>
       </div>
     </div>
@@ -101,6 +117,8 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 const props = defineProps<{
   recording?: Blob;
+  durationHint?: number;
+  outgoing?: boolean;
   loading: boolean;
   failed: boolean;
 }>();
@@ -109,16 +127,27 @@ const audio = ref<HTMLAudioElement>();
 const waveformElement = ref<HTMLDivElement>();
 const source = ref('');
 const playing = ref(false);
+const playRequested = ref(false);
 const position = ref(0);
 const duration = ref(0);
+const displayedDuration = computed(
+  () => duration.value || props.durationHint || 0
+);
+const barCount = 44;
+const placeholderWaveform = Array.from({ length: barCount }, () => 18);
 const waveform = ref<number[]>([]);
+const visibleWaveform = computed(() =>
+  waveform.value.length ? waveform.value : placeholderWaveform
+);
 const speeds = [1, 1.5, 2] as const;
 const speedIndex = ref(0);
 const speed = computed(() => speeds[speedIndex.value]);
 let progressFrame = 0;
+let seekPointer: { id: number; x: number; y: number; active: boolean } | null =
+  null;
 
 const playLabel = computed(() => {
-  if (props.loading) return 'Загружаем запись…';
+  if (props.loading && playRequested.value) return 'Загружаем запись…';
   if (props.failed) return 'Повторить загрузку записи';
   if (!source.value) return 'Воспроизвести запись';
   return playing.value ? 'Пауза' : 'Воспроизвести';
@@ -169,10 +198,16 @@ watch(
   }
 );
 
+watch(
+  () => props.failed,
+  failed => {
+    if (failed) playRequested.value = false;
+  }
+);
+
 onBeforeUnmount(stopProgress);
 
 function getWaveform(buffer: AudioBuffer): number[] {
-  const barCount = 64;
   const samples = Array.from(
     { length: buffer.numberOfChannels },
     (_, channel) => buffer.getChannelData(channel)
@@ -204,7 +239,7 @@ function getWaveform(buffer: AudioBuffer): number[] {
 
 function formatTime(seconds: number): string {
   const total = Math.floor(seconds);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
 
 function drawProgress(time: number) {
@@ -256,11 +291,63 @@ function handleMediaError(event: Event) {
   if (event.currentTarget === audio.value) emit('playback-error');
 }
 
-function seek(event: Event) {
-  const target = event.target as HTMLInputElement;
-  if (!audio.value || !duration.value) return;
-  audio.value.currentTime = Math.min(target.valueAsNumber, duration.value);
+function handleMetadata() {
   syncTime();
+  const element = audio.value;
+  if (playRequested.value && element) {
+    playRequested.value = false;
+    void play(element);
+  }
+}
+
+function seek(event: Event) {
+  seekTo((event.target as HTMLInputElement).valueAsNumber);
+}
+
+function seekTo(seconds: number) {
+  if (!audio.value || !duration.value || !Number.isFinite(seconds)) return;
+  audio.value.currentTime = Math.max(0, Math.min(seconds, duration.value));
+  syncTime();
+}
+
+function seekAt(event: PointerEvent) {
+  const target = event.currentTarget as HTMLElement;
+  const { left, width } = target.getBoundingClientRect();
+  if (width > 0) seekTo(((event.clientX - left) / width) * duration.value);
+}
+
+function startSeek(event: PointerEvent) {
+  if (!duration.value || !event.isPrimary || event.button !== 0) return;
+  const target = event.currentTarget as HTMLElement;
+  const active = event.pointerType === 'mouse';
+  seekPointer = {
+    id: event.pointerId,
+    x: event.clientX,
+    y: event.clientY,
+    active
+  };
+  target.setPointerCapture(event.pointerId);
+  if (active) seekAt(event);
+}
+
+function moveSeek(event: PointerEvent) {
+  const pointer = seekPointer;
+  if (pointer?.id !== event.pointerId) return;
+  const dx = Math.abs(event.clientX - pointer.x);
+  const dy = Math.abs(event.clientY - pointer.y);
+  if (dx >= 4 && dx > dy) pointer.active = true;
+  if (pointer.active) seekAt(event);
+}
+
+function finishSeek(event: PointerEvent) {
+  const pointer = seekPointer;
+  if (pointer?.id !== event.pointerId) return;
+  if (pointer.active || Math.abs(event.clientY - pointer.y) < 8) seekAt(event);
+  cancelSeek(event);
+}
+
+function cancelSeek(event: PointerEvent) {
+  if (seekPointer?.id === event.pointerId) seekPointer = null;
 }
 
 function changeSpeed() {
@@ -268,17 +355,22 @@ function changeSpeed() {
   if (audio.value) audio.value.playbackRate = speed.value;
 }
 
-async function togglePlayback() {
+function togglePlayback() {
   const element = audio.value;
-  if (!source.value) {
-    emit('load');
+  if (!element) {
+    playRequested.value = true;
+    if (!source.value && !props.loading) emit('load');
     return;
   }
-  if (!element) return;
   if (!element.paused) {
     element.pause();
     return;
   }
+  playRequested.value = false;
+  void play(element);
+}
+
+async function play(element: HTMLAudioElement) {
   try {
     await element.play();
   } catch (error) {
@@ -297,22 +389,23 @@ async function togglePlayback() {
 
 <style scoped>
 .call-audio {
+  --call-audio-accent: var(--action-primary-bg);
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 40px;
+  grid-template-columns: 40px minmax(0, 1fr) 40px;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-table);
-  border-radius: 16px;
+  gap: 5px;
+  padding: 10px 15px;
+  border-radius: 20px;
   color: var(--text-primary);
   background: var(--surface-overlay);
-  background: linear-gradient(
-      115deg,
-      color-mix(in srgb, var(--text-link) 6%, transparent),
-      transparent 68%
-    ),
-    var(--surface-overlay);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 6%);
+}
+
+.call-audio--outgoing {
+  background: var(--tag-blue-bg);
+}
+
+:is([data-theme='dark'], .theme-dark) .call-audio--outgoing {
+  background: var(--surface-overlay);
 }
 
 .call-audio audio {
@@ -329,16 +422,15 @@ async function togglePlayback() {
 }
 
 .call-audio__play {
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
-  background: linear-gradient(155deg, #6398ff, #3164db);
-  color: #fff;
-  box-shadow: 0 2px 6px rgb(49 100 219 / 26%);
+  background: var(--call-audio-accent);
+  color: var(--text-on-brand);
 }
 
-.call-audio__play:hover:not(:disabled) {
-  background: linear-gradient(155deg, #5488f6, #2458cd);
+:is([data-theme='dark'], .theme-dark) .call-audio__play {
+  color: var(--surface-overlay);
 }
 
 .call-audio__glyph--play {
@@ -371,39 +463,40 @@ async function togglePlayback() {
 
 .call-audio__waveform {
   position: relative;
-  height: 34px;
-  border-radius: 4px;
+  height: 28px;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+
+.call-audio__waveform--seekable {
+  cursor: pointer;
 }
 
 .call-audio__bars {
   position: absolute;
-  inset: 3px 0;
+  inset: 2px 0;
   display: flex;
   align-items: center;
-  gap: clamp(1px, 0.3vw, 2px);
+  gap: 2px;
   color: var(--text-secondary);
-  color: color-mix(in srgb, var(--text-link) 30%, var(--border-table));
   pointer-events: none;
 }
 
 .call-audio__bars span {
   flex: 1;
   min-width: 0;
-  border-radius: 999px;
+  border-radius: 0.5px;
   background: currentColor;
 }
 
 .call-audio__bars--elapsed {
-  color: var(--text-link);
+  color: var(--call-audio-accent);
   clip-path: inset(0 calc(100% - var(--call-audio-progress, 0%)) 0 0);
 }
 
-.call-audio__waveform--flat .call-audio__bars::before {
-  width: 100%;
-  height: 2px;
-  border-radius: 2px;
-  background: currentColor;
-  content: '';
+.call-audio__waveform--placeholder
+  .call-audio__bars:not(.call-audio__bars--elapsed) {
+  opacity: 0.5;
 }
 
 .call-audio__seek {
@@ -413,14 +506,13 @@ async function togglePlayback() {
   height: 100%;
   margin: 0;
   opacity: 0;
-  cursor: pointer;
+  pointer-events: none;
 }
 
 .call-audio__meta {
   display: flex;
   min-height: 15px;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   color: var(--text-secondary);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -431,6 +523,12 @@ async function togglePlayback() {
   color: var(--text-primary);
 }
 
+.call-audio__elapsed::after {
+  margin-left: 6px;
+  color: var(--text-secondary);
+  content: '/';
+}
+
 .call-audio__status {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -438,16 +536,14 @@ async function togglePlayback() {
 }
 
 .call-audio__speed {
-  min-height: 32px;
-  border: 1px solid var(--border-table);
-  border: 1px solid
-    color-mix(in srgb, var(--text-link) 18%, var(--border-table));
+  min-height: 22px;
+  align-self: start;
+  margin-top: 3px;
   border-radius: 999px;
-  color: var(--text-link);
-  background: var(--surface-input-primary);
-  background: color-mix(in srgb, var(--text-link) 9%, var(--surface-overlay));
+  color: var(--text-primary);
+  background: var(--surface-input-secondary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
