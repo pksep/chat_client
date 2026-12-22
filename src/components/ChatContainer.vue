@@ -95,10 +95,6 @@
           v-else
           :user="activeUser"
           :topic="activeTopic"
-          :inquiry="activeInquiry"
-          :contact-description="contactDescription"
-          :external-call-contact="externalCallContact"
-          :erp-phone="erpPhone"
           :open="isUserInfoOpen"
           show-header
           :data-testid="`${props.dataTestid}-ChatContainer-UserInfoPanel`"
@@ -136,10 +132,6 @@
         v-else
         :user="activeUser"
         :topic="activeTopic"
-        :inquiry="activeInquiry"
-        :contact-description="contactDescription"
-        :external-call-contact="externalCallContact"
-        :erp-phone="erpPhone"
         :open="isUserInfoOpen"
         :data-testid="`${props.dataTestid}-ChatContainer-MobileUserInfoPanel`"
         @close="closeUserInfo"
@@ -481,28 +473,8 @@ const shouldShowHeader = computed(
 );
 
 const users = computed(() => getUsersList());
-const {
-  isUserInfoOpen,
-  activeUser,
-  activeTopic,
-  activeInquiry,
-  contactDescription,
-  externalCallContact,
-  erpPhone,
-  closeUserInfo
-} = useUserInfoModal();
-watch(
-  () => route.value.id,
-  (_, previousId) => {
-    if (
-      previousId &&
-      isUserInfoOpen.value &&
-      (activeInquiry.value || contactDescription.value !== undefined)
-    ) {
-      closeUserInfo();
-    }
-  }
-);
+const { isUserInfoOpen, activeUser, activeTopic, closeUserInfo } =
+  useUserInfoModal();
 const hasOpenedGroupInfo = ref(false);
 const hasOpenedUserInfo = ref(false);
 watch(
@@ -697,9 +669,9 @@ const isActiveHeader = (
 
   if (!routeObj) return false;
   if (routeObj.type === 'ai') return true;
-  if (routeObj.type === RouteTypes.CALL) return !!routeObj.id;
   if (routeObj.id !== null) {
     if (routeObj.type === 'group') return true;
+    if (routeObj.type === 'call') return true;
     if (routeObj.type === 'dialogs') return true;
     if (routeObj.type === 'favorites') return true;
     if (!isMobile.value) {

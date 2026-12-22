@@ -51,3 +51,51 @@ test('reaction animation plays once and quick reactions stay static', async ({
     page.locator('.select-reactions-item img').first()
   ).not.toHaveAttribute('src', /512\.webp$/);
 });
+
+test('быстрые реакции идут по частоте и сохраняются отдельно для аккаунта', async ({
+  page
+}) => {
+  await page.goto('/e2e/fixtures/emoji-messages.html');
+  const setAccount = (userId: string) =>
+    page.evaluate(
+      id => (window as any).emojiMessagesFixture.setAccount(id),
+      userId
+    );
+  const openMenu = async () => {
+    await page.locator('input[aria-label]').fill('Проверка');
+    await page.locator('form button').click();
+    await page
+      .getByTestId('EmojiMessage-0-MessageBubble-Container')
+      .click({ button: 'right' });
+  };
+  const reactions = () =>
+    page
+      .locator('.select-reactions-item')
+      .evaluateAll(elements =>
+        elements.map(
+          element =>
+            element.querySelector('img')?.alt || element.textContent?.trim()
+        )
+      );
+  const defaults = ['❤️', '🔥', '👍', '😂', '👌', '😭'];
+  await setAccount('reaction-owner');
+  await openMenu();
+  await expect.poll(reactions).toEqual(defaults);
+  await page.evaluate(() =>
+    (window as any).emojiMessagesFixture.selectReactions([
+      '🤔',
+      '🔥',
+      '🤔',
+      '🤔',
+      '🔥',
+      '🥳'
+    ])
+  );
+
+  await page.reload();
+  await setAccount('reaction-owner');
+  await openMenu();
+  await expect.poll(reactions).toEqual(['🤔', '🔥', '🥳', '❤️', '👍', '😂']);
+  await setAccount('second-account');
+  await expect.poll(reactions).toEqual(defaults);
+});

@@ -1,15 +1,15 @@
 <template>
   <div
-    v-if="props.externalCall || (callTopicMeta && shouldRenderMessage)"
+    v-if="callTopicMeta && shouldRenderMessage"
     class="call-topic-default-message"
     :data-testid="`${props.dataTestid}-Container`"
   >
     <div class="top-element">
       <div
         class="date-divider"
-        :data-date-divider-label="props.externalCall?.date || dividerLabel"
+        :data-date-divider-label="dividerLabel"
       >
-        <span>{{ props.externalCall?.date || dividerLabel }}</span>
+        <span>{{ dividerLabel }}</span>
       </div>
     </div>
 
@@ -19,7 +19,7 @@
           class="message__bubble"
           :message="messageHtml"
           :message-ex="messageEx"
-          :time="props.externalCall?.time || timeLabel"
+          :time="timeLabel"
           :parsed-call-message="null"
           :is-me-sender="false"
           :is-dialog="true"
@@ -52,12 +52,6 @@ import {
 const props = withDefaults(
   defineProps<{
     topic?: ITopic;
-    externalCall?: {
-      title: string;
-      date: string;
-      time: string;
-      hasRecording: boolean;
-    };
     dataTestid?: string;
   }>(),
   {
@@ -122,22 +116,22 @@ const hasRecording = computed(
       summary.value.videoStatus !== 'FAILED')
 );
 const statusText = computed(() => {
-  if (!props.externalCall && !summary.value && isLoadingSummary.value) {
+  if (!summary.value && isLoadingSummary.value) {
     return '';
   }
 
-  return (props.externalCall?.hasRecording ?? hasRecording.value)
+  return hasRecording.value
     ? 'Запись звонка найдена.'
     : 'Запись звонка не найдена.';
 });
 const messageEx = { type: CALL_TOPIC_DEFAULT_MESSAGE_TYPE };
 const messageHtml = computed(() => {
-  const title = (props.externalCall?.title || titleText.value)
+  const title = titleText.value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;');
   const status = statusText.value ? `<p>${statusText.value}</p>` : '';
-  const actions = (props.externalCall?.hasRecording ?? hasRecording.value)
+  const actions = hasRecording.value
     ? '<p>Вы можете выбрать доступное действие из меню.</p>'
     : '';
   return `<p><strong>${title}</strong></p>${status}${actions}`;
@@ -151,7 +145,7 @@ const hydrateSummary = async (): Promise<void> => {
   const roomId = callTopicMeta.value?.roomId || null;
   summary.value = selectedCallSummary.value;
 
-  if (props.externalCall || !props.topic?.id || !roomId) {
+  if (!props.topic?.id || !roomId) {
     return;
   }
 

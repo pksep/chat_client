@@ -7,11 +7,7 @@
       type="button"
       class="call-topic-actions__button"
       :disabled="isActionPending || !canUseTranscriptActions"
-      @click="
-        props.external
-          ? runExternalAction('генерируем текст', props.external.summary)
-          : handleSendSummary()
-      "
+      @click="handleSendSummary"
     >
       <span
         class="call-topic-actions__icon call-topic-actions__icon--file-text"
@@ -23,14 +19,7 @@
       type="button"
       class="call-topic-actions__button"
       :disabled="isActionPending || !canUseTranscriptActions"
-      @click="
-        props.external
-          ? runExternalAction(
-              'скачиваем транскрибацию',
-              props.external.transcript
-            )
-          : handleDownloadTranscript()
-      "
+      @click="handleDownloadTranscript"
     >
       <span
         class="call-topic-actions__icon call-topic-actions__icon--download"
@@ -41,32 +30,20 @@
     <button
       type="button"
       class="call-topic-actions__button"
-      :disabled="
-        isActionPending || !props.external || props.external.available === false
-      "
-      @click="
-        props.external
-          ? runExternalAction('скачиваем аудиозапись', props.external.audio)
-          : handleDownloadVideo()
-      "
+      :disabled="isActionPending || !summary?.videoAvailable"
+      @click="handleDownloadVideo"
     >
       <span
         class="call-topic-actions__icon call-topic-actions__icon--download"
         aria-hidden="true"
       />
-      <span>{{
-        props.external ? 'Скачать аудиозапись' : 'Скачать видео-запись'
-      }}</span>
+      <span>??????? ?????-??????</span>
     </button>
     <button
       type="button"
       class="call-topic-actions__button"
       :disabled="isActionPending || !canUseTranscriptActions"
-      @click="
-        props.external
-          ? runExternalAction('генерируем текст', props.external.actions)
-          : handleSendActionList()
-      "
+      @click="handleSendActionList"
     >
       <span
         class="call-topic-actions__icon call-topic-actions__icon--list"
@@ -99,13 +76,6 @@ const props = withDefaults(
     topicId?: string;
     roomId?: string | null;
     dataTestid?: string;
-    external?: {
-      available?: boolean;
-      summary: () => void | Promise<void>;
-      transcript: () => void | Promise<void>;
-      audio: () => void | Promise<void>;
-      actions: () => void | Promise<void>;
-    };
   }>(),
   {
     dataTestid: 'CallTopicActions'
@@ -130,28 +100,8 @@ const summaryRoomId = computed(
 );
 
 const canUseTranscriptActions = computed(() =>
-  props.external
-    ? props.external.available !== false
-    : Boolean(summary.value?.transcript || summary.value?.hasTranscript)
+  Boolean(summary.value?.transcript || summary.value?.hasTranscript)
 );
-
-async function runExternalAction(
-  label: string,
-  action: () => void | Promise<void>
-) {
-  isActionPending.value = true;
-  try {
-    await withCallMaterialActivity(summaryTopicId.value, label, async () => {
-      await action();
-    });
-  } catch (error) {
-    showErrorNotification(
-      error instanceof Error ? error.message : 'Материалы звонка недоступны'
-    );
-  } finally {
-    isActionPending.value = false;
-  }
-}
 
 const hydrateSummary = async (): Promise<void> => {
   const token = ++summaryLoadToken;
@@ -159,7 +109,7 @@ const hydrateSummary = async (): Promise<void> => {
   const topicId = summaryTopicId.value;
   summary.value = null;
 
-  if (props.external || !topicId) {
+  if (!topicId) {
     return;
   }
 

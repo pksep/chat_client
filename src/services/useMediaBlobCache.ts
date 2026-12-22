@@ -312,7 +312,7 @@ const ensureCacheWithinLimit = async (): Promise<void> => {
   }
 };
 
-const buildMediaSourceUrl = (path: string): string => {
+export const buildMediaSourceUrl = (path: string): string => {
   const config = getConfig();
   if (/^(blob:|data:|file:\/\/|https?:\/\/)/i.test(path)) {
     return buildBrowserCompatibleImageUrl(withMediaCacheVersion(path));

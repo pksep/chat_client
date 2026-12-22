@@ -110,6 +110,7 @@ import {
   saveShadowSyncMeta
 } from './useShadowChatSync';
 import { getConfig } from './useConfig';
+import { rememberMessageReaction } from '../utils/message-reaction-frequency';
 import {
   bootstrapCallHistory,
   initializeCallHistorySync,
@@ -3157,9 +3158,17 @@ export const setReactionMessage = async (params: {
 }): Promise<void> => {
   ownReactionListeners.forEach(listener => listener(params.topicId));
   const sdk = getChatSDK();
+  const userId = authedUser.value?.id;
+  const apiUrl = getConfig().CHAT_API_DOMAIN;
   const sendReactionOverSocket = (): boolean => {
     try {
-      return sdk.sendWebSocketEvent(WebSocketEventType.TOGGLE_REACTION, params);
+      const sent = sdk.sendWebSocketEvent(
+        WebSocketEventType.TOGGLE_REACTION,
+        params
+      );
+      if (sent && authedUser.value?.id === userId)
+        rememberMessageReaction(apiUrl, userId, params.emoji);
+      return sent;
     } catch (error) {
       console.error('[ChatSDK] Failed to send reaction via WebSocket:', error);
       return false;

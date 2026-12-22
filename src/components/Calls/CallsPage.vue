@@ -3,37 +3,24 @@
     :class="['calls-page', { 'calls-page--collapse': props.isCollapse }]"
     :data-testid="`${props.dataTestid}-Container`"
   >
-    <div class="chats-toolbar calls-page__toolbar">
-      <CallsHeader
-        class="calls-page__header"
-        :total-count="
-          showExternalCalls
-            ? externalCalls.length
-            : state.totalItems || callHistory.length
-        "
-        :data-testid="`${props.dataTestid}-Header`"
-      />
-      <ChatsToolbarControls
-        v-model="searchValue"
-        :is-collapse="props.isCollapse"
-        :search-testid="`${props.dataTestid}-Search`"
-      >
-        <ChatsToolbarFilters
-          v-if="access.client && !props.isCollapse"
-          v-model="callTab"
-          :options="callTabs"
-          tablist-label="Тип звонков"
-          :data-testid="`${props.dataTestid}-CallType`"
-        />
-      </ChatsToolbarControls>
-    </div>
+    <CallsHeader
+      class="calls-page__header"
+      :total-count="state.totalItems || callHistory.length"
+      :data-testid="`${props.dataTestid}-Header`"
+    />
+
     <div class="calls-page__content">
+      <div class="calls-page__search-shell">
+        <MenuSearch
+          class="calls-page__search"
+          :model-value="searchValue"
+          :data-testid="`${props.dataTestid}-Search`"
+          @update:model-value="value => (searchValue = value)"
+        />
+      </div>
+
       <div
-        v-if="
-          showExternalCalls
-            ? externalHistory.loading && !externalCalls.length
-            : state.isLoading && !callHistory.length
-        "
+        v-if="state.isLoading && !callHistory.length"
         class="menu-panel menu-panel--centered calls-page__empty"
       >
         <h3 class="menu-panel__title">Звонки</h3>
@@ -113,36 +100,10 @@
           <div class="calls-page__delimetr menu-list-divider"></div>
         </template>
 
-        <div
-          v-if="
-            showExternalCalls ? externalHistory.loading : state.isLoadingMore
-          "
-          class="calls-page__loading-more"
-        >
+        <div v-if="state.isLoadingMore" class="calls-page__loading-more">
           {{ loadingMoreLabel }}
         </div>
-        <button
-          v-if="
-            showExternalCalls &&
-            externalHistory.hasMore &&
-            !externalHistory.loading
-          "
-          class="calls-page__loading-more"
-          type="button"
-          @click="loadExternalCalls"
-        >
-          Загрузить ещё звонки
-        </button>
       </div>
-
-      <button
-        v-else-if="showExternalCalls && externalHistory.error"
-        class="calls-page__empty-history"
-        type="button"
-        @click="loadExternalCalls"
-      >
-        Повторить загрузку истории звонков
-      </button>
 
       <div
         v-else-if="searchValue.trim()"
@@ -238,7 +199,7 @@ let savedCallsScrollTop = 0;
 </script>
 
 <script setup lang="ts">
-import ChatsToolbarControls from '../Menu/ChatsToolbarControls.vue';
+import MenuSearch from '../UI/MenuSearch.vue';
 import { vMenuListPress } from '../../directives/menu-list-press';
 import {
   computed,
@@ -248,10 +209,7 @@ import {
   ref,
   watch
 } from 'vue';
-
 import CachedAvatar from '../UI/CachedAvatar.vue';
-import ChatsToolbarFilters from '../Menu/ChatsToolbarFilters.vue';
-import { useChatAccess } from '../../composables/useChatAccess';
 import MessageCallInfoIcon from '../Messages/MessageCallInfoIcon.vue';
 import MessageCallTypeIcon from '../Messages/MessageCallTypeIcon.vue';
 import { formatTime } from '../../composables/useTime';
@@ -283,12 +241,6 @@ import { showErrorNotification } from '../../composables/useNotifications';
 import { useResizeState } from '../../composables/useResizeState';
 import { MAX_W_MD } from '../../utils/constants';
 import { useCallUnreadState } from '../../services/useCallUnreadState';
-import {
-  getExternalCallForTopic,
-  openExternalCallTopic,
-  useExternalCalls,
-  type ExternalCall
-} from '../../services/useExternalCalls';
 
 interface CallHistoryItem {
   messageId: string;
@@ -311,7 +263,6 @@ interface CallHistoryItem {
   timeLabel: string;
   createdAt: number;
   callSummary?: CallBotCallSummaryBrief | null;
-  external?: ExternalCall;
 }
 
 const props = withDefaults(
@@ -329,28 +280,6 @@ const props = withDefaults(
   }
 );
 
-type CallTab = 'internal' | 'external';
-const callTab = ref<CallTab>('internal');
-const callTabs: Array<{ value: CallTab; label: string }> = [
-  { value: 'internal', label: 'Внутренние' },
-  { value: 'external', label: 'Внешние' }
-];
-const { access } = useChatAccess();
-const showExternalCalls = computed(
-  () => access.value.client && callTab.value === 'external'
-);
-const {
-  calls: externalCalls,
-  history: externalHistory,
-  loadExternalCalls
-} = useExternalCalls();
-watch(
-  [showExternalCalls, () => props.isActive],
-  ([visible, active]) => {
-    if (visible && active && !externalHistory.loaded) void loadExternalCalls();
-  },
-  { immediate: true }
-);
 const searchValue = ref('');
 const callListRef = ref<HTMLElement | null>(null);
 const compactHoverCall = ref<CallHistoryItem | null>(null);
@@ -369,23 +298,6 @@ const { rawCallHistory, callHistoryState } = useCallHistoryStore();
 const { selectedCall } = useCallBot();
 const state = callHistoryState;
 const route = useUrlWatcher();
-watch(
-  () =>
-    route.value.type === RouteTypes.CALL && route.value.id
-      ? Boolean(
-          getExternalCallForTopic(
-            route.value.id,
-            getSelectedTopic(route.value.id)
-          )
-        )
-      : false,
-  external => {
-    if (external) {
-      callTab.value = 'external';
-    }
-  },
-  { immediate: true }
-);
 const { openUserInfo } = useUserInfoModal();
 const SCROLL_LOAD_MORE_OFFSET = 160;
 const CALLS_SCROLL_RESTORE_MAX_FRAMES = 8;
@@ -481,55 +393,23 @@ const callHistory = computed<CallHistoryItem[]>(() =>
 );
 
 const filteredCalls = computed(() => {
-  const rows = showExternalCalls.value
-    ? externalCallHistory.value
-    : callHistory.value;
   const normalizedQuery = searchValue.value.trim().toLowerCase();
 
   if (!normalizedQuery) {
-    return rows;
+    return callHistory.value;
   }
 
-  return rows.filter(call =>
-    [
-      call.displayName,
-      call.title,
-      call.duration || '',
-      call.external?.workNumber || ''
-    ].some(value => value.toLowerCase().includes(normalizedQuery))
+  return callHistory.value.filter(call =>
+    [call.displayName, call.title, call.duration || ''].some(value =>
+      value.toLowerCase().includes(normalizedQuery)
+    )
   );
 });
-
-const externalCallHistory = computed(() =>
-  externalCalls.value.flatMap(call => {
-    const row = buildCallItem({
-      id: call.id,
-      topicId: call.id,
-      topicName: call.number || 'Скрытый номер',
-      topicType: TopicType.Group,
-      createdAt: new Date(call.startedAt * 1000).toISOString(),
-      senderUserId: call.direction === 1 ? '' : authUserId.value,
-      text: '',
-      ex: {
-        type: 'call',
-        call: {
-          event: 'end',
-          wasAnswered: call.answered,
-          durationSec: call.durationSeconds
-        }
-      }
-    });
-    return row ? [{ ...row, external: call }] : [];
-  })
-);
 
 const isActiveRouteCall = (call: CallHistoryItem): boolean =>
   route.value.type === RouteTypes.CALL &&
   !!route.value.id &&
-  (call.external
-    ? getExternalCallForTopic(route.value.id, getSelectedTopic(route.value.id))
-        ?.id === call.external.id
-    : call.callTopicId === route.value.id);
+  call.callTopicId === route.value.id;
 
 const getCallTopicSelection = (call: CallHistoryItem): CallHistoryItem => ({
   ...call,
@@ -541,21 +421,7 @@ const selectCallTopic = (call: CallHistoryItem): void => {
   selectCallForBot(getCallTopicSelection(call));
 };
 
-let openingExternalCall = false;
-const openCallBot = async (call: CallHistoryItem): Promise<void> => {
-  if (call.external) {
-    if (openingExternalCall) return;
-    openingExternalCall = true;
-    try {
-      const topicId = await openExternalCallTopic(call.external);
-      if (props.isActive && showExternalCalls.value) navigateToCall(topicId);
-    } catch {
-      showErrorNotification('Не удалось открыть переписку звонка');
-    } finally {
-      openingExternalCall = false;
-    }
-    return;
-  }
+const openCallBot = (call: CallHistoryItem): void => {
   if (!call.callTopicId) {
     showErrorNotification(
       'Чат звонка ещё создаётся. Обновите историю звонков и попробуйте снова.'
@@ -684,10 +550,6 @@ const selectDefaultCallIfNeeded = (): void => {
 };
 
 const handleOpenCallUserInfo = (call: CallHistoryItem): void => {
-  if (call.external) {
-    void openCallBot(call);
-    return;
-  }
   if (call.sourceTopicType !== TopicType.DM) {
     return;
   }
@@ -814,7 +676,7 @@ const handleListScroll = (): void => {
   closeCompactCallPopover();
   saveCallsScrollPosition();
 
-  if (!listElement) {
+  if (!listElement || !state.hasMore || state.isLoadingMore) {
     return;
   }
 
@@ -822,12 +684,7 @@ const handleListScroll = (): void => {
     listElement.scrollHeight - listElement.scrollTop - listElement.clientHeight;
 
   if (remainingScrollDistance <= SCROLL_LOAD_MORE_OFFSET) {
-    if (showExternalCalls.value) {
-      if (externalHistory.hasMore && !externalHistory.error)
-        void loadExternalCalls();
-    } else {
-      void maybeLoadMoreCalls();
-    }
+    void maybeLoadMoreCalls();
   }
 };
 
@@ -925,11 +782,5 @@ watch(
 
 .calls-page__delimetr:last-child {
   display: none;
-}
-
-@media (min-width: 769px) {
-  .calls-page:not(.calls-page--collapse) .calls-page__list {
-    margin-inline-start: -8px;
-  }
 }
 </style>

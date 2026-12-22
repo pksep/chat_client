@@ -36,6 +36,14 @@ import { ref } from 'vue';
 import type { Reaction } from '@pksep/zod-shared-chat';
 import MessageBubble from '../../src/components/Messages/MessageBubble.vue';
 import { MessageStatus } from '../../src/services/useChatSDK/types';
+import { ChatSDK } from '../../src/services/useChatSDK';
+import {
+  getChatSDK,
+  initializeChat,
+  setReactionMessage
+} from '../../src/services/useChat';
+import { setConfig } from '../../src/services/useConfig';
+import { authedUser } from '../../src/composables/useAuth';
 
 const draft = ref('🙂');
 const messages = ref<string[]>([]);
@@ -50,6 +58,31 @@ const send = () => {
 };
 const setTheme = (theme: string) =>
   document.documentElement.setAttribute('data-theme', theme);
+
+Object.assign(window, {
+  emojiMessagesFixture: {
+    setAccount(userId: string) {
+      setConfig({ CHAT_API_DOMAIN: location.origin });
+      authedUser.value = { id: userId } as any;
+    },
+    async selectReactions(reactions: string[]) {
+      ChatSDK.prototype.connect = () => new Promise<void>(() => {});
+      await initializeChat({
+        userId: 'reaction-owner',
+        token: 'synthetic',
+        apiUrl: location.origin,
+        wsUrl: 'ws://127.0.0.1:65530'
+      });
+      getChatSDK().sendWebSocketEvent = () => true;
+      for (const emoji of reactions)
+        await setReactionMessage({
+          messageId: 'synthetic',
+          topicId: 'fixture',
+          emoji
+        });
+    }
+  }
+});
 </script>
 
 <style>

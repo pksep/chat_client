@@ -144,7 +144,6 @@
         :messages="displayedUserMessages"
         :auth-user-id="authUserId"
         :animations-paused="props.suspended"
-        :preceding-date="callInformation?.date"
         :navigation-anchor-message-id="pinnedNavigationMessageId"
         :hide-unread-marker="state.hideUnreadMarker"
         :unread-marker-message-id="state.unreadMarkerMessageId"
@@ -158,22 +157,12 @@
         @content-ready="handleUserMessagesContentReady"
       >
         <template
-          v-if="
-            callInformation ||
-            (activeTopic && isActiveCallTopic && !hasCallTopicDefaultMessage)
-          "
+          v-if="activeTopic && isActiveCallTopic && !hasCallTopicDefaultMessage"
           #before
         >
           <CallTopicDefaultMessage
             :topic="activeTopic ?? undefined"
-            :external-call="callInformation"
             :data-testid="`${props.dataTestid}-CallTopicDefaultMessage`"
-          />
-          <ExternalCallRecording
-            v-if="externalCall"
-            v-model:recording-id="recordingId"
-            :call="externalCall"
-            :download="downloadExternalAudioFromMenu"
           />
         </template>
         <template #after>
@@ -183,7 +172,6 @@
             :topic="activeTopic"
             :topic-id="route.id"
             :room-id="callTopicRoomId"
-            :external="callRecordingActions"
             :data-testid="`${props.dataTestid}-CallTopicActionsInline`"
           />
           <div
@@ -378,7 +366,6 @@
     :topic="activeTopic"
     :topic-id="route.id"
     :room-id="callTopicRoomId"
-    :external="callRecordingActions"
     :data-testid="`${props.dataTestid}-CallTopicActions`"
   />
   <MessageListInput
@@ -507,7 +494,7 @@ import type {
   IMessageViewportSnapshot
 } from './interfaces/interfaces';
 import { TopicType } from '../services/useChatSDK/types';
-import { formatDay, formatTime } from '../composables/useTime';
+import { formatDay } from '../composables/useTime';
 
 import { useMessageSwipe } from './Messages/composables/useMessageSwipe';
 import { useMessageScroll } from './Messages/composables/useMessageScroll';
@@ -522,18 +509,6 @@ import { isIosWeb } from '../utils/ios-pwa-viewport';
 import SelectedMessagesContent from './Header/SelectedMessagesContent.vue';
 import CallTopicActions from './Calls/CallTopicActions.vue';
 import CallTopicDefaultMessage from './Calls/CallTopicDefaultMessage.vue';
-import ExternalCallRecording from './Calls/ExternalCallRecording.vue';
-import {
-  getExternalCallForTopic,
-  requestExternalRecording,
-  useExternalCalls
-} from '../services/useExternalCalls';
-import {
-  getCallMaterialActivity,
-  sendCallSummaryTextToChat,
-  withCallMaterialActivity
-} from '../services/useCallSummaries';
-import { showErrorNotification } from '../composables/useNotifications';
 import { usePendingForwardMessages } from '../composables/useForwardMessages';
 import { usePendingMessageDraft } from '../composables/useMessageDraftTransfer';
 import { ensureMediaObjectUrl } from '../services/useMediaBlobCache';
@@ -565,8 +540,7 @@ import {
 import {
   isCallTopic,
   isCallTopicDefaultMessage,
-  parseCallTopicDefaultMessageEx,
-  parseCallTopicDescription
+  parseCallTopicDefaultMessageEx
 } from '../utils/call-topic';
 import {
   consumeNotificationTopicRefreshRequest,
@@ -749,138 +723,6 @@ const isSelectionMode = computed(() =>
 const activeTopic = computed(() =>
   route.value.id ? getSelectedTopic(route.value.id) : null
 );
-const externalCall = computed(() =>
-  getExternalCallForTopic(route.value.id || '', activeTopic.value)
-);
-const { history: externalHistory, loadExternalCalls } = useExternalCalls();
-watch(
-  () =>
-    parseCallTopicDescription(
-      activeTopic.value?.group?.description
-    )?.roomId.startsWith('telphin:'),
-  external => {
-    if (external && !externalCall.value && !externalHistory.loaded)
-      void loadExternalCalls();
-  },
-  { immediate: true }
-);
-const recordingId = ref('');
-watch(
-  externalCall,
-  call => {
-    recordingId.value = call?.recordingIds[0] ?? '';
-  },
-  { immediate: true }
-);
-
-const callInformation = computed(() => {
-  const call = externalCall.value;
-  if (!call) return undefined;
-  const started = new Date(call.startedAt * 1000);
-  const date = formatDay(started);
-  return {
-    title: `Информация о звонке от ${date}${call.number ? ` с ${call.number}` : ''}.`,
-    date,
-    time: formatTime(started),
-    hasRecording: call.recordingIds.length > 0
-  };
-});
-
-function downloadExternalFile(blob: Blob, name: string) {
-  const href = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = href;
-  link.download = name;
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(href), 1000);
-}
-
-async function handleExternalMaterial(
-  action: 'audio' | 'transcript' | 'brief' | 'actions'
-) {
-  const call = externalCall.value;
-  const recording = recordingId.value;
-  const topic = route.value.id;
-  if (!call || !recording || !topic) return;
-  const isCurrentRecording = () =>
-    route.value.id === topic &&
-    externalCall.value?.id === call.id &&
-    recordingId.value === recording;
-  if (action === 'audio') {
-    const response = await requestExternalRecording(call, recording);
-    const blob = await response.blob();
-    if (isCurrentRecording()) {
-      downloadExternalFile(blob, 'Аудиозапись звонка.mp3');
-    }
-    return;
-  }
-
-  const loadTranscript = async (method: 'GET' | 'POST') => {
-    const response = await requestExternalRecording(
-      call,
-      recording,
-      'transcript',
-      method
-    );
-    return (await response.json()) as { status: string; text?: string };
-  };
-  let transcript = await loadTranscript('POST');
-  const deadline = Date.now() + 120_000;
-  while (transcript.status === 'processing' && Date.now() < deadline) {
-    if (!isCurrentRecording()) return;
-    await new Promise(resolve => window.setTimeout(resolve, 2000));
-    if (!isCurrentRecording()) return;
-    transcript = await loadTranscript('GET');
-  }
-  if (!isCurrentRecording()) return;
-  if (transcript.status === 'processing')
-    throw new Error('Транскрибация ещё готовится. Откройте её чуть позже.');
-  if (!transcript.text) throw new Error('Транскрибация звонка недоступна');
-  if (action === 'transcript') {
-    downloadExternalFile(
-      new Blob([transcript.text], { type: 'text/plain;charset=utf-8' }),
-      'Транскрибация звонка.txt'
-    );
-    return;
-  }
-
-  const response = await requestExternalRecording(
-    call,
-    recording,
-    action,
-    'POST'
-  );
-  const result: { text?: string } = await response.json();
-  if (!isCurrentRecording()) return;
-  if (!result.text) throw new Error('Материалы звонка недоступны');
-  await sendCallSummaryTextToChat(result.text, topic);
-}
-
-const callRecordingActions = computed(() =>
-  externalCall.value
-    ? {
-        available: Boolean(recordingId.value),
-        summary: () => handleExternalMaterial('brief'),
-        transcript: () => handleExternalMaterial('transcript'),
-        audio: () => handleExternalMaterial('audio'),
-        actions: () => handleExternalMaterial('actions')
-      }
-    : undefined
-);
-
-async function downloadExternalAudioFromMenu() {
-  const topic = route.value.id;
-  if (!topic || getCallMaterialActivity(topic)) return;
-  try {
-    await withCallMaterialActivity(topic, 'скачиваем аудиозапись', () =>
-      handleExternalMaterial('audio')
-    );
-  } catch (error) {
-    showErrorNotification(
-      error instanceof Error ? error.message : 'Не удалось скачать аудиозапись'
-    );
-  }
-}
 const isActiveCallTopic = computed(
   () => route.value.type === RouteTypes.CALL || isCallTopic(activeTopic.value)
 );

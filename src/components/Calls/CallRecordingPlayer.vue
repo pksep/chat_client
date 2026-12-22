@@ -11,7 +11,7 @@
     <AudioPlayer
       :src="source || undefined"
       :waveform="visibleWaveform"
-      data-testid="ExternalCallAudio"
+      data-testid="ChatAudioPlayer"
       @error="emit('playback-error')"
     />
     <button
@@ -48,6 +48,7 @@ import { computed, ref, watch } from 'vue';
 
 const props = defineProps<{
   recording?: Blob;
+  streamUrl?: string;
   durationHint?: number;
   outgoing?: boolean;
   loading: boolean;
@@ -90,13 +91,13 @@ const durationLabel = computed(() => {
 });
 
 watch(
-  () => props.recording,
-  (recording, _, onCleanup) => {
+  [() => props.recording, () => props.streamUrl],
+  ([recording, streamUrl], _, onCleanup) => {
     duration.value = 0;
     waveform.value = [];
-    const url = recording ? URL.createObjectURL(recording) : '';
+    const url = recording ? URL.createObjectURL(recording) : streamUrl || '';
     source.value = url;
-    if (url) onCleanup(() => URL.revokeObjectURL(url));
+    if (recording) onCleanup(() => URL.revokeObjectURL(url));
   },
   { immediate: true }
 );

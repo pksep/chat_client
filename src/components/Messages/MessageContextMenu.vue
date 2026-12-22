@@ -133,9 +133,8 @@
           }"
         >
           <div
-            v-for="value in quickReactonList"
+            v-for="value in quickReactionList"
             :key="value"
-            :aria-disabled="props.downloadRecording ? true : undefined"
             @click.stop="handleReactMessage(value)"
             class="select-reactions-item"
             v-emoji
@@ -147,7 +146,6 @@
               class="select-reactions-list-button"
               :type="ButtonTypeEnum.primary"
               :size="SizesEnum.little"
-              :disabled="!!props.downloadRecording"
               @click="toggleShowEmojies"
             >
               <Icon
@@ -174,7 +172,6 @@
         <Button
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
-          :disabled="!!props.downloadRecording"
           @click.stop="handleReplyMessage"
           :data-testid="`${props.dataTestid}-MessageBubble-ReplyButton`"
         >
@@ -184,7 +181,6 @@
         <Button
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
-          :disabled="!!props.downloadRecording"
           @click.stop="handleOpenForwardModal"
           :data-testid="`${props.dataTestid}-MessageBubble-ForwardButton`"
         >
@@ -228,7 +224,6 @@
         <Button
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
-          :disabled="!!props.downloadRecording"
           @click.stop="handlePinMessage"
           :data-testid="`${props.dataTestid}-MessageBubble-PinButton`"
         >
@@ -239,7 +234,6 @@
         <Button
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
-          :disabled="!!props.downloadRecording"
           @click.stop="handleSelectMessage"
           :data-testid="`${props.dataTestid}-MessageBubble-SelectButton`"
         >
@@ -248,14 +242,14 @@
         </Button>
 
         <Button
-          v-if="hasDownloadableMedia || props.downloadRecording"
+          v-if="hasDownloadableMedia"
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
           @click.stop="handleDownloadMessageMedia"
           :data-testid="`${props.dataTestid}-MessageBubble-DownloadButton`"
         >
           <Icon :name="IconNameEnum.download" />
-          {{ props.downloadRecording ? 'Скачать аудиозапись' : downloadButtonLabel }}
+          {{ downloadButtonLabel }}
         </Button>
 
         <Button
@@ -434,6 +428,8 @@ import {
 } from '../../utils/messageReplyQuote';
 import { MAX_W_MD } from '../../utils/constants';
 import { getAuthUser } from '../../composables/useAuth';
+import { getConfig } from '../../services/useConfig';
+import { getQuickMessageReactions } from '../../utils/message-reaction-frequency';
 import { closeActivePopover } from '../../composables/useContextMenu';
 import { getSelectedTopic } from '../../composables/useTopics';
 import { useResizeState } from '../../composables/useResizeState';
@@ -479,7 +475,9 @@ const emits = defineEmits([
   'unmount-navigate-original'
 ]);
 
-const quickReactonList = computed(() => ['❤️', '🔥', '👍', '😂', '👌', '😭']);
+const quickReactionList = computed(() =>
+  getQuickMessageReactions(getConfig().CHAT_API_DOMAIN, getAuthUser()?.id)
+);
 const { state: isMobile } = useResizeState(MAX_W_MD);
 const messages = computed(() => {
   if (!props.topicId) return [];
@@ -1162,8 +1160,7 @@ const handleSelectMessage = () => {
 };
 
 const handleDownloadMessageMedia = () => {
-  if (props.downloadRecording) props.downloadRecording();
-  else emits('unmount-download-message-media', contextMedia.value?.id);
+  emits('unmount-download-message-media', contextMedia.value?.id);
   handleClosePopover();
 };
 
@@ -1173,7 +1170,6 @@ const handleCancelSelection = () => {
 };
 
 const handleReactMessage = (emoji: string) => {
-  if (props.downloadRecording) return;
   setReactionMessage({
     messageId: props.messageId,
     emoji,
@@ -1423,10 +1419,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.select-reactions-item[aria-disabled='true'] {
-  opacity: 0.45;
-  pointer-events: none;
-}
 .message-context-menu__details-item--interactive {
   cursor: pointer;
 }

@@ -79,7 +79,6 @@
       </div>
 
       <div
-        v-if="actionButtonCount"
         :class="[
           'menu-info__buttons',
           'user-info-panel__actions',
@@ -90,7 +89,7 @@
         ]"
       >
         <Button
-          v-if="canCall || isClientContact"
+          v-if="canCall || clientInquiry"
           :type="ButtonTypeEnum.secondary"
           :size="SizesEnum.large"
           class="menu-info__secondary-button user-info-panel__action-button"
@@ -103,7 +102,7 @@
         </Button>
 
         <Button
-          v-if="canToggleMute && !isClientContact"
+          v-if="canToggleMute && !clientInquiry"
           :type="ButtonTypeEnum.secondary"
           :size="SizesEnum.large"
           class="menu-info__secondary-button user-info-panel__action-button"
@@ -118,38 +117,33 @@
         </Button>
 
         <Button
-          v-if="isClientContact || props.erpPhone"
+          v-if="clientInquiry"
           :type="ButtonTypeEnum.secondary"
           :size="SizesEnum.large"
           class="menu-info__secondary-button user-info-panel__action-button"
-          :disabled="
-            erpOpening ||
-            (!clientInquiry && !props.erpPhone) ||
-            (!clientInquiry?.erp_contact_id && clientDetails?.erpBusy)
-          "
+          :disabled="!clientInquiry.erp_contact_id && clientDetails?.erpBusy"
           data-testid="Client-ErpButton"
-          @click="handleErp"
+          @click="clientDetails?.handleErp()"
         >
           <Icon
             :name="
-              clientInquiry?.erp_contact_id
+              clientInquiry.erp_contact_id
                 ? IconNameEnum.externalLink
                 : IconNameEnum.addUser
             "
             class="user-info-panel__action-icon"
           />
           <span>{{
-            clientInquiry?.erp_contact_id ? 'Открыть в СЭП' : 'Создать в СЭП'
+            clientInquiry.erp_contact_id ? 'Открыть в СЭП' : 'Создать в СЭП'
           }}</span>
         </Button>
 
         <Button
-          v-if="canOpenChat || isClientContact"
+          v-if="canOpenChat"
           :type="ButtonTypeEnum.secondary"
           :size="SizesEnum.large"
           class="menu-info__secondary-button user-info-panel__action-button"
           :data-testid="`${props.dataTestid}-OpenChatButton`"
-          :disabled="!canOpenChat"
           @click="handleOpenChat"
         >
           <MessageIcon class="user-info-panel__action-icon" />
@@ -167,7 +161,6 @@
         :key="clientInquiry.id"
         ref="clientDetails"
         :inquiry="clientInquiry"
-        :erp-phone="props.erpPhone"
       />
 
       <ProfileAttachmentsPanel
@@ -192,14 +185,11 @@ import {
 } from '@pksep/yui';
 import { navigateToDialogs, navigateToGroup } from '../composables/navigation';
 import ClientDetails from './Clients/ClientDetails.vue';
-import { openErpPhone } from '../composables/useErpContact';
 import {
   useManagerInquiries,
-  type ManagerInquiry,
   clientUser
 } from '../composables/useManagerInquiries';
 import { useChatMenu } from '../composables/useChatMenu';
-import { showErrorNotification } from '../composables/useNotifications';
 import { getAuthUser } from '../composables/useAuth';
 import { useTopics } from '../composables/useTopics';
 import { useUserInfoModal } from '../composables/useUserInfoModal';
@@ -226,10 +216,6 @@ const props = withDefaults(
   defineProps<{
     user?: IUser | null;
     topic?: ITopic | null;
-    inquiry?: ManagerInquiry;
-    contactDescription?: string;
-    externalCallContact?: boolean;
-    erpPhone?: string;
     showHeader?: boolean;
     open?: boolean;
     dataTestid?: string;
@@ -252,19 +238,10 @@ const { resolveDirectTopicByUserId, handleUserInfoOpenChat } =
 const { byTopic: clientInquiries, inquiries } = useManagerInquiries();
 const { setActiveSection } = useChatMenu();
 const clientDetails = ref<InstanceType<typeof ClientDetails> | null>(null);
-const erpOpening = ref(false);
 const clientInquiry = computed(
   () =>
-    props.inquiry ||
-    (props.contactDescription === undefined
-      ? clientInquiries.value.get(props.topic?.id || '') ||
-        inquiries.value.find(
-          item => item.guest_user_id && item.guest_user_id === props.user?.id
-        )
-      : undefined)
-);
-const isClientContact = computed(
-  () => !!clientInquiry.value || props.externalCallContact
+    clientInquiries.value.get(props.topic?.id || '') ||
+    inquiries.value.find(item => item.guest_user_id === props.user?.id)
 );
 const resolvedUser = computed(() =>
   clientInquiry.value
@@ -297,12 +274,10 @@ const directTopic = computed(() => {
   return resolveDirectTopicByUserId(resolvedUser.value.id);
 });
 
-const role = computed(
-  () =>
-    props.contactDescription ??
-    (clientInquiry.value
-      ? clientInquiry.value.contacts?.email || ''
-      : parseUserEx(resolvedUser.value?.ex).erpRole)
+const role = computed(() =>
+  clientInquiry.value
+    ? clientInquiry.value.contacts?.email || ''
+    : parseUserEx(resolvedUser.value?.ex).erpRole
 );
 const isDeletedAccount = computed(() => isDeletedBotUser(resolvedUser.value));
 const isBotAccount = computed(() => isBotUser(resolvedUser.value));
@@ -352,7 +327,7 @@ const responseTime = computed(() => {
 });
 const isOnline = computed(
   () =>
-    !isClientContact.value &&
+    !clientInquiry.value &&
     !isDeletedAccount.value &&
     !archived.value &&
     !isCurrentUser.value &&
@@ -366,45 +341,22 @@ const canCall = computed(
     !archived.value &&
     !isCurrentUser.value &&
     !isBotAccount.value &&
-    !isClientContact.value
+    !clientInquiry.value
 );
 const canOpenChat = computed(
   () =>
-    !!clientInquiry.value ||
-    (!!resolvedUser.value?.id &&
-      !isDeletedAccount.value &&
-      !isCurrentUser.value)
+    !!resolvedUser.value?.id && !isDeletedAccount.value && !isCurrentUser.value
 );
 const canToggleMute = computed(
   () => !!directTopic.value?.id && !isDeletedAccount.value
 );
 const actionButtonCount = computed(() =>
-  isClientContact.value
+  clientInquiry.value
     ? 3
     : Number(canCall.value) +
       Number(canToggleMute.value) +
-      Number(canOpenChat.value) +
-      Number(Boolean(props.erpPhone))
+      Number(canOpenChat.value)
 );
-
-async function handleErp() {
-  if (clientDetails.value) {
-    await clientDetails.value.handleErp();
-  } else if (props.erpPhone) {
-    erpOpening.value = true;
-    try {
-      await openErpPhone(props.erpPhone);
-    } catch (error) {
-      showErrorNotification(
-        error instanceof Error
-          ? error.message
-          : 'Не удалось открыть карточку в СЭП'
-      );
-    } finally {
-      erpOpening.value = false;
-    }
-  }
-}
 
 watch(
   () => resolvedUser.value?.status?.icon || '',
