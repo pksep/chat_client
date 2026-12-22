@@ -187,6 +187,7 @@ export interface IChatContainerEmits {
 }
 
 export interface IUserProfileProps {
+  previewAvatar?: boolean;
   user: IUser;
   dataTestid?: string;
   typingLabel?: string;
@@ -195,6 +196,7 @@ export interface IUserProfileProps {
 }
 
 export interface IGroupProfileProps {
+  previewAvatar?: boolean;
   topic?: ITopic | null;
   dataTestid?: string;
   typingLabel?: string;

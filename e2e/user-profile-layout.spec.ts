@@ -1,6 +1,71 @@
 import { expect, test } from '@playwright/test';
 import { openFixture } from './fixtures/topic-performance-page';
 
+const profileImage = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="380"><rect width="600" height="380" fill="coral"/></svg>'
+)}`;
+
+test('фото сотрудника открывается крупно и Escape возвращает в карточку', async ({
+  page
+}) => {
+  await openFixture(page);
+  await page.evaluate(async image => {
+    const path = '/e2e/fixtures/user-profile-layout.ts';
+    const { mountMemberProfileFixture } = await import(/* @vite-ignore */ path);
+    await mountMemberProfileFixture(image);
+  }, profileImage);
+
+  const avatar = page.getByRole('button', { name: 'Увеличить фото' });
+  const thumbnail = await avatar.boundingBox();
+  await avatar.click();
+  const viewer = page.locator('dialog[open]').filter({
+    has: page.locator('img[src^="data:image/svg+xml,"]')
+  });
+  await expect(viewer).toBeVisible();
+  const image = viewer.locator('img[src^="data:image/svg+xml,"]');
+  await expect(image).toBeVisible();
+  expect((await image.boundingBox())!.width).toBeGreaterThan(thumbnail!.width);
+  await page.keyboard.press('Escape');
+  await expect(viewer).toHaveCount(0);
+  await expect(page.getByTestId('UserInfoPanel-Container')).toBeVisible();
+
+  await page.evaluate(async image => {
+    const path = '/e2e/fixtures/user-profile-layout.ts';
+    const { mountUserProfileLayout } = await import(/* @vite-ignore */ path);
+    mountUserProfileLayout(image);
+  }, profileImage);
+  const header = page.locator('.chat__header-profile');
+  await header.getByRole('button', { name: 'Увеличить фото' }).click();
+  await expect(viewer).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(viewer).toHaveCount(0);
+  await expect(page.getByText('Открытий: 0')).toBeVisible();
+  await header.getByText('Сотрудник', { exact: true }).click();
+  await expect(page.getByText('Открытий: 1')).toBeVisible();
+});
+
+test('фото группы открывается поверх карточки, смена фото остаётся отдельной кнопкой', async ({
+  page
+}) => {
+  await openFixture(page);
+  await page.evaluate(async image => {
+    const path = '/e2e/fixtures/user-profile-layout.ts';
+    const { mountGroupAvatarFixture } = await import(/* @vite-ignore */ path);
+    await mountGroupAvatarFixture(image);
+  }, profileImage);
+
+  const panel = page.getByRole('dialog', { name: 'Информация о группе' });
+  const edit = panel.getByRole('button', { name: 'Изменить фото группы' });
+  await panel.getByRole('button', { name: 'Увеличить фото' }).click();
+  const viewer = page.locator('dialog[open] .slider-modal__content');
+  await expect(viewer).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(viewer).toHaveCount(0);
+  await expect(panel.getByText('Изменений: 0')).toBeVisible();
+  await edit.click();
+  await expect(panel.getByText('Изменений: 1')).toBeVisible();
+});
+
 test('карточка сотрудника показывает время ответа и архив, свой профиль сохраняет описание', async ({
   page
 }) => {

@@ -54,6 +54,7 @@
             class="menu-profile__avatar"
             :path="authUser.avatarUrl"
             :initials="authUser.initials || authUser.nickname"
+            preview
             :data-testid="`${props.dataTestid}-MenuProfilePanel-Avatar`"
           />
         </div>

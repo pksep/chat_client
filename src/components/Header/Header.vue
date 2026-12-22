@@ -172,6 +172,7 @@
           v-else-if="currentTopic.type === TopicType.Group"
           class="chat__header-profile"
           avatar-alt="group-profile-alt"
+          preview-avatar
           :topic="currentRouteGroup || currentTopic"
           :typing-label="headerTypingLabel || undefined"
           :data-testid="`${props.dataTestid}-Header-GroupProfile`"
@@ -186,6 +187,7 @@
             }
           ]"
           avatar-alt="user-profile-alt"
+          preview-avatar
           :user="headerDmUser"
           :typing-label="headerTypingLabel || undefined"
           hide-deleted-account-status

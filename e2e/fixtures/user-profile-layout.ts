@@ -6,13 +6,26 @@ import { authedUser } from '../../src/composables/useAuth';
 import type { ITopic, IUser } from '../../src/components/interfaces/interfaces';
 import { TopicType } from '../../src/services/useChatSDK/types';
 
-export function mountUserProfileLayout() {
+export function mountUserProfileLayout(avatarUrl?: string) {
   const root = document.createElement('header');
   root.className = 'chat__header-main';
   document.body.prepend(root);
-  const user = { id: 'profile-layout-peer', initials: 'Сотрудник' } as IUser;
+  const user = {
+    id: 'profile-layout-peer',
+    initials: 'Сотрудник',
+    avatarUrl
+  } as IUser;
+  const clicks = ref(0);
   createApp({
-    render: () => h(UserProfile, { class: 'chat__header-profile', user })
+    render: () => [
+      h(UserProfile, {
+        class: 'chat__header-profile',
+        user,
+        previewAvatar: !!avatarUrl,
+        onClick: () => clicks.value++
+      }),
+      ...(avatarUrl ? [h('output', `Открытий: ${clicks.value}`)] : [])
+    ]
   }).mount(root);
   return {
     setLastOnline(lastOnline: string | null) {
@@ -24,7 +37,7 @@ export function mountUserProfileLayout() {
   };
 }
 
-export async function mountMemberProfileFixture() {
+export async function mountMemberProfileFixture(avatarUrl?: string) {
   const { default: UserInfoPanel } = await import(
     '../../src/components/UserInfoPanel.vue'
   );
@@ -36,6 +49,7 @@ export async function mountMemberProfileFixture() {
   const member = ref({
     id: 'profile-test-peer',
     initials: 'Тестовый сотрудник',
+    avatarUrl,
     ex: { erpRole: 'Дизайнер' }
   } as IUser);
   const topic = {
@@ -66,4 +80,26 @@ export async function mountMemberProfileFixture() {
       } as IUser;
     }
   };
+}
+
+export async function mountGroupAvatarFixture(avatarUrl: string) {
+  const { default: GroupInfoAvatar } = await import(
+    '../../src/components/UI/GroupInfoAvatar.vue'
+  );
+  const panel = document.createElement('dialog');
+  panel.setAttribute('aria-label', 'Информация о группе');
+  document.body.replaceChildren(panel);
+  const edits = ref(0);
+  createApp({
+    render: () => [
+      h(GroupInfoAvatar, {
+        path: avatarUrl,
+        name: 'Проверочная группа',
+        editable: true,
+        onEdit: () => edits.value++
+      }),
+      h('output', `Изменений: ${edits.value}`)
+    ]
+  }).mount(panel);
+  panel.showModal();
 }

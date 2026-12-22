@@ -1,17 +1,13 @@
 <template>
-  <button
+  <GroupInfoAvatar
     class="menu-info__avatar-button"
-    :disabled="!props.isAdmin || state.isSavingAvatar"
-    :aria-busy="state.isSavingAvatar"
+    :path="model?.avatarUrl"
+    :name="model?.name"
+    :editable="props.isAdmin"
+    :busy="state.isSavingAvatar"
     :data-testid="`${dataTestid}-InformationMenu-AvatarButton`"
-    @click="openEditProfileIcon"
-  >
-    <CachedAvatar
-      :initials="model?.name"
-      :path="model?.avatarUrl"
-      alt="Аватар группы"
-    />
-  </button>
+    @edit="openEditProfileIcon"
+  />
   <input
     v-show="false"
     ref="avatarInputRef"
@@ -43,7 +39,7 @@ import ModalCroppedAvatar from './UI/ModalCroppedAvatar.vue';
 import NewChatInformationForm from './NewChat/NewChatInformationForm.vue';
 import MenuInfoButtons from './MenuInfoButtons.vue';
 import type { IMenuInfoInformation } from '../composables/useMenuInfo';
-import CachedAvatar from './UI/CachedAvatar.vue';
+import GroupInfoAvatar from './UI/GroupInfoAvatar.vue';
 
 const props = withDefaults(
   defineProps<{
