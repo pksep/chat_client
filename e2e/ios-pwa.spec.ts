@@ -534,7 +534,7 @@ test('вложения: подключённый input открывает фот
   await expect(
     page
       .getByRole('dialog')
-      .getByRole('button', { name: 'Увеличить фото', exact: true })
+      .getByRole('img', { name: 'photo.png', exact: true })
   ).toBeVisible();
   await expect(page.getByRole('dialog').locator('.ProseMirror')).toHaveText(
     'Черновик с вложением'
