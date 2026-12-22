@@ -1,3 +1,4 @@
+import { isTauri } from '@tauri-apps/api/core';
 import {
   activeGroupCalls,
   ACTIVE_CALL_SESSION_STORAGE_KEY,
@@ -202,6 +203,8 @@ export const removeInvitedGroupCall = async (roomId?: string) => {
 };
 
 export const restoreInvitedGroupCallFromUrl = (): Promise<boolean> => {
+  // В Tauri одно и то же приглашение передаётся очереди deep-link.
+  if (isTauri()) return Promise.resolve(false);
   const key = getInviteRestoreKey();
   if (!key) return Promise.resolve(false);
   if (invitedGroupCallRestorePromise && invitedGroupCallRestoreKey === key) {

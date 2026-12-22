@@ -76,10 +76,9 @@ export const createGroupCallInviteQueue = (options?: {
         const invite = pendingInvite;
         pendingInvite = null;
         activeInviteKey = invite.key;
-        rememberConsumedInvite(invite.key);
-
         try {
           result = await consume(invite.url);
+          if (result) rememberConsumedInvite(invite.key);
         } finally {
           activeInviteKey = null;
         }

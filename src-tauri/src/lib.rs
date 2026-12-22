@@ -87,10 +87,14 @@ const NOTIFICATION_CLICK_EVENT: &str = "sep-chat://notification-click";
 const WINDOW_STATE_EVENT: &str = "sep-chat://window-state";
 
 #[cfg(desktop)]
+const OPEN_URLS_AVAILABLE_EVENT: &str = "sep-chat://open-urls-available";
+
+#[cfg(desktop)]
 #[derive(Default)]
 struct AppLifecycleState {
     is_quitting: AtomicBool,
     is_hidden: AtomicBool,
+    pending_open_urls: Mutex<Option<Vec<String>>>,
 }
 
 #[cfg(desktop)]
@@ -196,10 +200,12 @@ fn desktop_window_state<R: Runtime>(
 #[cfg(desktop)]
 #[tauri::command]
 fn desktop_get_open_urls<R: Runtime>(app: AppHandle<R>) -> Result<Option<Vec<String>>, String> {
-    app.deep_link()
-        .get_current()
-        .map(|urls| urls.map(|urls| urls.into_iter().map(|url| url.to_string()).collect()))
-        .map_err(|error| error.to_string())
+    let state = app.state::<AppLifecycleState>();
+    let mut pending = state
+        .pending_open_urls
+        .lock()
+        .map_err(|error| error.to_string())?;
+    Ok(pending.take())
 }
 
 #[cfg(desktop)]
@@ -743,11 +749,27 @@ pub fn run() {
                 if let Err(error) = desktop_linux_launcher::ensure_appimage_launcher(app.handle()) {
                     eprintln!("Не удалось создать ярлык AppImage: {:?}", error.kind());
                 }
+                *app.state::<AppLifecycleState>()
+                    .pending_open_urls
+                    .lock()
+                    .unwrap() = app
+                    .deep_link()
+                    .get_current()
+                    .ok()
+                    .flatten()
+                    .map(|urls| urls.into_iter().map(|url| url.to_string()).collect());
+                let app_handle = app.handle().clone();
+                app.deep_link().on_open_url(move |event| {
+                    *app_handle
+                        .state::<AppLifecycleState>()
+                        .pending_open_urls
+                        .lock()
+                        .unwrap() = Some(event.urls().into_iter().map(|url| url.to_string()).collect());
+                    let _ = app_handle.emit(OPEN_URLS_AVAILABLE_EVENT, ());
+                    show_main_window(&app_handle);
+                });
                 desktop_call_window::create_main_window(app)?;
                 setup_desktop(app)?;
-                let app_handle = app.handle().clone();
-                app.deep_link()
-                    .on_open_url(move |_| show_main_window(&app_handle));
                 #[cfg(any(windows, target_os = "linux"))]
                 if !cfg!(debug_assertions) {
                     if let Err(error) = app.deep_link().register_all() {

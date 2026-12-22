@@ -32,6 +32,18 @@ async function openCall(page: Page) {
         }
       });
     }
+    if (url.pathname === '/call-fixture-api/calls/status') {
+      return route.fulfill({
+        json: {
+          active: true,
+          roomReady: true,
+          topicId: 'local-call-topic',
+          groupMode: true,
+          participantCount: 7,
+          wasAnswered: true
+        }
+      });
+    }
     if (url.port === '5213' || url.pathname.startsWith('/call-fixture-api/'))
       return route.fulfill({
         json: [],
@@ -70,13 +82,18 @@ async function openInfo(popup: Page, mobile: boolean) {
   await popup.setViewportSize(
     mobile ? { width: 330, height: 500 } : { width: 960, height: 720 }
   );
-  await popup
-    .getByRole('button', {
-      name: mobile ? 'Открыть меню звонка' : 'Информация о звонке',
+  if (mobile) {
+    const trigger = popup.getByRole('button', {
+      name: 'Открыть меню звонка',
       exact: true
-    })
-    .click();
-  if (mobile) await popup.getByText('Настройки', { exact: true }).click();
+    });
+    await trigger.click();
+    await popup.getByRole('button', { name: 'Настройки', exact: true }).click();
+  } else {
+    await popup
+      .getByRole('button', { name: 'Информация о звонке', exact: true })
+      .click();
+  }
   await expect(
     popup.getByRole('button', { name: 'Скопировать ссылку', exact: true })
   ).toBeVisible();
@@ -123,9 +140,12 @@ for (const mobile of [false, true]) {
     await button.click();
     await expect(
       popup
-        .getByRole('status')
+        .getByTestId('CallNotification')
         .filter({ hasText: 'Ссылка на встречу скопирована' })
     ).toBeVisible();
+    await expect(
+      popup.getByText('Ссылка на встречу скопирована', { exact: true })
+    ).toHaveCount(0);
     expect(await popup.evaluate(() => (window as any).clipboardWrites)).toEqual(
       [expectedUrl]
     );
@@ -149,12 +169,12 @@ for (const mobile of [false, true]) {
       (window as any).denyCopy = true;
     });
     await button.click();
-    await expect(popup.getByRole('alert')).toHaveText(
+    await expect(popup.getByTestId('CallNotification')).toContainText(
       'Не удалось скопировать ссылку. Попробуйте ещё раз.'
     );
     await expect(
       popup
-        .getByRole('status')
+        .getByTestId('CallNotification')
         .filter({ hasText: 'Ссылка на встречу скопирована' })
     ).toHaveCount(0);
     expect(await page.evaluate(() => (window as any).wrongClipboardCalls)).toBe(
@@ -167,7 +187,7 @@ for (const mobile of [false, true]) {
     await expect(popup.getByRole('alert')).toHaveCount(0);
     await expect(
       popup
-        .getByRole('status')
+        .getByTestId('CallNotification')
         .filter({ hasText: 'Ссылка на встречу скопирована' })
     ).toBeVisible();
   });
@@ -190,7 +210,7 @@ test('отдельное окно записывает публичную ссы
     .click();
   await expect(
     popup
-      .getByRole('status')
+      .getByTestId('CallNotification')
       .filter({ hasText: 'Ссылка на встречу скопирована' })
   ).toBeVisible();
   expect(await popup.evaluate(() => navigator.clipboard.readText())).toBe(
@@ -263,7 +283,7 @@ test('копирование начинается при клике до отв�
   await button.click();
   await expect(
     popup
-      .getByRole('status')
+      .getByTestId('CallNotification')
       .filter({ hasText: 'Ссылка на встречу скопирована' })
   ).toBeVisible();
   expect(await popup.evaluate(() => (window as any).clipboardWrites)).toEqual([
@@ -271,7 +291,7 @@ test('копирование начинается при клике до отв�
   ]);
   invalidInvite = true;
   await button.click();
-  await expect(popup.getByRole('alert')).toHaveText(
+  await expect(popup.getByTestId('CallNotification')).toContainText(
     'Не удалось скопировать ссылку. Попробуйте ещё раз.'
   );
   invalidInvite = false;

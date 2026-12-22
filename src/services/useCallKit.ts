@@ -2,12 +2,19 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { isTauri } from '@tauri-apps/api/core';
 import { MessageTypeEnum } from '@pksep/yui';
+import { getAuthUser } from '../composables/useAuth';
 import { showNotification } from '../composables/useNotifications';
 import {
+  clearGroupCallInviteFromUrl,
+  isCurrentGroupCallInvite,
   parseGroupCallInviteUrl,
   parseDesktopGroupCallInviteUrl
 } from '../utils/groupCallInviteUrl';
 import { createGroupCallInviteQueue } from './groupCallInviteQueue';
+import {
+  CallInvitePreviewError,
+  type CallInviteFailure
+} from './call-invite-preview';
 import { invitedGroupCall } from './useCallState';
 
 type NativeCallAction = 'accept' | 'decline';
@@ -39,6 +46,35 @@ const CALL_ACTION_URL_SCHEME = 'sepchat://call';
 
 let isCallKitInitialized = false;
 const groupCallInviteQueue = createGroupCallInviteQueue();
+
+export const notifyGroupCallInviteFailure = (
+  reason: CallInviteFailure,
+  retry: () => Promise<unknown>
+): void => {
+  if (reason === 'unavailable') {
+    showNotification({
+      title: 'Не удалось открыть приглашение',
+      description: 'Попробуйте ещё раз.',
+      type: MessageTypeEnum.error,
+      action: {
+        label: 'Повторить',
+        run: async () => {
+          await retry();
+        }
+      }
+    });
+    return;
+  }
+
+  showNotification({
+    title: reason === 'ended' ? 'Звонок завершён' : 'Ссылка недействительна',
+    description:
+      reason === 'ended'
+        ? 'Попросите организатора прислать ссылку на новый звонок.'
+        : 'Ссылка на звонок больше не действует.',
+    type: MessageTypeEnum.error
+  });
+};
 
 const normalizeCallAction = (
   value?: string | null
@@ -77,7 +113,10 @@ const handleCallActionPayload = async (payload?: CallActionPayload | null) => {
   await handleNativeAction(action, payload?.roomId, payload?.topicId);
 };
 
-export const handleAppUrlOpen = async ({ url }: { url: string }) => {
+export const handleAppUrlOpen = async (
+  { url }: { url: string },
+  onInviteQueued?: () => void
+) => {
   try {
     if (Capacitor.isNativePlatform() || isTauri())
       url = parseDesktopGroupCallInviteUrl(url) || url;
@@ -86,10 +125,11 @@ export const handleAppUrlOpen = async ({ url }: { url: string }) => {
     });
 
     if (invite) {
-      groupCallInviteQueue.enqueue({
+      const queued = groupCallInviteQueue.enqueue({
         key: `${invite.roomId}\u0000${invite.inviteToken}`,
         url
       });
+      if (queued) onInviteQueued?.();
       await flushPendingGroupCallInviteUrl();
       return;
     }
@@ -116,7 +156,9 @@ export const flushPendingGroupCallInviteUrl = async (): Promise<boolean> => {
     const { getChatSDK } = await import('./useChat');
 
     return await groupCallInviteQueue.flush(
-      () => getChatSDK()?.isConnected() === true,
+      () =>
+        getChatSDK()?.isConnected() === true &&
+        (!isTauri() || Boolean(getAuthUser()?.id)),
       async url => {
         const invite = parseGroupCallInviteUrl(url, {
           allowTrustedNativeOrigin: Capacitor.isNativePlatform() || isTauri()
@@ -129,22 +171,38 @@ export const flushPendingGroupCallInviteUrl = async (): Promise<boolean> => {
 
         // Start the small invite request before loading LiveKit. Expired links
         // avoid downloading LiveKit and media processors at all.
-        const preview = await sdk.getGroupCallInvitePreview(
-          invite.roomId,
-          invite.inviteToken
-        );
-
-        if (!preview) {
-          invitedGroupCall.value = null;
-          showNotification({
-            title: 'Ссылка недействительна',
-            description: 'Ссылка на звонок больше не действует.',
-            type: MessageTypeEnum.error
-          });
+        const preview = await sdk
+          .getGroupCallInvitePreview(invite.roomId, invite.inviteToken)
+          .catch((error: unknown) =>
+            error instanceof CallInvitePreviewError
+              ? error
+              : new CallInvitePreviewError('unavailable')
+          );
+        if (
+          getChatSDK() !== sdk ||
+          (isTauri() && !isCurrentGroupCallInvite(invite))
+        )
           return true;
+
+        if (!preview || preview instanceof CallInvitePreviewError) {
+          const reason =
+            preview instanceof CallInvitePreviewError
+              ? preview.reason
+              : 'invalid';
+          if (reason !== 'unavailable') {
+            if (isTauri()) clearGroupCallInviteFromUrl(invite);
+            invitedGroupCall.value = null;
+          }
+          notifyGroupCallInviteFailure(reason, () => {
+            if (isTauri() && !isCurrentGroupCallInvite(invite))
+              return Promise.resolve();
+            return handleAppUrlOpen({ url });
+          });
+          return reason !== 'unavailable';
         }
 
         const { openGroupCallInviteUrl } = await import('./useLiveKit');
+        if (isTauri() && !isCurrentGroupCallInvite(invite)) return true;
         return openGroupCallInviteUrl(url, { preview });
       }
     );

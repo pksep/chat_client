@@ -9,18 +9,15 @@ export const verifyNativeCallLinks = async (
   const assert = (value: unknown, message: string) => {
     if (!value) throw new Error(message);
   };
-  const initial = await invoke<string[] | null>('desktop_get_open_urls');
-  assert(
-    initial?.some(
-      url => new URL(url).searchParams.get('callRoom') === 'native-cold-room'
-    ),
-    'Нативный первый запуск потерял ссылку на звонок'
-  );
   await initDesktopCallLinks();
   const cold = new URL(location.href);
   assert(
     cold.searchParams.get('callRoom') === 'native-cold-room',
-    'Первая ссылка не попала в клиент'
+    'Нативный первый запуск потерял ссылку на звонок'
+  );
+  assert(
+    (await invoke<string[] | null>('desktop_get_open_urls')) === null,
+    'Нативный первый запуск повторно выдал уже переданную ссылку'
   );
   assert(
     cold.searchParams.get('organization') === 'https://old.example.invalid',
@@ -35,7 +32,6 @@ export const verifyNativeCallLinks = async (
   assert(!hidden.visible, 'Перед повторным запуском окно не скрыто в трей');
   await report('native-call-link-cold', {
     passed: true,
-    initial,
     queuedBeforeLogin: true,
     hidden
   });
@@ -54,6 +50,10 @@ export const verifyNativeCallLinks = async (
   assert(
     warm.searchParams.get('callInvite') === 'native-warm-token',
     'Повторная ссылка потеряла токен'
+  );
+  assert(
+    (await invoke<string[] | null>('desktop_get_open_urls')) === null,
+    'Повторный запуск повторно выдал уже переданную ссылку'
   );
   assert(
     !warm.searchParams.has('organization'),
