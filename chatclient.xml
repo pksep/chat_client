@@ -5,10 +5,10 @@
     <cycles t="I">1</cycles>
     <deleted t="I">8</deleted>
     <inserted t="I">8</inserted>
-    <seconds t="F">287.603774576</seconds>
+    <seconds t="F">255.747729152</seconds>
     <version t="S">0.60.0</version>
     <what t="S">judges-summary</what>
-    <when t="T">2026-12-22T09:36:24Z</when>
+    <when t="T">2026-12-22T17:17:47Z</when>
   </f>
   <f>
     <_id t="I">1</_id>
@@ -35346,19 +35346,6 @@ The average monthly turnover (2.0 developers) is decreasing (R=-0.44).</text>
     <when t="T">2026-12-20T13:51:28Z</when>
   </f>
   <f>
-    <_id t="I">1887</_id>
-    <_job t="I">50880049171</_job>
-    <_time t="T">2026-12-21T19:25:58Z</_time>
-    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
-    <earliest_issue_was_found t="I">1</earliest_issue_was_found>
-    <events_were_scanned t="I">30876384172</events_were_scanned>
-    <latest_issue_was_found t="I">72</latest_issue_was_found>
-    <min_pull_was_found t="I">534</min_pull_was_found>
-    <repository t="I">1053332035</repository>
-    <what t="S">iterate</what>
-    <where t="S">github</where>
-  </f>
-  <f>
     <_id t="I">1888</_id>
     <_job t="I">50880049171</_job>
     <_time t="T">2026-12-21T19:26:02Z</_time>
@@ -35388,5 +35375,18 @@ The average number of releases per month (14.0) is increasing (R=0.55).
 The average monthly turnover (2.0 developers) is decreasing (R=-0.44).</text>
     <what t="S">assessment</what>
     <when t="T">2026-12-21T19:32:17Z</when>
+  </f>
+  <f>
+    <_id t="I">1890</_id>
+    <_job t="I">51119687925</_job>
+    <_time t="T">2026-12-22T17:13:36Z</_time>
+    <_version t="S">0.19.6/0.60.0/0.17.11</_version>
+    <earliest_issue_was_found t="I">1</earliest_issue_was_found>
+    <events_were_scanned t="I">30958486775</events_were_scanned>
+    <latest_issue_was_found t="I">72</latest_issue_was_found>
+    <min_pull_was_found t="I">534</min_pull_was_found>
+    <repository t="I">1053332035</repository>
+    <what t="S">iterate</what>
+    <where t="S">github</where>
   </f>
 </fb>
