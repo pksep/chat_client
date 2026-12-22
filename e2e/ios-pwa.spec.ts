@@ -534,7 +534,7 @@ test('вложения: подключённый input открывает фот
   await expect(
     page
       .getByRole('dialog')
-      .getByRole('img', { name: 'photo.png', exact: true })
+      .getByRole('button', { name: 'Увеличить фото', exact: true })
   ).toBeVisible();
   await expect(page.getByRole('dialog').locator('.ProseMirror')).toHaveText(
     'Черновик с вложением'
@@ -745,6 +745,10 @@ for (const [name, mimeType, mediaType, buffer] of [
           document.dispatchEvent(new Event('visibilitychange'));
         });
       }
+      const preview = page.locator('dialog.attach-modal-container[open]');
+      await expect(preview).toBeVisible({ timeout: 15_000 });
+      expect(uploads).toBe(0);
+      await preview.locator('.attach-modal__toolbar button.right').tap();
       await expect
         .poll(
           () =>
