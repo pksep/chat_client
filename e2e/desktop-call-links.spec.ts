@@ -22,9 +22,9 @@ test('новая desktop-ссылка без организации не нас�
           : null,
       { shouldMockEvents: true }
     );
-    const { initDesktopCallLinks } = await import(
-      '/src/services/useDesktopCallLinks.ts'
-    );
+    const { initDesktopCallLinks } = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadDesktopCallLinks();
     await initDesktopCallLinks();
   });
   await expect
@@ -129,25 +129,27 @@ test('Tauri ставит launch URL в очередь до входа и отк�
         command === 'desktop_get_open_urls' ? pending.splice(0) : null,
       { shouldMockEvents: true }
     );
-    const { initDesktopCallLinks } = await import(
-      '/src/services/useDesktopCallLinks.ts'
-    );
+    const { initDesktopCallLinks } = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadDesktopCallLinks();
     await initDesktopCallLinks();
-    const { flushPendingGroupCallInviteUrl, handleAppUrlOpen } = await import(
-      '/src/services/useCallKit.ts'
-    );
+    const { flushPendingGroupCallInviteUrl, handleAppUrlOpen } = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadCallKit();
     await handleAppUrlOpen({ url: launch });
     await flushPendingGroupCallInviteUrl();
     const beforeLogin = [...win.openedInvites];
-    const { ChatSDK } = await import('/src/services/useChatSDK/index.ts');
+    const { ChatSDK } = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadChatSDK();
     ChatSDK.prototype.connect = () => new Promise<void>(() => {});
     ChatSDK.prototype.getGroupCallInvitePreview = async (roomId, token) => {
       win.openedInvites.push({ roomId, token });
       return { roomId, title: 'Проверка', participantCount: 0, members: [] };
     };
-    const { initializeChat, getChatSDK } = await import(
-      '/src/services/useChat.ts'
-    );
+    const { initializeChat, getChatSDK } = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadChat();
     await initializeChat({
       userId: 'me',
       token: 'isolated-test',
@@ -157,7 +159,9 @@ test('Tauri ставит launch URL в очередь до входа и отк�
     (getChatSDK() as any).isConnected = () => true;
     await flushPendingGroupCallInviteUrl();
     const beforeProfile = [...win.openedInvites];
-    const { authedUser } = await import('/src/composables/useAuth.ts');
+    const { authedUser } = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadAuth();
     authedUser.value = { id: 'me' } as any;
     return { beforeLogin, beforeProfile };
   });
@@ -205,11 +209,13 @@ test('Tauri удаляет устаревшее приглашение из URL 
       mockIPC(() => null, { shouldMockEvents: true });
       history.replaceState({ selected: true }, '', location.href);
 
-      const { ChatSDK } = await import('/src/services/useChatSDK/index.ts');
+      const { ChatSDK } = await (
+        await import('/e2e/fixtures/call-link-modules.ts')
+      ).loadChatSDK();
       ChatSDK.prototype.connect = () => new Promise<void>(() => {});
-      const { initializeChat, getChatSDK } = await import(
-        '/src/services/useChat.ts'
-      );
+      const { initializeChat, getChatSDK } = await (
+        await import('/e2e/fixtures/call-link-modules.ts')
+      ).loadChat();
       await initializeChat({
         userId: 'me',
         token: 'isolated-test',
@@ -217,21 +223,23 @@ test('Tauri удаляет устаревшее приглашение из URL 
         wsUrl: 'ws://127.0.0.1:65530'
       });
       (getChatSDK() as any).isConnected = () => true;
-      const { authedUser } = await import('/src/composables/useAuth.ts');
+      const { authedUser } = await (
+        await import('/e2e/fixtures/call-link-modules.ts')
+      ).loadAuth();
       authedUser.value = { id: 'me' } as any;
-      const { initDesktopCallLinks } = await import(
-        '/src/services/useDesktopCallLinks.ts'
-      );
-      const { restoreInvitedGroupCallFromUrl } = await import(
-        '/src/services/useCalls.ts'
-      );
+      const { initDesktopCallLinks } = await (
+        await import('/e2e/fixtures/call-link-modules.ts')
+      ).loadDesktopCallLinks();
+      const { restoreInvitedGroupCallFromUrl } = await (
+        await import('/e2e/fixtures/call-link-modules.ts')
+      ).loadCalls();
       await Promise.all([
         initDesktopCallLinks(),
         restoreInvitedGroupCallFromUrl()
       ]);
-      const { useNotifications } = await import(
-        '/src/composables/useNotifications.ts'
-      );
+      const { useNotifications } = await (
+        await import('/e2e/fixtures/call-link-modules.ts')
+      ).loadNotifications();
       (window as any).notificationApi = useNotifications();
       return {
         notices: useNotifications().state.items.map(item => item.title),
@@ -287,9 +295,9 @@ test('Tauri открывает конкретную переписку из об
           : null,
       { shouldMockEvents: true }
     );
-    const { initDesktopCallLinks } = await import(
-      '/src/services/useDesktopCallLinks.ts'
-    );
+    const { initDesktopCallLinks } = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadDesktopCallLinks();
     await initDesktopCallLinks();
   });
   await expect.poll(() => new URL(page.url()).pathname).toBe('/dialogs/person');
@@ -314,11 +322,13 @@ test('приглашение Tauri сразу открывает состоян�
           : null,
       { shouldMockEvents: true }
     );
-    const { ChatSDK } = await import('/src/services/useChatSDK/index.ts');
+    const { ChatSDK } = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadChatSDK();
     ChatSDK.prototype.connect = () => new Promise<void>(() => {});
-    const { initializeChat, getChatSDK } = await import(
-      '/src/services/useChat.ts'
-    );
+    const { initializeChat, getChatSDK } = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadChat();
     await initializeChat({
       userId: 'synthetic-user',
       token: 'synthetic',
@@ -343,12 +353,16 @@ test('приглашение Tauri сразу открывает состоян�
       // Запрос удерживается до подтверждения: настоящие звонки и устройства не используются.
       return new Promise(() => {});
     };
-    const { authedUser } = await import('/src/composables/useAuth.ts');
+    const { authedUser } = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadAuth();
     authedUser.value = { id: 'synthetic-user', name: 'Проверка' } as any;
-    win.nativeCallState = await import('/src/services/useCallState.ts');
-    const { initDesktopCallLinks } = await import(
-      '/src/services/useDesktopCallLinks.ts'
-    );
+    win.nativeCallState = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadCallState();
+    const { initDesktopCallLinks } = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadDesktopCallLinks();
     void initDesktopCallLinks();
   });
   await expect
@@ -380,20 +394,22 @@ test('iOS принимает sepchat-приглашение без браузе�
   );
   await page.goto('/e2e/fixtures/call-download.html');
   const result = await page.evaluate(async () => {
-    const { handleAppUrlOpen, flushPendingGroupCallInviteUrl } = await import(
-      '/src/services/useCallKit.ts'
-    );
+    const { handleAppUrlOpen, flushPendingGroupCallInviteUrl } = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadCallKit();
     await handleAppUrlOpen({
       url: 'sepchat://invite?callRoom=ios-room&callInvite=signed%2Btoken'
     });
     const beforeLogin = [...(window as any).openedInvites];
-    const { ChatSDK } = await import('/src/services/useChatSDK/index.ts');
+    const { ChatSDK } = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadChatSDK();
     ChatSDK.prototype.connect = () => new Promise<void>(() => {});
     ChatSDK.prototype.getGroupCallInvitePreview = async roomId =>
       ({ roomId }) as any;
-    const { initializeChat, getChatSDK } = await import(
-      '/src/services/useChat.ts'
-    );
+    const { initializeChat, getChatSDK } = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadChat();
     await initializeChat({
       userId: 'me',
       token: 'synthetic',
@@ -402,9 +418,9 @@ test('iOS принимает sepchat-приглашение без браузе�
     });
     (getChatSDK() as any).isConnected = () => true;
     await flushPendingGroupCallInviteUrl();
-    const { pendingDesktopCallInvite } = await import(
-      '/src/services/useDesktopCallLinks.ts'
-    );
+    const { pendingDesktopCallInvite } = await (
+      await import('/e2e/fixtures/call-link-modules.ts')
+    ).loadDesktopCallLinks();
     return {
       beforeLogin,
       opened: (window as any).openedInvites,
