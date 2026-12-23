@@ -52,14 +52,14 @@
           v-if="showHeaderCallTime && !isDesktopHeaderCallPending"
           class="chat__header-active-call__time"
         >
-          <span>{{ headerCallTimeLabel }}</span>
+          <CallElapsedTime :time="headerCallTimeLabel" />
         </span>
       </button>
       <Transition name="header-call-roster">
         <GroupCallRoster
-          v-if="headerCallRoster?.participants.length"
+          v-if="headerCallParticipants.length"
           :key="headerGroupCallRoom"
-          :participants="headerCallRoster.participants"
+          :participants="headerCallParticipants"
           :touch-layout="isMobile"
         />
       </Transition>
@@ -558,6 +558,8 @@
 <script lang="ts" setup>
 import PinnedMessagesHeader from '../Messages/PinnedMessagesHeader.vue';
 import GroupCallRoster from './GroupCallRoster.vue';
+import CallElapsedTime from '../CallModal/UI/CallElapsedTime.vue';
+import { activeCallRoster } from '../../composables/useActiveCallRoster';
 import {
   pinnedMessagesViewTopicId,
   closePinnedMessagesView
@@ -1009,6 +1011,7 @@ const showHeaderCallBanner = computed(
   () =>
     (isCallActive.value &&
       (isTauri() ||
+        activeCallTopic.value?.type === TopicType.Group ||
         !isAnyCallModalVisible.value ||
         (!route.value.id && route.value.type !== RouteTypes.AI))) ||
     !!currentHeaderCallEntry.value ||
@@ -1145,11 +1148,12 @@ const headerGroupCallTopic = computed(() => {
 const headerGroupCallRoom = computed(() =>
   isCallActive.value ? activeCallRoomId.value : currentPendingCall.value?.roomId
 );
-const headerCallRoster = computed(() => {
+const headerCallParticipants = computed(() => {
   const room = headerGroupCallRoom.value;
-  return headerGroupCallTopic.value?.type === TopicType.Group && room
-    ? groupCallRosters.value[room]
-    : undefined;
+  if (headerGroupCallTopic.value?.type !== TopicType.Group || !room) return [];
+  return isCallActive.value && activeCallRoster.value.length
+    ? activeCallRoster.value
+    : groupCallRosters.value[room]?.participants ?? [];
 });
 
 const isActiveDirectCallLabel = computed(
@@ -1186,7 +1190,7 @@ const headerCallLabel = computed(() => {
 });
 
 const resolvedHeaderCallLabel = computed(() => {
-  if (headerCallRoster.value) {
+  if (headerCallParticipants.value.length) {
     return (
       headerGroupCallTopic.value?.name ||
       headerGroupCallTopic.value?.group?.title ||

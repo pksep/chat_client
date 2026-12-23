@@ -26,7 +26,7 @@
           v-for="(participant, index) in visibleParticipants"
           :key="participant.id"
           class="call-roster__avatar-slot"
-          :style="{ zIndex: VISIBLE_COUNT - index }"
+          :style="{ zIndex: visibleLimit - index }"
         >
           <CachedAvatar
             :path="participant.avatarUrl"
@@ -88,22 +88,26 @@ import { computed, onMounted, onUnmounted, ref, useId } from 'vue';
 import type { GroupCallParticipant } from '../../services/useCallState';
 import CachedAvatar from '../UI/CachedAvatar.vue';
 
-const VISIBLE_COUNT = 8;
-const props = defineProps<{
-  participants: GroupCallParticipant[];
-  touchLayout: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    participants: GroupCallParticipant[];
+    touchLayout: boolean;
+    visibleLimit?: number;
+  }>(),
+  { visibleLimit: 8 }
+);
 
 const visibleParticipants = computed(() =>
-  props.participants.slice(0, VISIBLE_COUNT)
+  props.participants.slice(0, props.visibleLimit)
 );
 const remainingCount = computed(
-  () => props.participants.length - VISIBLE_COUNT
+  () => props.participants.length - props.visibleLimit
 );
 const panelId = useId();
 const root = ref<HTMLElement | null>(null);
 const trigger = ref<HTMLButtonElement | null>(null);
 const isOpen = ref(false);
+let ownerDocument: Document | undefined;
 
 function handlePointerEnter(event: PointerEvent) {
   if (!props.touchLayout && event.pointerType === 'mouse') isOpen.value = true;
@@ -125,12 +129,13 @@ function closeOnOutsideInteraction(event: Event) {
 }
 
 onMounted(() => {
-  document.addEventListener('pointerdown', closeOnOutsideInteraction, true);
-  document.addEventListener('focusin', closeOnOutsideInteraction, true);
+  ownerDocument = root.value?.ownerDocument;
+  ownerDocument?.addEventListener('pointerdown', closeOnOutsideInteraction, true);
+  ownerDocument?.addEventListener('focusin', closeOnOutsideInteraction, true);
 });
 onUnmounted(() => {
-  document.removeEventListener('pointerdown', closeOnOutsideInteraction, true);
-  document.removeEventListener('focusin', closeOnOutsideInteraction, true);
+  ownerDocument?.removeEventListener('pointerdown', closeOnOutsideInteraction, true);
+  ownerDocument?.removeEventListener('focusin', closeOnOutsideInteraction, true);
 });
 </script>
 

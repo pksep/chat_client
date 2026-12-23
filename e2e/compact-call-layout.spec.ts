@@ -97,6 +97,20 @@ test('тесное окно показывает 2×2 без обрезания,
     ).toBeVisible();
   };
   await check(960, 720, 6, 3);
+  const inlineRoster = popup.getByRole('button', { name: 'Участники звонка: 8' });
+  await expect(inlineRoster).toBeVisible();
+  const elapsed = popup.locator('.call-modal__group-info .call-elapsed-time');
+  await expect(elapsed).toHaveCSS('font-variant-numeric', 'tabular-nums');
+  const elapsedWidth = (await elapsed.boundingBox())!.width;
+  const rosterX = (await inlineRoster.boundingBox())!.x;
+  await page.evaluate(() => (window as any).callWindowFixture.setElapsedTime(11));
+  await expect(elapsed).toHaveText('00:11');
+  expect((await elapsed.boundingBox())?.width).toBe(elapsedWidth);
+  expect((await inlineRoster.boundingBox())?.x).toBe(rosterX);
+  await page.evaluate(() => (window as any).callWindowFixture.setElapsedTime(3600));
+  await expect(elapsed).toHaveText('01:00:00');
+  expect((await elapsed.boundingBox())?.width).toBe(elapsedWidth);
+  expect((await inlineRoster.boundingBox())?.x).toBe(rosterX);
   for (const theme of ['light', 'dark']) {
     await popup.evaluate(theme => {
       document.documentElement.dataset.theme = theme;

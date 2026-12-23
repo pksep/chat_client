@@ -74,6 +74,36 @@ test('хедер показывает до восьми аватарок и по
   await expect(list).not.toBeVisible();
 });
 
+test('после входа в звонок состав виден без списка от сервера', async ({
+  page
+}) => {
+  await page.goto('/e2e/fixtures/header-context-menu.html');
+  await page.evaluate(async () => {
+    const path = '/src/services/useCallState.ts';
+    const call = await import(/* @vite-ignore */ path);
+    call.roomId.value = 'joined-roster-room';
+    call.topicId.value = 'header-topic';
+    call.isModalVisible.value = true;
+    call.remoteParticipants.value = [
+      { identity: 'other-user', name: 'Иванов И.И.' },
+      { identity: 'second-user', name: 'Петров П.П.' }
+    ];
+    call.open.value = true;
+  });
+  const roster = page.getByRole('button', { name: 'Участники звонка: 3' });
+  await expect(roster).toBeVisible();
+  await expect(roster.locator('.call-roster__avatar-slot')).toHaveCount(3);
+
+  await page.evaluate(async () => {
+    const path = '/src/services/useCallState.ts';
+    const call = await import(/* @vite-ignore */ path);
+    call.remoteParticipants.value = call.remoteParticipants.value.slice(1);
+  });
+  await expect(
+    page.getByRole('button', { name: 'Участники звонка: 2' })
+  ).toBeVisible();
+});
+
 test('выход и вход участника обновляют аватарки без пересоздания оставшихся', async ({
   page
 }) => {

@@ -806,6 +806,9 @@ Object.assign(window, {
       return host;
     },
     open,
+    setElapsedTime(seconds: number) {
+      call.timerSeconds.value = seconds;
+    },
     emitRecording(summaryId: string, roomId = call.roomId.value) {
       (getChatSDK() as any)?.ws.handleWebSocketEvent({
         type: 'callSummaryRecordingStarted',

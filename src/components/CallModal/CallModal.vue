@@ -44,8 +44,19 @@
           </button>
           <div class="call-modal__group-info-text">
             <p>{{ resolvedGroupCallTitle }}</p>
-            <span>{{ displayGroupCallMeta }}</span>
+            <span class="call-modal__group-info-meta">
+              <span>{{ participantCountLabel }}</span>
+              <span aria-hidden="true">·</span>
+              <CallElapsedTime :time="formattedTime" />
+            </span>
           </div>
+          <GroupCallRoster
+            v-if="isGroupCallLayout && shouldShowMediaLayout && activeCallRoster.length"
+            :key="activeRoomId || undefined"
+            :participants="activeCallRoster"
+            :touch-layout="isMobile"
+            :visible-limit="callHeaderRosterLimit"
+          />
         </div>
 
         <div
@@ -501,7 +512,11 @@
               <div>
                 <div class="call-modal__group-info-text">
                   <p>{{ resolvedGroupCallTitle }}</p>
-                  <span>{{ displayGroupCallMeta }}</span>
+                  <span class="call-modal__group-info-meta">
+                    <span>{{ participantCountLabel }}</span>
+                    <span aria-hidden="true">·</span>
+                    <CallElapsedTime :time="formattedTime" />
+                  </span>
                 </div>
               </div>
 
@@ -873,6 +888,9 @@ import { createDesktopMicrophoneMeter } from '../../services/desktop-microphone-
 import { copyTextToClipboard } from '../../utils/copyTextToClipboard';
 import { MAX_W_MD } from '../../utils/constants';
 import { useResizeState } from '../../composables/useResizeState';
+import { activeCallRoster } from '../../composables/useActiveCallRoster';
+import GroupCallRoster from '../Header/GroupCallRoster.vue';
+import CallElapsedTime from './UI/CallElapsedTime.vue';
 import CachedAvatar from '../UI/CachedAvatar.vue';
 import ErrorIcon from '../UI/ErrorIcon.vue';
 import NotificationStack from '../UI/NotificationStack.vue';
@@ -958,6 +976,11 @@ const renderWindow = callWindow?.renderWindow || window;
 const renderDocument = renderWindow.document;
 const callContainer = ref<HTMLElement | null>(null);
 const controlsWidth = ref(0);
+const callHeaderRosterLimit = computed(() => {
+  if (controlsWidth.value < 400) return 1;
+  if (controlsWidth.value < 620) return 3;
+  return 8;
+});
 const callGridArea = ref({ width: 0, height: 0 });
 watch(callContainer, (element, _, onCleanup) => {
   if (!element) return;

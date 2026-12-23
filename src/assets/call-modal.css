@@ -468,6 +468,16 @@ body .tooltip-yui-kit__hint[data-testid^='CallModal-'][data-testid$='Tooltip'] {
   white-space: nowrap;
 }
 
+.call-modal__group-info > div:first-child {
+  min-width: 0;
+}
+
+.call-modal__group-info-text .call-modal__group-info-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
 .call-modal__group-actions {
   position: relative;
   flex: 0 0 auto;
