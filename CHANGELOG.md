@@ -1,3 +1,30 @@
+# [1.70.0](https://github.com/pksep/chat_client/compare/v1.69.3...v1.70.0) (2026-12-23)
+
+
+### Bug Fixes
+
+* **calls:** match Figma audio controls and enable touch seeking (CHAT-580) ([b7755fb](https://github.com/pksep/chat_client/commit/b7755fb686918342bb79ff5fe3d41b02c67e0fbd))
+* **calls:** match waveform geometry and keep the standard recording menu (CHAT-580) ([422274a](https://github.com/pksep/chat_client/commit/422274a038618d6b64086b246938cb019dba3b1a))
+* **calls:** remove the sample and queue recording materials (CHAT-580) ([2223ffd](https://github.com/pksep/chat_client/commit/2223ffde20ce70615f61d05456e1cda63bdb0459))
+* **calls:** share message effects and show material activity (CHAT-580) ([7f6729b](https://github.com/pksep/chat_client/commit/7f6729b08bd67bc67751d0bd92e2c4ef12bdec7d))
+* **calls:** share the conversation date divider layout (CHAT-580) ([e42b9b7](https://github.com/pksep/chat_client/commit/e42b9b7794d580052aad5c6b43f9ddbe846b0b7f))
+* **calls:** support existing and new YUI releases (CHAT-580) ([50f5a9f](https://github.com/pksep/chat_client/commit/50f5a9f3ce7d918ca1f6f7209cb0f2b44e5ccf74))
+* **calls:** use client contact card for external callers (CHAT-580) ([803b00e](https://github.com/pksep/chat_client/commit/803b00e097dbd1447021919f96ffa1cbd156ae7b))
+* **calls:** use shared message layout for call information (CHAT-580) ([5978a63](https://github.com/pksep/chat_client/commit/5978a63e2e3f1a083cb8c266bbce894bf977225c))
+* **chat:** add space above text message reactions ([c5e1491](https://github.com/pksep/chat_client/commit/c5e149195e6b4b715957f3be4365fb7ab14a97e2))
+* **chat:** align dictation and profile selection with Figma (CHAT-580) ([f90375b](https://github.com/pksep/chat_client/commit/f90375b2e85f818d194757b2bb14523d873a086b))
+* **tauri:** consume call links once and route copy feedback (CHAT-580) ([e94d61d](https://github.com/pksep/chat_client/commit/e94d61d42cd04535cc9decaff506ba4e0bd1afb6))
+
+
+### Features
+
+* browse draft photos and videos before sending (CHAT-580) ([b6739cb](https://github.com/pksep/chat_client/commit/b6739cbd0f85fd624135beadb25528807d6d1c43))
+* **calls:** render recording waveforms in the chat player (CHAT-580) ([4d11fd8](https://github.com/pksep/chat_client/commit/4d11fd8aae172213bbae21b3830e9acc3a487a50))
+* **calls:** use shared conversations and ERP contact cards (CHAT-580) ([9fcd4a7](https://github.com/pksep/chat_client/commit/9fcd4a738b4b54a6a46e1ade501bd2d75265ad63))
+* **calls:** use the published YUI audio player (CHAT-580) ([1aeb5c1](https://github.com/pksep/chat_client/commit/1aeb5c14c4a779b4414ca67924e280db605313c8))
+* **chat:** play forwarded audio and rank quick reactions by usage (CHAT-580) ([f2882df](https://github.com/pksep/chat_client/commit/f2882df9a7cf08f1c34dac28306be2ff1fd9277b))
+* enlarge profile and group photos (CHAT-580) ([76e3707](https://github.com/pksep/chat_client/commit/76e3707a34c2134d45bf970367ed325390ec5407))
+
 ## [1.69.3](https://github.com/pksep/chat_client/compare/v1.69.2...v1.69.3) (2026-12-17)
 
 
