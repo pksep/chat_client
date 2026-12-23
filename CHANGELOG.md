@@ -1,3 +1,10 @@
+## [1.71.1](https://github.com/pksep/chat_client/compare/v1.71.0...v1.71.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **calls:** size participant avatars in compact call tiles (CHAT-582) ([7e285db](https://github.com/pksep/chat_client/commit/7e285db18f4ae5a32f881411f5f8c55796c208dc))
+
 # [1.71.0](https://github.com/pksep/chat_client/compare/v1.70.0...v1.71.0) (2026-12-23)
 
 
