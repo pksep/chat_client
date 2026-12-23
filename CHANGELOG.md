@@ -1,3 +1,17 @@
+# [1.71.0](https://github.com/pksep/chat_client/compare/v1.70.0...v1.71.0) (2026-12-23)
+
+
+### Bug Fixes
+
+* **chat:** preserve blank lines inside sent messages (CHAT-582) ([147a261](https://github.com/pksep/chat_client/commit/147a26107139390d48d8a43d34220ce59b3ef7c5))
+* **chat:** preserve latest messages and download album attachments (CHAT-582) ([4d8cc79](https://github.com/pksep/chat_client/commit/4d8cc79c31cefea6109e635a6d35cf8db87c072e))
+* **ui:** stabilize call timer and profile dialog on WebKit (CHAT-582) ([b459255](https://github.com/pksep/chat_client/commit/b459255afca9ff403d9b3728c0eed3a4ced97c58))
+
+
+### Features
+
+* **calls:** show participants in the group call header (CHAT-582) ([bdb05a4](https://github.com/pksep/chat_client/commit/bdb05a4d971ceb3cd92d53ecfe1335a2885c2632))
+
 # [1.70.0](https://github.com/pksep/chat_client/compare/v1.69.3...v1.70.0) (2026-12-23)
 
 
