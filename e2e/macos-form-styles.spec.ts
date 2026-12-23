@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openFixture } from './fixtures/topic-performance-page';
 
 test.setTimeout(90_000);
 test.skip(({ isMobile }) => isMobile, 'Проверка настольного WebView macOS');
@@ -30,6 +31,34 @@ async function applyMacClasses(page: Page, theme: string) {
 }
 
 for (const theme of ['light', 'dark']) {
+  test(`Mac: окно «О себе» сохраняет размер по содержимому, ${theme}`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1124, height: 766 });
+    await openFixture(page);
+    await page.evaluate(async () => {
+      const path = '/e2e/fixtures/user-profile-layout.ts';
+      const { mountMemberProfileFixture } = await import(/* @vite-ignore */ path);
+      await mountMemberProfileFixture();
+    });
+    await applyMacClasses(page, theme);
+    await page.addStyleTag({
+      content:
+        ':where(dialog.modal-yui-kit_center) { height: auto; inset-block: 0; }'
+    });
+    await page.getByRole('button', { name: 'О себе', exact: true }).click();
+    const modal = page.getByRole('dialog', { name: 'О себе', exact: true });
+    await expect(modal).not.toHaveClass(/fade-and-scale-enter-/);
+    const save = modal.getByRole('button', { name: 'Сохранить', exact: true });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    const modalBox = (await modal.boundingBox())!;
+    const saveBox = (await save.boundingBox())!;
+    expect(Math.abs(modalBox.width - 420)).toBeLessThanOrEqual(1);
+    expect(
+      modalBox.y + modalBox.height - saveBox.y - saveBox.height
+    ).toBeLessThan(30);
+  });
+
   test(`Mac: компактное подтверждение без зависимости от стандартного размера dialog, ${theme}`, async ({
     page
   }) => {

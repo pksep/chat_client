@@ -7,6 +7,32 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/e2e/fixtures/header-context-menu.html?group-call-roster=1');
 });
 
+test('аватарки не сдвигаются при смене цифр и переходе через час', async ({
+  page
+}) => {
+  const start = new Date('2026-12-23T12:00:00Z');
+  await page.clock.install({ time: start });
+  await page.clock.pauseAt(new Date(start.getTime() + 60_000));
+  await page.reload();
+  await page.clock.runFor(250);
+  const timer = page.locator('.chat__header-active-call__time');
+  const avatar = page.locator('.call-roster__avatar-slot').first();
+  await expect(timer).toHaveText('02:50');
+  await expect(avatar).toBeVisible();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const initialTimer = (await timer.boundingBox())!;
+  const initialAvatar = (await avatar.boundingBox())!;
+
+  await page.clock.fastForward(3429_000);
+  await expect(timer).toHaveText('59:59');
+  expect((await timer.boundingBox())?.width).toBe(initialTimer.width);
+  expect((await avatar.boundingBox())?.x).toBe(initialAvatar.x);
+  await page.clock.fastForward(1000);
+  await expect(timer).toHaveText('01:00:00');
+  expect((await timer.boundingBox())?.width).toBe(initialTimer.width);
+  expect((await avatar.boundingBox())?.x).toBe(initialAvatar.x);
+});
+
 test('хедер показывает до восьми аватарок и полный прокручиваемый состав', async ({
   page,
   isMobile

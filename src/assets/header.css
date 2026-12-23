@@ -332,13 +332,26 @@ button.button-yui-kit {
 }
 
 .chat__header-active-call:has(> .call-roster) .chat__header-active-call__time {
+  display: inline-grid;
   flex-shrink: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 
   &:before {
     content: '·';
     margin-right: 4px;
     font-size: inherit;
     transform: none;
+  }
+
+  & > span,
+  &::after {
+    grid-area: 1 / 2;
+  }
+
+  &::after {
+    content: '00:00:00';
+    visibility: hidden;
   }
 }
 

@@ -52,7 +52,7 @@
           v-if="showHeaderCallTime && !isDesktopHeaderCallPending"
           class="chat__header-active-call__time"
         >
-          {{ headerCallTimeLabel }}
+          <span>{{ headerCallTimeLabel }}</span>
         </span>
       </button>
       <Transition name="header-call-roster">

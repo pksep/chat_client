@@ -166,10 +166,17 @@ const save = async () => {
 </script>
 
 <style>
-dialog.profile-about-modal.modal-yui-kit {
+dialog.profile-about-modal.modal-yui-kit_center {
+  display: block;
   box-sizing: border-box;
+  top: var(--desktop-content-top, 0px);
+  bottom: 0;
+  height: max-content;
+  min-height: 0;
   max-width: calc(100vw - 24px);
   max-height: calc(var(--app-viewport-height, 100dvh) - 24px);
+  margin: auto;
+  overflow: auto;
   color: var(--text-primary);
   background-color: var(--surface-overlay);
 }
@@ -177,7 +184,9 @@ dialog.profile-about-modal.modal-yui-kit {
 dialog.profile-about-modal > .modal-yui-kit__modal-content {
   box-sizing: border-box;
   width: 100%;
+  height: auto;
   max-width: 100%;
+  max-height: none;
   padding: 12px;
 }
 </style>
