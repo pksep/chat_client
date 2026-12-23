@@ -332,10 +332,10 @@ const suppressSwipeClick = (event: MouseEvent) => {
     box-sizing: border-box;
     padding-bottom: 24px;
   }
-  .call-modal__remote-grid .call-modal__avatar {
+  .call-modal__remote-grid :deep(.call-modal__avatar) {
     --size-avatar: 16px;
   }
-  .call-modal__remote-grid .call-modal__avatar :deep(.avatar-yui-kit__text) {
+  .call-modal__remote-grid :deep(.call-modal__avatar .avatar-yui-kit__text) {
     font-size: 20px;
   }
   .call-modal__remote-name {
@@ -351,18 +351,18 @@ const suppressSwipeClick = (event: MouseEvent) => {
   }
 }
 @container call-participant (max-height: 80px) {
-  .call-modal__remote-grid .call-modal__avatar {
+  .call-modal__remote-grid :deep(.call-modal__avatar) {
     --size-avatar: 12px;
   }
-  .call-modal__remote-grid .call-modal__avatar :deep(.avatar-yui-kit__text) {
+  .call-modal__remote-grid :deep(.call-modal__avatar .avatar-yui-kit__text) {
     font-size: 16px;
   }
 }
 @container call-participant (max-height: 64px) {
-  .call-modal__remote-grid .call-modal__avatar {
+  .call-modal__remote-grid :deep(.call-modal__avatar) {
     --size-avatar: 8px;
   }
-  .call-modal__remote-grid .call-modal__avatar :deep(.avatar-yui-kit__text) {
+  .call-modal__remote-grid :deep(.call-modal__avatar .avatar-yui-kit__text) {
     font-size: 12px;
   }
 }
