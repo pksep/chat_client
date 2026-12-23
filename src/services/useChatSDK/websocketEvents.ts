@@ -1,6 +1,7 @@
 import { Message, Topic, User, Group, Reaction } from '@pksep/zod-shared-chat';
 import type { MessageUploadActivity } from '../../utils/message-upload-activity';
 import { IMedia, ITopic } from 'src/components/interfaces/interfaces';
+import type { GroupCallRoster } from '../useCallState';
 import type {
   ChatFolderChange,
   ChatFolderScope,
@@ -90,6 +91,7 @@ export enum WebSocketEventType {
   END_CALL = 'endCall',
   CALL_ENDED = 'callEnded',
   CALL_PARTICIPANT_LEFT = 'callParticipantLeft',
+  CALL_GROUP_ROSTER = 'callGroupRoster',
   CALL_SUMMARY_STATUS = 'callSummaryStatus',
   CALL_SUMMARY_RECORDING_STARTED = 'callSummaryRecordingStarted'
 }
@@ -267,8 +269,14 @@ export interface WebSocketEventPayloads {
       participantCount?: number;
       groupMode?: boolean;
       elapsedDurationMs?: number;
+      groupRoster?: GroupCallRoster;
     }>;
     replace?: boolean;
+  };
+  [WebSocketEventType.CALL_GROUP_ROSTER]: {
+    roomId: string;
+    topicId: string;
+    groupRoster: GroupCallRoster;
   };
   [WebSocketEventType.START_CALL]: {
     userId: string;

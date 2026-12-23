@@ -277,11 +277,11 @@ button.button-yui-kit {
   border-bottom: 1px solid var(--border-table);
   margin-inline: 16px;
 
-  & span {
+  & .chat__header-active-call__action > span {
     margin-left: 5px;
   }
 
-  & svg {
+  & .chat__header-active-call__action > svg {
     color: var(--green2);
     width: 20px;
     height: 20px;
@@ -301,13 +301,54 @@ button.button-yui-kit {
   }
 }
 
+.chat__header-active-call__action {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: inherit;
+}
+
+.chat__header-active-call__action > svg {
+  flex-shrink: 0;
+}
+
+.chat__header-active-call:has(> .call-roster) {
+  flex-basis: 48px;
+  height: 48px;
+  gap: 12px;
+}
+
+.chat__header-active-call:has(> .call-roster) .chat__header-active-call__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.chat__header-active-call:has(> .call-roster) .chat__header-active-call__time {
+  flex-shrink: 0;
+
+  &:before {
+    content: '·';
+    margin-right: 4px;
+    font-size: inherit;
+    transform: none;
+  }
+}
+
 @media screen and (width > 768px) {
   .chat__header-active-call:not(:has(+ .chat__header-main)) {
     border-bottom: 0;
   }
 }
 
-.chat__header-active-call:hover {
+.chat__header-active-call__action:hover {
   opacity: 0.8;
 }
 
@@ -315,7 +356,9 @@ button.button-yui-kit {
   cursor: progress;
 }
 
-.chat__header-active-call .chat__header-active-call__spinner {
+.chat__header-active-call
+  .chat__header-active-call__action
+  .chat__header-active-call__spinner {
   box-sizing: border-box;
   flex: 0 0 18px;
   width: 18px;
@@ -367,9 +410,23 @@ button.button-yui-kit {
     white-space: nowrap;
   }
 
-  .chat__header-active-call > svg,
   .chat__header-active-call__time {
     flex-shrink: 0;
+  }
+
+  .chat__header-wrapper .chat__header-active-call:has(> .call-roster) {
+    flex-direction: column-reverse;
+    flex-basis: 74px;
+    height: 74px;
+    padding: 8px 0;
+    margin-inline: 16px;
+    gap: 5px;
+    font-size: 18px;
+  }
+
+  .chat__header-active-call:has(> .call-roster)
+    .chat__header-active-call__label {
+    font-weight: 400;
   }
 
   .chat__header-main {
