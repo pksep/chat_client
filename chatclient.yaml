@@ -2,11 +2,12 @@
 - added: 8
   cycles: 1
   deleted: 8
+  error: undefined method '[]' for nil
   inserted: 8
-  seconds: 310.87346843
+  seconds: 271.815153943
   version: 0.60.0
   what: judges-summary
-  when: 2026-12-23 10:57:38.591780328 Z
+  when: 2026-12-23 18:16:41.372460564 Z
 - _id: 1
   _job: 22088240971
   _time: 2026-02-17 06:25:36.183556345 Z
@@ -32702,3 +32703,25 @@
   repository: 1053332035
   what: iterate
   where: github
+- _id: 1895
+  _job: 51403373772
+  _time: 2026-12-23 18:12:14.748387438 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  commits: 35
+  contributors:
+  - 93074025
+  - 32174276
+  - 25651836
+  details: A new release "v1.71.2" has been published in pksep/chat_client by @github-actions[bot].
+  event_id: 24583452778
+  event_type: ReleaseEvent
+  hoc: 4683
+  is_human: 0
+  last_commit: 9fcd4a738b4b54a6a46e1ade501bd2d75265ad63
+  release: 494656983
+  repository: 1053332035
+  tag: v1.71.2
+  what: release-published
+  when: 2026-12-23 13:47:11.000000000 Z
+  where: github
+  who: 41898282
