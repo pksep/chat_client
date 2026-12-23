@@ -1,3 +1,12 @@
+## [1.71.2](https://github.com/pksep/chat_client/compare/v1.71.1...v1.71.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **calls:** fit the full timer in narrow windows [skip ci] ([3a8b7cd](https://github.com/pksep/chat_client/commit/3a8b7cd618d4fd4ba124dceffde577357283d70d))
+* **calls:** keep timers fixed and show live participants [skip ci] ([fa2c6e0](https://github.com/pksep/chat_client/commit/fa2c6e07c66d29ee40e4c8cd8b5a21b6b6b2b3e5))
+* **calls:** match the call header spacing and clear the ended room [skip ci] ([f8804bb](https://github.com/pksep/chat_client/commit/f8804bbd0fc8e105432e011f82ea053a94bc3929))
+
 ## [1.71.1](https://github.com/pksep/chat_client/compare/v1.71.0...v1.71.1) (2026-12-23)
 
 
