@@ -1,20 +1,18 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import {
   makeMessages,
   openFixture,
   openTopic
 } from './fixtures/topic-performance-page';
 
-test('сохранение и отмена правки возвращают черновик нового сообщения', async ({
-  page
-}) => {
+async function openEditableMessage(page: Page, text: string) {
   const { errors } = await openFixture(page, { shell: true, count: 2 });
   await openTopic(page, 0);
   const topicId = 'performance-0';
   const row = {
     ...makeMessages(topicId, 1)[0],
     id: 'existing-own-message',
-    text: 'Уже отправленное сообщение',
+    text,
     senderUserId: 'performance-user',
     senderUser: { id: 'performance-user', name: 'Автор' }
   };
@@ -51,9 +49,21 @@ test('сохранение и отмена правки возвращают ч�
       .getByRole('button', { name: 'Редактировать', exact: true })
       .dispatchEvent('click');
   };
+  return { errors, editor, existing, startEdit };
+}
+
+test('сохранение и отмена правки возвращают черновик нового сообщения', async ({
+  page
+}) => {
+  const text = 'Уже отправленное сообщение';
+  const { errors, editor, existing, startEdit } = await openEditableMessage(
+    page,
+    text
+  );
+  const topicId = 'performance-0';
   await editor.fill('Новый черновик');
   await startEdit();
-  await expect(editor).toHaveText(row.text);
+  await expect(editor).toHaveText(text);
   await editor.fill('Исправленное сообщение');
   await expect
     .poll(() =>
@@ -63,7 +73,9 @@ test('сохранение и отмена правки возвращают ч�
       )
     )
     .toContain('Новый черновик');
-  await page.locator('.chat__input button.toolbar-button.right:visible').click();
+  await page
+    .locator('.chat__input button.toolbar-button.right:visible')
+    .click();
   await expect(existing).toContainText('Исправленное сообщение');
   await expect(editor).toHaveText('Новый черновик');
 
@@ -73,6 +85,46 @@ test('сохранение и отмена правки возвращают ч�
   await page.getByRole('button', { name: 'Отменить редактирование' }).click();
   await expect(existing).toContainText('Исправленное сообщение');
   await expect(editor).toHaveText('Новый черновик');
+  expect(errors).toEqual([]);
+});
+
+test('пустая строка после заголовка видна в сообщении после сохранения правки', async ({
+  page
+}) => {
+  const { errors, editor, existing, startEdit } = await openEditableMessage(
+    page,
+    '<p><strong>Заголовок</strong></p><p>Исходное описание.</p>'
+  );
+  await startEdit();
+  await expect(editor).toContainText('Исходное описание.');
+  await editor.press('ControlOrMeta+a');
+  await editor.evaluate(element => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData(
+      'text/html',
+      '<p><strong>Заголовок</strong></p><p></p><p>Новое описание.</p>'
+    );
+    element.dispatchEvent(
+      new ClipboardEvent('paste', { clipboardData, bubbles: true })
+    );
+  });
+  const draftParagraphs = editor.locator(':scope > p');
+  await expect(draftParagraphs).toHaveCount(3);
+  await expect(draftParagraphs.nth(1)).toHaveText('');
+  expect((await draftParagraphs.nth(1).boundingBox())!.height).toBeGreaterThan(
+    0
+  );
+
+  await page
+    .locator('.chat__input button.toolbar-button.right:visible')
+    .click();
+  const sentParagraphs = existing.locator('.message-content__html > p');
+  await expect(sentParagraphs).toHaveText(['Заголовок', '', 'Новое описание.']);
+  const blankLine = await sentParagraphs.nth(1).evaluate(element => ({
+    height: element.getBoundingClientRect().height,
+    lineHeight: Number.parseFloat(getComputedStyle(element).lineHeight)
+  }));
+  expect(blankLine.height).toBeCloseTo(blankLine.lineHeight);
   expect(errors).toEqual([]);
 });
 

@@ -1115,6 +1115,10 @@ div.message-content__html li {
   user-select: text;
 }
 
+.message-content--text .message-content__html > p:not(:last-child) {
+  min-block-size: 1lh;
+}
+
 .message-content--text .message-content__html > :last-child:not(ul, ol) {
   display: inline;
   margin: 0;
