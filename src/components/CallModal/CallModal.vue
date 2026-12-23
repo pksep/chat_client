@@ -47,7 +47,7 @@
             <span class="call-modal__group-info-meta">
               <span>{{ participantCountLabel }}</span>
               <span aria-hidden="true">·</span>
-              <CallElapsedTime :time="formattedTime" />
+              <CallElapsedTime :time="formattedTime" reserve-hours />
             </span>
           </div>
           <GroupCallRoster
@@ -515,7 +515,7 @@
                   <span class="call-modal__group-info-meta">
                     <span>{{ participantCountLabel }}</span>
                     <span aria-hidden="true">·</span>
-                    <CallElapsedTime :time="formattedTime" />
+                    <CallElapsedTime :time="formattedTime" reserve-hours />
                   </span>
                 </div>
               </div>

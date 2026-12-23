@@ -119,6 +119,12 @@ const publishRoster = () => {
 
 if (rosterDemo) {
   const sdk = getChatSDK()!;
+  const finishCall = (roomId: string) =>
+    sdk['ws'].handleWebSocketEvent({
+      type: 'callEnded',
+      payload: { roomId, topicId: topic.id, userId: rosterUsers[0].id }
+    });
+  Object.assign(window, { finishFixtureCall: finishCall });
   sdk.getLiveKitCallStatus = async () => ({
     active: true,
     topicId: topic.id,

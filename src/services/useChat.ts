@@ -1386,7 +1386,7 @@ const setupChatListeners = (): void => {
           payload.userId
         ) ?? false;
 
-      loadedCallsApi?.removeActiveGroupCall(payload.topicId);
+      loadedCallsApi?.removeActiveGroupCall(payload.topicId, payload.roomId);
       loadedCallsApi?.removeInvitedGroupCall(payload.roomId);
 
       if (!didEndCall) {

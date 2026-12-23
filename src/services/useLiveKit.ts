@@ -6617,7 +6617,14 @@ export const handleCallEnded = (
     ...buildCallHealthTelemetryPayload()
   });
 
-  if (matchesPendingEndCall(endedRoomId, endedTopicId)) {
+  const matchesPending =
+    endedRoomId && pendingEndCallRoomId.value
+      ? endedRoomId === pendingEndCallRoomId.value
+      : matchesPendingEndCall(endedRoomId, endedTopicId);
+  if (
+    matchesPending &&
+    (!roomId.value || roomId.value === pendingEndCallRoomId.value)
+  ) {
     resetPendingEndCallState();
     roomId.value = null;
     topicId.value = null;
@@ -6630,9 +6637,10 @@ export const handleCallEnded = (
   }
 
   const matchesCurrentCall =
-    (endedRoomId && roomId.value === endedRoomId) ||
-    (endedTopicId && topicId.value === endedTopicId) ||
-    (!endedRoomId && !endedTopicId);
+    endedRoomId && roomId.value
+      ? endedRoomId === roomId.value
+      : (endedTopicId && topicId.value === endedTopicId) ||
+        (!endedRoomId && !endedTopicId);
 
   if (
     reason === 'busy' &&
@@ -7984,19 +7992,22 @@ export const handleNativeCallAction = async (
   cleanup(true);
 };
 
-export const clearActiveGroupCall = (targetTopicId?: string) => {
-  removePendingGroupCallEntry(targetTopicId);
-  if (targetTopicId) {
-    const topicsApi = useTopics();
-    topicsApi.topics.value = topicsApi.topics.value.map(topic =>
-      topic.id === targetTopicId
-        ? {
-            ...topic,
-            activeCall: null
-          }
-        : topic
-    );
+export const clearActiveGroupCall = (
+  targetTopicId?: string,
+  endedRoomId?: string
+) => {
+  if (!targetTopicId) return;
+  const pending = activeGroupCalls.value[targetTopicId];
+  if (!endedRoomId || pending?.roomId === endedRoomId) {
+    removePendingGroupCallEntry(targetTopicId);
   }
+  const topicsApi = useTopics();
+  topicsApi.topics.value = topicsApi.topics.value.map(topic =>
+    topic.id === targetTopicId &&
+    (!endedRoomId || topic.activeCall?.roomId === endedRoomId)
+      ? { ...topic, activeCall: null }
+      : topic
+  );
 };
 
 export const clearInvitedGroupCall = (activeRoomId?: string) => {

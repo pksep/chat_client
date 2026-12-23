@@ -190,10 +190,13 @@ export const recoverActiveCallAfterNetworkChange = async (reason?: string) => {
   return recoverLiveKitCall(reason);
 };
 
-export const removeActiveGroupCall = async (topicId?: string) => {
+export const removeActiveGroupCall = async (
+  topicId?: string,
+  roomId?: string
+) => {
   const { clearActiveGroupCall } = await loadLiveKit();
 
-  clearActiveGroupCall(topicId);
+  clearActiveGroupCall(topicId, roomId);
 };
 
 export const removeInvitedGroupCall = async (roomId?: string) => {

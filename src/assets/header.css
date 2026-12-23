@@ -424,6 +424,18 @@ button.button-yui-kit {
     font-size: 18px;
   }
 
+  .chat__header-wrapper
+    > .chat__header-active-call:has(> .call-roster)
+    + .chat__header-main {
+    padding-block: 5px;
+  }
+
+  .chat__header-active-call:has(> .call-roster)
+    + .chat__header-main
+    .chat__header-back {
+    margin-inline: 4px -6px;
+  }
+
   .chat__header-active-call:has(> .call-roster)
     .chat__header-active-call__label {
     font-weight: 400;
