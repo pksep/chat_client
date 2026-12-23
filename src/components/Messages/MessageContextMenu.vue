@@ -245,11 +245,21 @@
           v-if="hasDownloadableMedia"
           :type="ButtonTypeEnum.popover"
           :size="SizesEnum.small"
-          @click.stop="handleDownloadMessageMedia"
+          @click.stop="handleDownloadMessageMedia(contextMedia?.id)"
           :data-testid="`${props.dataTestid}-MessageBubble-DownloadButton`"
         >
           <Icon :name="IconNameEnum.download" />
           {{ downloadButtonLabel }}
+        </Button>
+
+        <Button
+          v-if="contextMedia && hasMultipleAttachments"
+          :type="ButtonTypeEnum.popover"
+          :size="SizesEnum.small"
+          @click.stop="handleDownloadMessageMedia()"
+          :data-testid="`${props.dataTestid}-MessageBubble-DownloadAllButton`"
+        >
+          <Icon :name="IconNameEnum.download" /> Скачать всё
         </Button>
 
         <Button
@@ -518,6 +528,7 @@ const isSelectionContextMenu = computed(
   () => !!props.isSelectionMode && !!props.isSelected
 );
 const hasDownloadableMedia = computed(() => !!props.media?.length);
+const hasMultipleAttachments = computed(() => (props.media?.length || 0) > 1);
 const messageSticker = computed(() =>
   getMessageSticker(props.messageEx, props.media)
 );
@@ -529,7 +540,7 @@ const contextMedia = computed(
       : undefined)
 );
 const downloadButtonLabel = computed(() =>
-  !contextMedia.value && (props.media?.length || 0) > 1
+  !contextMedia.value && hasMultipleAttachments.value
     ? 'Скачать всё'
     : 'Скачать'
 );
@@ -1159,8 +1170,8 @@ const handleSelectMessage = () => {
   handleClosePopover();
 };
 
-const handleDownloadMessageMedia = () => {
-  emits('unmount-download-message-media', contextMedia.value?.id);
+const handleDownloadMessageMedia = (mediaId?: string) => {
+  emits('unmount-download-message-media', mediaId);
   handleClosePopover();
 };
 

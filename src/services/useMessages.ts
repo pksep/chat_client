@@ -72,7 +72,11 @@ import {
 } from './useShadowChatSync';
 import type { ShadowReadStateValue } from './useShadowChatSync';
 import { isUnreadTrackableMessageForUser } from '../utils/messageTracking';
-import { getMessageTimestamp, sortMessages } from '../utils/messageOrder';
+import {
+  compareMessages,
+  getMessageTimestamp,
+  sortMessages
+} from '../utils/messageOrder';
 import { parseMessageEx } from '../utils/messageReplyQuote';
 import { mergeMessageSnapshots } from '../utils/merge-message-snapshots';
 import { mergeMessageReceipts } from '../utils/message-delivery-status';
@@ -1855,13 +1859,29 @@ export const fetchMessagesForTopic = async (
           }),
       opts
     );
-    // Пока HTTP выполнялся, WS мог принести отправку или правку сообщения.
-    const messages = initialRead
-      ? dedupeMessagesForTopic([
-          ...networkMessages,
-          ...initialRead.changes.values()
-        ])
-      : networkMessages;
+    let messages = networkMessages;
+    if (initialRead) {
+      const networkTail = networkMessages.reduce<IMessage | undefined>(
+        (latest, message) =>
+          !latest || compareMessages(message, latest) > 0 ? message : latest,
+        undefined
+      );
+      // Задержавшаяся страница уточняет только доступную ей историю.
+      // Уже показанные сообщения после её границы остаются в текущем окне.
+      const residentTail = networkTail
+        ? existingMessages.filter(
+            message =>
+              compareMessages(message, networkTail) > 0 &&
+              !message.deletedAt &&
+              !isDeletedMessageForTopic(topicId, message)
+          )
+        : [];
+      messages = dedupeMessagesForTopic([
+        ...networkMessages,
+        ...residentTail,
+        ...initialRead.changes.values()
+      ]);
+    }
     cleanupFavoriteTopicSystemMessages(getSelectedTopic(topicId), messages);
 
     void recordShadowChatEvent({
@@ -1881,7 +1901,7 @@ export const fetchMessagesForTopic = async (
     }
     void saveShadowLoadedRange(
       topicId,
-      getRangeMessagesForPersistence(topicId, messages, opts)
+      getRangeMessagesForPersistence(topicId, networkMessages, opts)
     );
     void syncShadowReadStateFromMessages(topicId, messages, 'http');
 

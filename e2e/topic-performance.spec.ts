@@ -18,6 +18,54 @@ async function saveMetrics(testInfo: TestInfo, name: string, result: unknown) {
   await testInfo.attach(name, { path, contentType: 'application/json' });
 }
 
+test('запоздавшая страница истории не прячет последнее полученное сообщение', async ({
+  page
+}) => {
+  const topicId = 'performance-0';
+  await openFixture(page, { count: 20 });
+  await openTopic(page, 0);
+  await expect(message(page, 0, 19)).toBeVisible();
+
+  const lastMessage = makeMessages(topicId, 21).at(-1)!;
+  const staleMessage = makeMessages(topicId, 20)[10];
+  await page.evaluate(
+    ({ topicId, lastMessage }) =>
+      (window as any).topicPerformance.messages.addMessageToLocal(
+        topicId,
+        lastMessage
+      ),
+    { topicId, lastMessage }
+  );
+  await expect(message(page, 0, 20)).toBeVisible();
+
+  let delayedPages = 0;
+  await page.route(
+    '**/performance-api/messages/topic/performance-0?limit=21',
+    route => {
+      delayedPages++;
+      return route.fulfill({
+        json: makeMessages(topicId, 20).filter(
+          row => row.id !== staleMessage.id
+        )
+      });
+    }
+  );
+  const resolvedIds = await page.evaluate(async topicId => {
+    const { messages } = (window as any).topicPerformance;
+    const rows = await messages.fetchMessagesForTopic(topicId, {
+      limit: 21,
+      forceRefresh: true,
+      forceNetwork: true,
+      replaceInitialWindow: true
+    });
+    return rows.map(({ id }: { id: string }) => id);
+  }, topicId);
+  expect(delayedPages).toBe(1);
+  expect(resolvedIds).not.toContain(staleMessage.id);
+  expect(resolvedIds.filter(id => id === lastMessage.id)).toHaveLength(1);
+  await expect(message(page, 0, 20)).toBeVisible();
+});
+
 test('быстрый ответ не показывает скелетон', async ({ page }, testInfo) => {
   const state = await openFixture(page);
   // Прогреваем одноразовую инициализацию компонента; целевой топик ещё не загружен.

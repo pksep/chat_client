@@ -438,6 +438,9 @@ test('меню времени нескольких фото без подпис�
   await expect(
     page.getByRole('button', { name: 'Скачать', exact: true })
   ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Скачать всё', exact: true })
+  ).toBeVisible();
   await page
     .getByRole('button', { name: 'Копировать фото', exact: true })
     .click();
@@ -508,7 +511,7 @@ for (const native of [false, true]) {
           .click({ button: 'right' });
         await expect(
           page.getByRole('button', { name: 'Скачать всё', exact: true })
-        ).toHaveCount(0);
+        ).toBeVisible();
         await expect(
           page.getByRole('button', {
             name: type === 'IMAGE' ? 'Копировать фото' : 'Копировать файл',
@@ -521,6 +524,16 @@ for (const native of [false, true]) {
         await expect
           .poll(() => page.evaluate(() => (window as any).contextDownloads))
           .toEqual([names[1]]);
+
+        await row
+          .locator('[data-message-media-id="context-1"]')
+          .click({ button: 'right' });
+        await page
+          .getByRole('button', { name: 'Скачать всё', exact: true })
+          .click();
+        await expect
+          .poll(() => page.evaluate(() => (window as any).contextDownloads))
+          .toEqual([names[1], ...names]);
 
         if (caption)
           await row
@@ -547,7 +560,7 @@ for (const native of [false, true]) {
           .click();
         await expect
           .poll(() => page.evaluate(() => (window as any).contextDownloads))
-          .toEqual([names[1], ...names]);
+          .toEqual([names[1], ...names, ...names]);
       });
     }
   }
