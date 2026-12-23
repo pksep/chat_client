@@ -806,9 +806,17 @@ test('Свой выбор экрана: конкретный источник, �
   await expect(
     picker.getByRole('button', { name: 'Поделиться', exact: true })
   ).toBeDisabled();
-  await expect(
-    picker.getByRole('button', { name: 'Экран 1', exact: true })
-  ).toBeVisible();
+  const screen = picker.getByRole('button', { name: 'Экран 1', exact: true });
+  await screen.click();
+  const preview = await screen
+    .locator('.desktop-screen-picker__source-preview')
+    .boundingBox();
+  const check = await screen
+    .locator('.desktop-screen-picker__selected-check')
+    .boundingBox();
+  if (!preview || !check) throw new Error('Галочка выбранного экрана не видна');
+  expect(check.y - preview.y).toBeCloseTo(6);
+  expect(preview.x + preview.width - check.x - check.width).toBeCloseTo(6);
   await picker.getByRole('tab', { name: 'Окно приложения' }).click();
   await picker.getByRole('button', { name: 'Таблица', exact: true }).click();
   await expect(

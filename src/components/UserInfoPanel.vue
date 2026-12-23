@@ -33,6 +33,7 @@
           :alt="resolvedUser?.avatarUrl"
           :initials="resolvedUser?.initials || 'U'"
           :is-online="isOnline"
+          preview
           :data-testid="`${props.dataTestid}-Avatar`"
         />
 

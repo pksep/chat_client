@@ -88,17 +88,20 @@
                 <path v-if="source.kind === 'screen'" d="M40 48v10M28 58h24" />
                 <path v-else d="M10 19h60M18 14h1m5 0h1" />
               </svg>
-              <span v-if="source.kind === 'screen'">{{ index + 1 }}</span>
+              <span
+                v-if="source.kind === 'screen'"
+                class="desktop-screen-picker__source-number"
+                >{{ index + 1 }}</span
+              >
+              <span
+                v-if="selected?.id === source.id"
+                class="desktop-screen-picker__selected-check"
+                >✓</span
+              >
             </span>
             <span class="desktop-screen-picker__source-name">{{
               source.name
             }}</span>
-            <span
-              v-if="selected?.id === source.id"
-              class="desktop-screen-picker__selected-check"
-              aria-hidden="true"
-              >✓</span
-            >
           </button>
         </div>
       </template>
@@ -381,7 +384,6 @@ p {
   padding: 2px;
 }
 .desktop-screen-picker__source {
-  position: relative;
   padding: 10px;
   border: 1px solid var(--border-table);
   border-radius: 14px;
@@ -412,7 +414,7 @@ p {
   stroke: currentColor;
   stroke-width: 2;
 }
-.desktop-screen-picker__source-preview span {
+.desktop-screen-picker__source-number {
   position: absolute;
   top: 43px;
   font-size: 16px;
@@ -429,8 +431,8 @@ p {
 }
 .desktop-screen-picker__selected-check {
   position: absolute;
-  top: 16px;
-  right: 16px;
+  top: 6px;
+  right: 6px;
   width: 22px;
   height: 22px;
   display: grid;
@@ -507,7 +509,7 @@ button:focus-visible {
   .desktop-screen-picker__source-preview {
     height: 90px;
   }
-  .desktop-screen-picker__source-preview span {
+  .desktop-screen-picker__source-number {
     top: 30px;
   }
 }

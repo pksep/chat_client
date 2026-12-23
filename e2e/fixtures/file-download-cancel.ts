@@ -12,7 +12,9 @@ import type { ProfileAttachmentSource } from '../../src/components/interfaces/pr
 import '../../src/assets/chat-container.css';
 
 setConfig({ CHAT_PATH_TO_FILE_CDN: location.origin });
-const media = ['Документ.docx', 'Второй.txt'].map(
+const query = new URLSearchParams(location.search);
+const audio = query.has('audio');
+const media = [audio ? 'Запись.wav' : 'Документ.docx', 'Второй.txt'].map(
   (originName, index) =>
     ({
       id: `cancel-file-${index}`,
@@ -22,7 +24,6 @@ const media = ['Документ.docx', 'Второй.txt'].map(
       size: 1024 * 1024
     }) as IMedia
 );
-const query = new URLSearchParams(location.search);
 document.documentElement.classList.toggle(
   'theme-dark',
   query.get('theme') === 'dark'
@@ -60,6 +61,9 @@ createApp({
           media,
           isMeSender: query.get('incoming') !== '1',
           isDialog: true,
+          forwardUser: audio
+            ? ({ initials: 'Тестовый автор' } as any)
+            : undefined,
           dataTestid: 'CancelFile',
           onSetSlider: (files: IMedia[], index: number) => {
             void handleNativeFileClick(files[index]);

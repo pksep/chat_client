@@ -37,14 +37,6 @@
           <span>Перейти в чат</span>
         </button>
       </div>
-      <p
-        v-if="copyStatus"
-        :role="copyFailed ? 'alert' : 'status'"
-        class="call-modal__group-panel-copy-status"
-      >
-        {{ copyStatus }}
-      </p>
-
       <div class="call-modal__group-panel-background-select">
         <div
           class="call-modal__group-panel-background-trigger"
@@ -190,14 +182,6 @@
               <span>Перейти в чат</span>
             </button>
           </div>
-          <p
-            v-if="copyStatus"
-            :role="copyFailed ? 'alert' : 'status'"
-            class="call-modal__group-panel-copy-status"
-          >
-            {{ copyStatus }}
-          </p>
-
           <div class="call-modal__group-panel-background-select">
             <div
               class="call-modal__group-panel-background-trigger"
@@ -310,7 +294,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { ref } from 'vue';
 import { useDesktopCallWindowContext } from '../Desktop/call-window-context';
 import {
   Button,
@@ -324,7 +308,11 @@ import {
 } from '@pksep/yui';
 import { useCallBackground } from '../../composables/useCallBackground';
 import { useUserInfoModal } from '../../composables/useUserInfoModal';
-import { showNotification } from '../../composables/useNotifications';
+import {
+  closeNotification,
+  showNotification
+} from '../../composables/useNotifications';
+import { roomId } from '../../services/useCallState';
 import { copyTextToClipboard } from '../../utils/copyTextToClipboard';
 import { fileToDataURL } from '../../utils/fileToDataURL';
 import type { IUser } from '../interfaces/interfaces';
@@ -364,14 +352,7 @@ const callBackgroundInputRef = ref<HTMLInputElement | null>(null);
 const callBackgroundError = ref('');
 const isCallBackgroundMenuOpen = ref(false);
 const isCopying = ref(false);
-const copyStatus = ref('');
-const copyFailed = ref(false);
-watch(
-  () => props.open,
-  () => {
-    copyStatus.value = '';
-  }
-);
+let lastCopyNotice: number | undefined;
 
 const resolveCustomWallpaperUploadError = (file: File): string => {
   const isSupportedFile =
@@ -388,21 +369,13 @@ const resolveCustomWallpaperUploadError = (file: File): string => {
   return '';
 };
 
-const notifyCopied = () => {
-  showNotification({
-    title: 'Скопировано',
-    description: 'Ссылка на встречу скопирована',
-    type: MessageTypeEnum.success
-  });
-};
-
 const handleCopyLink = async (event: MouseEvent) => {
   if (isCopying.value) return;
   const renderWindow = (event.currentTarget as HTMLElement).ownerDocument
     .defaultView;
+  const callRoomId = callWindow ? roomId.value || undefined : undefined;
+  if (lastCopyNotice !== undefined) closeNotification(lastCopyNotice);
   isCopying.value = true;
-  copyStatus.value = '';
-  copyFailed.value = false;
   try {
     if (props.onCopyLink) {
       const result = await props.onCopyLink();
@@ -411,12 +384,19 @@ const handleCopyLink = async (event: MouseEvent) => {
       if (!renderWindow) throw new Error('Окно звонка недоступно');
       await copyTextToClipboard(window.location.href, renderWindow);
     }
-    copyStatus.value = 'Ссылка на встречу скопирована';
-    notifyCopied();
-  } catch (error) {
-    console.warn('Failed to copy group call link', error);
-    copyFailed.value = true;
-    copyStatus.value = 'Не удалось скопировать ссылку. Попробуйте ещё раз.';
+    lastCopyNotice = showNotification({
+      title: 'Скопировано',
+      description: 'Ссылка на встречу скопирована',
+      type: MessageTypeEnum.success,
+      callRoomId
+    });
+  } catch {
+    lastCopyNotice = showNotification({
+      title: 'Ошибка',
+      description: 'Не удалось скопировать ссылку. Попробуйте ещё раз.',
+      type: MessageTypeEnum.error,
+      callRoomId
+    });
   } finally {
     isCopying.value = false;
   }

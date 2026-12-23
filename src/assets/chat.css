@@ -394,15 +394,16 @@ p.chat__nothing-paragraph {
   opacity: 0;
 }
 
-.chat__message-bubble > .top-element:has(.date-divider) {
+.chat__message-bubble .top-element:has(> .date-divider) {
   display: flex;
+  width: 100%;
   justify-content: center;
   pointer-events: none;
   padding-bottom: 10px;
 }
 
 .chat__floating-date-divider .date-divider,
-.chat__message-bubble > .top-element:has(.date-divider) .date-divider {
+.chat__message-bubble .top-element > .date-divider {
   margin-inline: auto;
 }
 
@@ -923,7 +924,7 @@ p.chat__nothing-paragraph {
     font-size: 18px;
   }
 
-  .chat__message-bubble > .top-element > .date-divider {
+  .chat__message-bubble .top-element > .date-divider {
     margin-top: 5px;
   }
 

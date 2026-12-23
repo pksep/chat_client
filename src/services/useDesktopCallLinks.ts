@@ -1,7 +1,8 @@
 import { Capacitor } from '@capacitor/core';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
+import { getAuthUser } from '../composables/useAuth';
 import { desktopBrowserPlatform } from '../utils/desktop-app-downloads';
 import {
   APP_CLIENT_PARAM,
@@ -175,7 +176,9 @@ export const initDesktopCallLinks = (): Promise<void> => {
   if (initialization) return initialization;
 
   initialization = (async () => {
-    const { handleAppUrlOpen } = await import('./useCallKit');
+    const { handleAppUrlOpen, flushPendingGroupCallInviteUrl } = await import(
+      './useCallKit'
+    );
     const handleUrl = async (value: string): Promise<void> => {
       const target = parseDesktopChatAppUrl(value);
       if (target) {
@@ -221,25 +224,35 @@ export const initDesktopCallLinks = (): Promise<void> => {
       });
       if (!invite) return;
 
-      updateInviteLocation(publicUrl, false);
-      await handleAppUrlOpen({ url: publicUrl });
+      await handleAppUrlOpen({ url: publicUrl }, () =>
+        updateInviteLocation(publicUrl, false)
+      );
+    };
+
+    const consumeOpenUrls = async (): Promise<boolean> => {
+      const urls = await invoke<string[] | null>('desktop_get_open_urls');
+      if (!urls?.length) return false;
+      for (const url of urls) await handleUrl(url);
+      return true;
     };
 
     // Сначала слушатель, затем launch URL: ссылка не теряется во время запуска.
-    await listen<string[]>('deep-link://new-url', event => {
-      for (const url of event.payload) {
-        void handleUrl(url).catch(error =>
-          console.warn('Не удалось открыть ссылку на звонок:', error)
-        );
-      }
+    await listen('sep-chat://open-urls-available', () => {
+      void consumeOpenUrls().catch(error =>
+        console.warn('Не удалось открыть ссылку СЭП Чат:', error)
+      );
     });
-    const urls = await invoke<string[] | null>('desktop_get_open_urls');
-    if (Array.isArray(urls) && urls.length) {
-      for (const url of urls) await handleUrl(url);
-    } else {
+    if (!(await consumeOpenUrls())) {
       const link = buildDesktopGroupCallInviteUrl(window.location.href);
       if (link) await handleUrl(link);
     }
+    watch(
+      () => getAuthUser()?.id,
+      id => {
+        if (id) void flushPendingGroupCallInviteUrl();
+      },
+      { immediate: true }
+    );
   })().catch(error => {
     initialization = null;
     console.warn('Не удалось настроить открытие ссылок СЭП Чат:', error);

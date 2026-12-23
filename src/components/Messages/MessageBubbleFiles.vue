@@ -34,84 +34,97 @@
           :reference-width="replyReferenceWidth"
           @navigate-message="$emit('navigate-message')"
         />
-        <div
-          v-for="(media, i) in docFiles"
-          :key="media.id"
-          :data-message-media-id="media.id"
-          class="message-content"
-          :data-testid="`${props.dataTestid}-Content`"
-          role="button"
-          tabindex="0"
-          :aria-label="`${getFileIconType(media) === 'download' ? 'Скачать' : 'Открыть'} файл ${media.originName || ''}`"
-          @click="handleFileClick(media, i)"
-          @keydown.enter.stop.prevent="handleFileClick(media, i)"
-          @keydown.space.stop.prevent="handleFileClick(media, i)"
-        >
+        <template v-for="(media, i) in docFiles" :key="media.id">
           <div
-            :draggable="!props.isMobile && canDragMedia(media)"
-            @dragstart.stop="handleDragStart($event, media)"
-            @contextmenu.prevent
-            class="message-content__file"
-            :aria-busy="isNativeFileBusy(media)"
-            @dblclick.stop
-            :data-testid="`${props.dataTestid}-FileContainer`"
+            v-if="inlineAudio(media)"
+            :data-message-media-id="media.id"
+            class="message-content"
           >
-            <span class="message-content__file-icon">
-              <FileDownloadProgressButton
-                v-if="canCancelNativeFileDownload(media)"
-                :percent="getFileIconPercent(media)"
-                :file-name="media.originName || 'файл'"
-                :is-me-sender="props.isMeSender"
-                :cancel="() => cancelNativeFileDownload(media)"
-              />
-              <FileIcon
-                v-else
-                :is-me-sender="props.isMeSender"
-                :dataTestid="`${props.dataTestid}-FileIcon`"
-                :is-loaded="isFileIconLoaded(media)"
-                :percent="getFileIconPercent(media)"
-                :icon="getFileIconType(media)"
-              />
-            </span>
-            <ChatFileDetails
-              :name="getShortName(media.originName)"
-              :data-testid="props.dataTestid"
-            >
-              <template #size>
-                <template v-if="getFileUploadMeta(media)">
-                  <span class="message-content__file__upload-percent">
-                    <UploadProgressText
-                      :percent="getFileUploadMeta(media)?.percent ?? 0"
-                    />
-                  </span>
-                  <span class="message-content__file__upload-separator">
-                    ·
-                  </span>
-                  <span class="message-content__file__upload-size">
-                    {{ getFileUploadMeta(media)?.size }}
-                  </span>
-                </template>
-                <template v-else>
-                  <template v-if="isNativeFileDownloading(media)">
-                    <FileDownloadProgressText
-                      :percent="getFileIconPercent(media)"
-                    />
-                    <span>·</span>
-                    <span>{{ getFileFormattedSize(media) }}</span>
-                  </template>
-                  <span
-                    v-else-if="
-                      getNativeFileDownloadState(media).phase === 'opening'
-                    "
-                    role="status"
-                    >Открываем…</span
-                  >
-                  <template v-else>{{ getFileFormattedSize(media) }}</template>
-                </template>
-              </template>
-            </ChatFileDetails>
+            <MessageAudioAttachment
+              :media="media"
+              :outgoing="props.isMeSender"
+            />
           </div>
-        </div>
+          <div
+            v-else
+            :data-message-media-id="media.id"
+            class="message-content"
+            :data-testid="`${props.dataTestid}-Content`"
+            role="button"
+            tabindex="0"
+            :aria-label="`${getFileIconType(media) === 'download' ? 'Скачать' : 'Открыть'} файл ${media.originName || ''}`"
+            @click="handleFileClick(media, i)"
+            @keydown.enter.stop.prevent="handleFileClick(media, i)"
+            @keydown.space.stop.prevent="handleFileClick(media, i)"
+          >
+            <div
+              :draggable="!props.isMobile && canDragMedia(media)"
+              @dragstart.stop="handleDragStart($event, media)"
+              @contextmenu.prevent
+              class="message-content__file"
+              :aria-busy="isNativeFileBusy(media)"
+              @dblclick.stop
+              :data-testid="`${props.dataTestid}-FileContainer`"
+            >
+              <span class="message-content__file-icon">
+                <FileDownloadProgressButton
+                  v-if="canCancelNativeFileDownload(media)"
+                  :percent="getFileIconPercent(media)"
+                  :file-name="media.originName || 'файл'"
+                  :is-me-sender="props.isMeSender"
+                  :cancel="() => cancelNativeFileDownload(media)"
+                />
+                <FileIcon
+                  v-else
+                  :is-me-sender="props.isMeSender"
+                  :dataTestid="`${props.dataTestid}-FileIcon`"
+                  :is-loaded="isFileIconLoaded(media)"
+                  :percent="getFileIconPercent(media)"
+                  :icon="getFileIconType(media)"
+                />
+              </span>
+              <ChatFileDetails
+                :name="getShortName(media.originName)"
+                :data-testid="props.dataTestid"
+              >
+                <template #size>
+                  <template v-if="getFileUploadMeta(media)">
+                    <span class="message-content__file__upload-percent">
+                      <UploadProgressText
+                        :percent="getFileUploadMeta(media)?.percent ?? 0"
+                      />
+                    </span>
+                    <span class="message-content__file__upload-separator">
+                      ·
+                    </span>
+                    <span class="message-content__file__upload-size">
+                      {{ getFileUploadMeta(media)?.size }}
+                    </span>
+                  </template>
+                  <template v-else>
+                    <template v-if="isNativeFileDownloading(media)">
+                      <FileDownloadProgressText
+                        :percent="getFileIconPercent(media)"
+                      />
+                      <span>·</span>
+                      <span>{{ getFileFormattedSize(media) }}</span>
+                    </template>
+                    <span
+                      v-else-if="
+                        getNativeFileDownloadState(media).phase === 'opening'
+                      "
+                      role="status"
+                      >Открываем…</span
+                    >
+                    <template v-else>{{
+                      getFileFormattedSize(media)
+                    }}</template>
+                  </template>
+                </template>
+              </ChatFileDetails>
+            </div>
+          </div>
+        </template>
         <div
           v-if="hasInlineCaption"
           class="message-file__caption message-content--text"
@@ -264,6 +277,7 @@ import {
 } from '../../services/useNativeFile';
 import { sanitizeMessageHtml } from '../../utils/sanitizeMessageHtml';
 import MessageLinkPreview from './MessageLinkPreview.vue';
+import MessageAudioAttachment from './MessageAudioAttachment.vue';
 import { copyMessageSelection } from '../../utils/copyMessageSelection';
 
 const props = defineProps<IMessageBubbleProps>();
@@ -288,6 +302,12 @@ const replyReferenceWidth = useReferenceWidth(filesArticleRef, {
 const docFiles = computed(
   () => props.media?.filter(media => media.type === MediaType.File) || []
 );
+const inlineAudio = (media: IMedia): boolean =>
+  !media.isLoading &&
+  !media.uploadError &&
+  /\.(?:mp3|m4a|aac|ogg|oga|opus|wav|flac|amr)(?:[?#].*)?$/i.test(
+    media.originName || media.path || ''
+  );
 const hasCaption = computed(() =>
   Boolean(stripHtml(props.message || '').trim())
 );

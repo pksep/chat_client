@@ -7,12 +7,14 @@ import { showErrorNotification } from './useNotifications';
 export function useIosPwaFilePicker(
   host: Ref<HTMLElement | null>,
   onFiles: (files: FileList, onlyMedia: boolean) => void | Promise<void>,
-  validateFiles?: (files: File[]) => void
+  validateFiles?: (files: File[]) => void,
+  useMobileMediaPreview?: () => boolean
 ) {
   watch(
     host,
     (element, _previous, onCleanup) => {
-      if (!element || !isIosWeb()) return;
+      const ios = isIosWeb();
+      if (!element || (!ios && !useMobileMediaPreview)) return;
       const pendingInputs = new Map<HTMLInputElement, () => Promise<void>>();
       let disposed = false;
       let resumeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -40,7 +42,7 @@ export function useIosPwaFilePicker(
       const handleClick = (event: MouseEvent) => {
         if (!(event.target instanceof Element)) return;
         const trigger = event.target.closest('.attach-file-button');
-        if (trigger) {
+        if (ios && trigger) {
           // Штатный редактор фиксирует координаты относительно layout viewport.
           // Открываем тот же popover через обёртку, оставляя привязку CSS к скрепке.
           event.preventDefault();
@@ -59,6 +61,8 @@ export function useIosPwaFilePicker(
         );
         const label = option?.textContent?.trim();
         if (label !== 'Фото или видео' && label !== 'Файл') return;
+        if (!ios && (label !== 'Фото или видео' || !useMobileMediaPreview?.()))
+          return;
         event.preventDefault();
         event.stopImmediatePropagation();
         const input = document.createElement('input');
@@ -77,6 +81,10 @@ export function useIosPwaFilePicker(
           if (disposed || processing || !input.files?.length) return;
           processing = true;
           try {
+            if (!ios) {
+              await onFiles(input.files, onlyMedia);
+              return;
+            }
             const deadline = Date.now() + 10_000;
             let selection: DataTransfer;
             for (;;) {
@@ -126,11 +134,12 @@ export function useIosPwaFilePicker(
         };
         pendingInputs.set(input, readSelection);
         // WebKit может прислать пустой change/cancel до готовности снимка камеры.
-        input.addEventListener('cancel', recoverSelection);
+        input.addEventListener('cancel', ios ? recoverSelection : cleanupInput);
         input.addEventListener('input', readSelection);
         input.addEventListener('change', () => {
           if (input.files?.length) void readSelection();
-          else recoverSelection();
+          else if (ios) recoverSelection();
+          else cleanupInput();
         });
         // WebKit нужен input в документе и вызов прямо в пользовательском клике.
         element.append(input);
@@ -142,9 +151,11 @@ export function useIosPwaFilePicker(
       };
       element.addEventListener('click', handleClick, true);
       // После камеры WebKit может заполнить files без события change.
-      window.addEventListener('focus', recoverSelection);
-      window.addEventListener('pageshow', recoverSelection);
-      document.addEventListener('visibilitychange', recoverSelection);
+      if (ios) {
+        window.addEventListener('focus', recoverSelection);
+        window.addEventListener('pageshow', recoverSelection);
+        document.addEventListener('visibilitychange', recoverSelection);
+      }
       onCleanup(() => {
         disposed = true;
         clearTimeout(resumeTimer);

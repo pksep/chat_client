@@ -172,6 +172,7 @@
           v-else-if="currentTopic.type === TopicType.Group"
           class="chat__header-profile"
           avatar-alt="group-profile-alt"
+          preview-avatar
           :topic="currentRouteGroup || currentTopic"
           :typing-label="headerTypingLabel || undefined"
           :data-testid="`${props.dataTestid}-Header-GroupProfile`"
@@ -186,6 +187,7 @@
             }
           ]"
           avatar-alt="user-profile-alt"
+          preview-avatar
           :user="headerDmUser"
           :typing-label="headerTypingLabel || undefined"
           hide-deleted-account-status
@@ -684,7 +686,7 @@ import {
 import { isFavoriteTopic } from '../../utils/favorite-topic';
 import { isCallTopic } from '../../utils/call-topic';
 import {
-  isCallSummaryMaterialTypingInTopic,
+  getCallMaterialActivity,
   ensureCallSummaryEvents
 } from '../../services/useCallSummaries';
 
@@ -949,7 +951,9 @@ const headerTypingLabel = computed(() =>
   getTopicActivityLabel(currentTopic.value, currentTypingUsers.value)
 );
 const callTopicTypingLabel = computed(() =>
-  isCallSummaryMaterialTypingInTopic(currentTopic.value?.id) ? 'печатает' : ''
+  isCallTopicRoute.value
+    ? getCallMaterialActivity(route.value.id) || headerTypingLabel.value
+    : ''
 );
 const activeCallTopic = computed(() =>
   activeCallTopicId.value ? getSelectedTopic(activeCallTopicId.value) : null

@@ -5,23 +5,35 @@
     :data-testid="`${props.dataTestid}-Container`"
   >
     <div class="top-element">
-      <div class="date-divider">
+      <div
+        class="date-divider"
+        :data-date-divider-label="dividerLabel"
+      >
         <span>{{ dividerLabel }}</span>
       </div>
     </div>
 
-    <article class="call-topic-default-message__bubble">
-      <p class="call-topic-default-message__title">{{ titleText }}</p>
-      <p v-if="statusText">{{ statusText }}</p>
-      <p v-if="hasRecording">Вы можете выбрать доступное действие из меню.</p>
-      <time class="call-topic-default-message__time">{{ timeLabel }}</time>
-    </article>
+    <div class="message-group">
+      <div class="message-group__messages">
+        <MessageBubble
+          class="message__bubble"
+          :message="messageHtml"
+          :message-ex="messageEx"
+          :time="timeLabel"
+          :parsed-call-message="null"
+          :is-me-sender="false"
+          :is-dialog="true"
+          :data-testid="props.dataTestid"
+        />
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { ITopic } from '../interfaces/interfaces';
+import MessageBubble from '../Messages/MessageBubble.vue';
 import { formatDay, formatTime } from '../../composables/useTime';
 import {
   loadLatestCallSummary,
@@ -32,11 +44,14 @@ import {
   type CallBotCallSummaryBrief
 } from '../../services/useCallBot';
 import { TopicType } from '../../services/useChatSDK/types';
-import { parseCallTopicDescription } from '../../utils/call-topic';
+import {
+  CALL_TOPIC_DEFAULT_MESSAGE_TYPE,
+  parseCallTopicDescription
+} from '../../utils/call-topic';
 
 const props = withDefaults(
   defineProps<{
-    topic: ITopic;
+    topic?: ITopic;
     dataTestid?: string;
   }>(),
   {
@@ -50,10 +65,10 @@ const isLoadingSummary = ref(false);
 let summaryLoadToken = 0;
 
 const callTopicMeta = computed(() =>
-  parseCallTopicDescription(props.topic.group?.description)
+  parseCallTopicDescription(props.topic?.group?.description)
 );
 const selectedCallForTopic = computed(() =>
-  selectedCall.value?.topicId === props.topic.id ? selectedCall.value : null
+  selectedCall.value?.topicId === props.topic?.id ? selectedCall.value : null
 );
 const selectedCallSummary = computed(
   () => selectedCallForTopic.value?.callSummary || null
@@ -109,6 +124,18 @@ const statusText = computed(() => {
     ? 'Запись звонка найдена.'
     : 'Запись звонка не найдена.';
 });
+const messageEx = { type: CALL_TOPIC_DEFAULT_MESSAGE_TYPE };
+const messageHtml = computed(() => {
+  const title = titleText.value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+  const status = statusText.value ? `<p>${statusText.value}</p>` : '';
+  const actions = hasRecording.value
+    ? '<p>Вы можете выбрать доступное действие из меню.</p>'
+    : '';
+  return `<p><strong>${title}</strong></p>${status}${actions}`;
+});
 const shouldRenderMessage = computed(
   () => !!selectedCallForTopic.value || !!summary.value
 );
@@ -118,7 +145,7 @@ const hydrateSummary = async (): Promise<void> => {
   const roomId = callTopicMeta.value?.roomId || null;
   summary.value = selectedCallSummary.value;
 
-  if (!props.topic.id || !roomId) {
+  if (!props.topic?.id || !roomId) {
     return;
   }
 
@@ -137,8 +164,8 @@ const hydrateSummary = async (): Promise<void> => {
 
 watch(
   () => [
-    props.topic.id,
-    props.topic.group?.description,
+    props.topic?.id,
+    props.topic?.group?.description,
     selectedCall.value?.messageId,
     selectedCallSummary.value?.id
   ],
@@ -154,58 +181,7 @@ watch(
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 10px;
+  gap: 5px;
   width: 100%;
-}
-
-.call-topic-default-message > .top-element {
-  width: 100%;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-}
-
-.call-topic-default-message__bubble {
-  position: relative;
-  width: min(365px, calc(100% - 20px));
-  box-sizing: border-box;
-  margin: 0;
-  padding: 12px 54px 18px 12px;
-  border-radius: 8px;
-  background: var(--surface-overlay);
-  color: var(--text-primary);
-  font-family: 'Inter Variable', sans-serif;
-  font-size: 13px;
-  line-height: 16px;
-  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
-}
-
-.call-topic-default-message__bubble p {
-  margin: 0 0 8px;
-}
-
-.call-topic-default-message__bubble p:last-of-type {
-  margin-bottom: 0;
-}
-
-.call-topic-default-message__title {
-  font-weight: 700;
-}
-
-.call-topic-default-message__time {
-  position: absolute;
-  right: 12px;
-  bottom: 6px;
-  color: var(--text-secondary);
-  font-size: 11px;
-  line-height: 13px;
-}
-
-@media screen and (width <= 768px) {
-  .call-topic-default-message__bubble {
-    width: min(320px, calc(100% - 8px));
-    font-size: 12px;
-    line-height: 15px;
-  }
 }
 </style>

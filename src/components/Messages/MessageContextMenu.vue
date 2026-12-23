@@ -133,7 +133,7 @@
           }"
         >
           <div
-            v-for="value in quickReactonList"
+            v-for="value in quickReactionList"
             :key="value"
             @click.stop="handleReactMessage(value)"
             class="select-reactions-item"
@@ -428,6 +428,8 @@ import {
 } from '../../utils/messageReplyQuote';
 import { MAX_W_MD } from '../../utils/constants';
 import { getAuthUser } from '../../composables/useAuth';
+import { getConfig } from '../../services/useConfig';
+import { getQuickMessageReactions } from '../../utils/message-reaction-frequency';
 import { closeActivePopover } from '../../composables/useContextMenu';
 import { getSelectedTopic } from '../../composables/useTopics';
 import { useResizeState } from '../../composables/useResizeState';
@@ -473,7 +475,9 @@ const emits = defineEmits([
   'unmount-navigate-original'
 ]);
 
-const quickReactonList = computed(() => ['❤️', '🔥', '👍', '😂', '👌', '😭']);
+const quickReactionList = computed(() =>
+  getQuickMessageReactions(getConfig().CHAT_API_DOMAIN, getAuthUser()?.id)
+);
 const { state: isMobile } = useResizeState(MAX_W_MD);
 const messages = computed(() => {
   if (!props.topicId) return [];

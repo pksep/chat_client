@@ -9,7 +9,19 @@
     ]"
     :data-testid="`${props.dataTestid}-Header-ModalStartContainer`"
   >
+    <GroupInfoAvatar
+      v-if="props.isMenuInfo"
+      class="modal-info-mobile__avatar-button"
+      :path="information?.avatarUrl"
+      :name="information?.name"
+      :editable="props.showAddButton"
+      is-icon
+      :data-testid="`${props.dataTestid}-Header-ModalAvatar`"
+      @edit="handleEditProfileIcon"
+    />
     <button
+      v-else
+      type="button"
       class="modal-info-mobile__avatar-button"
       @click="handleEditProfileIcon"
     >
@@ -131,6 +143,7 @@ import { useInformationMenu } from '../../composables/useInformationMenu';
 import { uploadFile } from '../../services/useChat';
 import { currentGroup, setGroupInfo } from '../../composables/useGroup';
 import CachedAvatar from '../UI/CachedAvatar.vue';
+import GroupInfoAvatar from '../UI/GroupInfoAvatar.vue';
 import { isDeletedBotUser } from '../../utils/bot';
 import { showErrorNotification } from '../../composables/useNotifications';
 

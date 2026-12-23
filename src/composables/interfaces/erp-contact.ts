@@ -11,6 +11,7 @@ export interface PendingErpContact {
   origin: string;
   actorId: string;
   inquiry: ManagerInquiry;
+  phone: string;
   contactId?: number;
   saving: boolean;
   cleanup: ReturnType<typeof setInterval>;

@@ -11,6 +11,7 @@ import type {
   PinCommentCommand
 } from '../pin-comments';
 import { createSocketReconnectScheduler } from '../socket-reconnect';
+import { CallInvitePreviewError } from '../call-invite-preview';
 import {
   User,
   Topic,
@@ -2604,6 +2605,7 @@ export class ChatSDK {
     participantCount: number;
     members: User[];
   } | null> {
+    const started = Date.now();
     try {
       const response = (await this.reqi.get<{
         preview: {
@@ -2621,10 +2623,43 @@ export class ChatSDK {
         { parsed: false }
       )) as any;
       const data = await response.json();
-      return data.preview || null;
+      if (data.preview?.roomId !== roomId) {
+        throw new CallInvitePreviewError('unavailable');
+      }
+      recordTelemetryEvent({
+        name: 'call.invite.preview',
+        category: 'call',
+        entityType: 'call',
+        entityId: roomId,
+        payload: { result: 'ready', elapsedMs: Date.now() - started }
+      });
+      return data.preview;
     } catch (error) {
-      console.error('[LiveKit] Failed to fetch invite preview:', error);
-      return null;
+      const status =
+        error &&
+        typeof error === 'object' &&
+        typeof (error as { status?: unknown }).status === 'number'
+          ? (error as { status: number }).status
+          : undefined;
+      const reason =
+        status === 404 || status === 410
+          ? 'ended'
+          : status === 400 || status === 401 || status === 403
+            ? 'invalid'
+            : 'unavailable';
+      recordTelemetryEvent({
+        name: 'call.invite.preview',
+        category: 'call',
+        level: 'warn',
+        entityType: 'call',
+        entityId: roomId,
+        payload: {
+          result: reason,
+          httpStatus: status,
+          elapsedMs: Date.now() - started
+        }
+      });
+      throw new CallInvitePreviewError(reason);
     }
   }
 

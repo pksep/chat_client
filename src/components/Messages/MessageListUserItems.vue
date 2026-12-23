@@ -187,6 +187,7 @@ interface Props {
   unreadMarkerMessageId?: string | null;
   navigationAnchorMessageId?: string;
   animationsPaused?: boolean;
+  precedingDate?: string;
 }
 
 type RenderItem =
@@ -720,7 +721,10 @@ const renderItems = computed<RenderItem[]>(() => {
       });
     }
 
-    if (isNewDate(index)) {
+    if (
+      isNewDate(index) &&
+      (index > 0 || getCachedMessageDay(message) !== props.precedingDate)
+    ) {
       items.push({
         kind: 'date',
         key: `date-${message.id || index}`,
@@ -1089,24 +1093,7 @@ defineExpose({
   contain: layout style;
 }
 
-.message-list-render-item > .top-element:has(.date-divider) {
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-  padding-bottom: 10px;
-}
-
-.message-list-render-item > .top-element:has(.date-divider) .date-divider {
-  margin-inline: auto;
-}
-
 .message-group__avatar--interactive {
   cursor: pointer;
-}
-
-@media (max-width: 768px) {
-  .message-list-render-item > .top-element > .date-divider {
-    margin-top: 5px;
-  }
 }
 </style>

@@ -2,7 +2,10 @@
   <Button
     :type="ButtonTypeEnum.primary"
     :size="SizesEnum.small"
-    :class="{ 'mobile-buttons': mobile }"
+    :class="{
+      'mobile-buttons': mobile,
+      'ai-assistant__dictation-button--chat': chatComposer
+    }"
     class="toolbar-button ai-assistant__dictation-button"
     :disabled="disabled"
     :aria-label="label"
@@ -14,10 +17,23 @@
   >
     <span v-if="busy" class="dictation-spinner" aria-hidden="true"></span>
     <span
-      v-else-if="phase === 'recording'"
+      v-else-if="phase === 'recording' && !chatComposer"
       class="ai-assistant__stop-square"
       aria-hidden="true"
     ></span>
+    <svg
+      v-else-if="chatComposer"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.25"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="6" y="2" width="4" height="8" rx="2" />
+      <path d="M4 7.5v.75a4 4 0 0 0 8 0V7.5M8 12.25V14" />
+    </svg>
     <MicIcon v-else />
   </Button>
 </template>
@@ -30,6 +46,7 @@ import MicIcon from '../CallModal/UI/MicIcon.vue';
 
 const props = defineProps<{
   mobile?: boolean;
+  chatComposer?: boolean;
   disabled: boolean;
   label: string;
   phase?: DictationPhase;

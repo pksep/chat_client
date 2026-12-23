@@ -24,10 +24,10 @@ import {
   VideoQuality
 } from 'livekit-client';
 import type { ReconnectContext, ReconnectPolicy } from 'livekit-client';
-import { MessageTypeEnum } from '@pksep/yui';
 import { watch } from 'vue';
 import type { IUser } from '../components/interfaces/interfaces';
 import { getAuthUser } from '../composables/useAuth';
+import { CallInvitePreviewError } from './call-invite-preview';
 import { getAuthToken } from '../composables/useLogin';
 import { useCallBackground } from '../composables/useCallBackground';
 import {
@@ -55,6 +55,7 @@ import { copyTextToClipboard } from '../utils/copyTextToClipboard';
 import { callPresenceNotification } from '../utils/call-presence-notification';
 import {
   buildPublicGroupCallInviteUrl,
+  clearGroupCallInviteFromUrl,
   parseGroupCallInviteUrl
 } from '../utils/groupCallInviteUrl';
 import { isTauri as isTauriRuntime } from '@tauri-apps/api/core';
@@ -103,6 +104,7 @@ import {
 import {
   dismissIncomingCallKit,
   endAllCallKits,
+  notifyGroupCallInviteFailure,
   showIncomingCallKit
 } from './useCallKit';
 import { getChatSDK } from './useChat';
@@ -2508,27 +2510,6 @@ const buildInviteUrl = (invite: {
     organization:
       currentUrl.searchParams.get('organization') ||
       localStorage.getItem('chat_runtime_last_organization')
-  });
-};
-
-const clearInviteParamsFromUrl = () => {
-  if (typeof window === 'undefined') return;
-
-  const url = new URL(window.location.href);
-  url.searchParams.delete('callInvite');
-  url.searchParams.delete('callRoom');
-  url.searchParams.delete('callClient');
-  url.searchParams.delete('callAppFallback');
-  window.history.replaceState({}, document.title, url.toString());
-};
-
-const handleExpiredInviteLink = () => {
-  removeInvitedGroupCallEntry();
-  clearInviteParamsFromUrl();
-  showNotification({
-    title: 'Ссылка недействительна',
-    description: 'Ссылка на звонок больше не действует.',
-    type: MessageTypeEnum.error
   });
 };
 
@@ -6235,10 +6216,16 @@ export const hydrateInvitedGroupCallFromUrl = async (options?: {
   const preview =
     options?.preview?.roomId === inviteParams.roomId
       ? options.preview
-      : await sdk.getGroupCallInvitePreview(
-          inviteParams.roomId,
-          inviteParams.inviteToken
-        );
+      : await sdk
+          .getGroupCallInvitePreview(
+            inviteParams.roomId,
+            inviteParams.inviteToken
+          )
+          .catch((error: unknown) =>
+            error instanceof CallInvitePreviewError
+              ? error
+              : new CallInvitePreviewError('unavailable')
+          );
 
   // Ответ старого приглашения не должен открывать звонок или стирать новую ссылку.
   const currentInvite = getInviteParamsFromUrl();
@@ -6252,8 +6239,24 @@ export const hydrateInvitedGroupCallFromUrl = async (options?: {
   )
     return false;
 
-  if (!preview) {
-    handleExpiredInviteLink();
+  if (!preview || preview instanceof CallInvitePreviewError) {
+    const reason =
+      preview instanceof CallInvitePreviewError ? preview.reason : 'invalid';
+    if (reason !== 'unavailable') {
+      removeInvitedGroupCallEntry();
+      clearGroupCallInviteFromUrl();
+    }
+    notifyGroupCallInviteFailure(reason, () => {
+      const current = getInviteParamsFromUrl();
+      if (
+        current?.roomId !== inviteParams.roomId ||
+        current.inviteToken !== inviteParams.inviteToken ||
+        new URL(window.location.href).searchParams.get('organization') !==
+          organization
+      )
+        return Promise.resolve();
+      return hydrateInvitedGroupCallFromUrl();
+    });
     return false;
   }
 
@@ -6269,6 +6272,8 @@ export const hydrateInvitedGroupCallFromUrl = async (options?: {
     members: (preview.members || []) as IUser[],
     isJoinAvailable: true
   };
+
+  if (isTauriRuntime()) clearGroupCallInviteFromUrl();
 
   if (!open.value) {
     await joinInvitedGroupCall();
@@ -6312,7 +6317,7 @@ export const openGroupCallInviteUrl = async (
     currentUrl.searchParams.set('organization', invite.organization);
   }
 
-  window.history.replaceState({}, document.title, currentUrl.toString());
+  window.history.replaceState(window.history.state, '', currentUrl);
   return hydrateInvitedGroupCallFromUrl(options);
 };
 
@@ -6340,7 +6345,7 @@ const joinInvitedGroupCallInternal = async (
     return false;
   if (!callStatus?.active) {
     clearUnavailableCallState(invite.roomId, invite.topicId);
-    clearInviteParamsFromUrl();
+    if (!isTauriRuntime()) clearGroupCallInviteFromUrl();
     showTransientCallStatusNotice('Звонок уже завершён');
     return false;
   }
@@ -6379,7 +6384,7 @@ const joinInvitedGroupCallInternal = async (
     showTransientCallStatusNotice('Звонок уже завершён');
     return;
   }
-  clearInviteParamsFromUrl();
+  if (!isTauriRuntime()) clearGroupCallInviteFromUrl();
   localAcceptRoomId = roomId.value;
   localAcceptTopicId = topicId.value;
 

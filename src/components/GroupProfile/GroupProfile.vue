@@ -10,6 +10,7 @@
       :alt="props.topic.group?.avatarUrl || 'group-avatar'"
       class="user-profile__avatar"
       :initials="props.topic.group?.title || 'G'"
+      :preview="props.previewAvatar"
       :data-testid="`${dataTestid}-UserProfile-Avatar`"
     />
     <h3

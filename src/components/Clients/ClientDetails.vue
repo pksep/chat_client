@@ -84,7 +84,7 @@ import { getConfig } from '../../services/useConfig';
 import { openErpContact } from '../../composables/useErpContact';
 import { showErrorNotification } from '../../composables/useNotifications';
 
-const props = defineProps<{ inquiry: ManagerInquiry }>();
+const props = defineProps<{ inquiry: ManagerInquiry; erpPhone?: string }>();
 const { managers } = useManagerInquiries();
 const note = ref('');
 const selectedManagers = ref<string[]>([]);
@@ -253,7 +253,8 @@ async function handleErp(contactId?: unknown): Promise<void> {
   try {
     candidates.value = await openErpContact(
       props.inquiry,
-      typeof contactId === 'number' ? contactId : undefined
+      typeof contactId === 'number' ? contactId : undefined,
+      props.erpPhone
     );
   } catch (cause) {
     showErrorNotification(

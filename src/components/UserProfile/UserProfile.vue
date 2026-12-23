@@ -12,6 +12,7 @@
       :alt="props.user.avatarUrl"
       class="user-profile__avatar"
       :initials="props.user.initials"
+      :preview="!isBot && props.previewAvatar ? true : undefined"
       :data-testid="`${dataTestid}-UserProfile-Avatar`"
       :is-online="
         !isWaitingConnection &&

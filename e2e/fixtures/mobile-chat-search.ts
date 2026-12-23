@@ -162,17 +162,17 @@ if (params.has('call')) {
   } as IUser;
   callOpen.value = true;
 }
-useAiAssistant().sessions.value[0].messages = Array.from(
-  { length: 40 },
-  (_, index) => ({
+const aiSession = useAiAssistant().sessions.value[0];
+if (aiSession) {
+  aiSession.messages = Array.from({ length: 40 }, (_, index) => ({
     id: `ai-message-${index}`,
     role: index % 2 ? 'assistant' : 'user',
     text: `Сообщение ${index + 1}: проверка поиска и сохранения прокрутки`,
     time: '10:00',
     timestamp: new Date(2026, 9, 5, 10, index).getTime(),
     pinned: hasPinnedMessage && index === 0
-  })
-);
+  }));
+}
 
 createApp({
   setup() {

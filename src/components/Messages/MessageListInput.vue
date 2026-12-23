@@ -10,6 +10,7 @@
     :data-testid="`${props.dataTestid}-MessageList-InputContainer`"
     @pointerdown.capture="handleContentEditorPointerDown"
     @click.capture="handleContentEditorPopoverClick"
+    @keydown.capture="handleDraftMediaKeydown"
     @paste.capture="handleWebLinkPaste"
   >
     <button
@@ -38,7 +39,6 @@
         v-model="internalInputText"
         ref="contentEditorRef"
         :attachment-draft-key="composerDraftKey"
-        :attachment-caption-busy="attachmentCaptionOpen && !!dictationPhase"
         :active-attach-file="props.allowAttachFile"
         :active-select-user="allowMentionUsers"
         :active-select-slash="isBotChat && botCommands.length > 0"
@@ -58,24 +58,7 @@
         <template #desktop-right-action>
           <AiDictationButton
             v-if="canDictate"
-            :disabled="dictationDisabled"
-            :label="dictationButtonLabel"
-            :phase="dictationPhase"
-            @toggle="toggleDictation"
-          />
-        </template>
-        <template #mobile-trailing-action>
-          <AiDictationButton
-            v-if="canDictate"
-            mobile
-            :disabled="dictationDisabled"
-            :label="dictationButtonLabel"
-            :phase="dictationPhase"
-            @toggle="toggleDictation"
-          />
-        </template>
-        <template v-if="canDictate" #attachment-right-action>
-          <AiDictationButton
+            chat-composer
             :disabled="dictationDisabled"
             :label="dictationButtonLabel"
             :phase="dictationPhase"
@@ -239,6 +222,15 @@
       :test-id="`${props.dataTestid}-MessageList-TauriDropzone`"
       :on-files-dropped="handleTauriFilesDropped"
     />
+    <Teleport v-if="draftMediaViewer" to="body">
+      <SliderModal
+        :open="true"
+        :items="draftMediaViewer.items"
+        :default-index="draftMediaViewer.index"
+        data-testid="DraftMediaViewer"
+        @close="closeDraftMediaViewer"
+      />
+    </Teleport>
   </div>
 </template>
 
@@ -250,6 +242,7 @@ import {
   onBeforeUnmount,
   reactive,
   ref,
+  shallowRef,
   useTemplateRef,
   watch
 } from 'vue';
@@ -259,8 +252,10 @@ import {
   ContentEditor,
   Icon,
   IconNameEnum,
-  SizesEnum
+  SizesEnum,
+  SliderModal
 } from '@pksep/yui';
+import type { SliderMediaItem } from '../../utils/live-slider-item';
 import EditIcon from '../UI/EditIcon.vue';
 import AiDictationButton from '../AI/AiDictationButton.vue';
 import ForwardIcon from '../UI/ForwardIcon.vue';
@@ -315,6 +310,8 @@ import { useManagerRouteSubscription } from '../../composables/useManagerRoutes'
 import { useComposerKeyboard } from '../../composables/useComposerKeyboard';
 import { useComposerDictation } from '../../composables/useComposerDictation';
 import { useChatAccess } from '../../composables/useChatAccess';
+import { useResizeState } from '../../composables/useResizeState';
+import { MAX_W_MD } from '../../utils/constants';
 import { useIosPwaFilePicker } from '../../composables/useIosPwaFilePicker';
 import { useTauriFilePicker } from '../../composables/useTauriFilePicker';
 import { getStickerReference } from '../../utils/stickers';
@@ -626,8 +623,45 @@ const contentEditorRef =
 const attachmentCaptionOpen = computed(
   () => !!contentEditorRef.value?.attachmentCaptionOpen
 );
+const draftMediaViewer = shallowRef<{
+  items: SliderMediaItem[];
+  index: number;
+  trigger: HTMLElement;
+}>();
+const closeDraftMediaViewer = () => {
+  const trigger = draftMediaViewer.value?.trigger;
+  draftMediaViewer.value = undefined;
+  void nextTick(() => trigger?.focus({ preventScroll: true }));
+};
+watch(
+  draftMediaViewer,
+  (viewer, _previous, onCleanup) => {
+    if (!viewer) return;
+    const closeWithEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || document.fullscreenElement) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeDraftMediaViewer();
+    };
+    window.addEventListener('keydown', closeWithEscape, true);
+    onCleanup(() =>
+      window.removeEventListener('keydown', closeWithEscape, true)
+    );
+  },
+  { flush: 'sync' }
+);
+watch([composerDraftKey, attachmentCaptionOpen, () => props.suspended], () => {
+  draftMediaViewer.value = undefined;
+});
 const { access: chatAccess } = useChatAccess();
-const canDictate = computed(() => chatAccess.value.ai && !props.suspended);
+const { state: isMobile } = useResizeState(MAX_W_MD);
+const canDictate = computed(
+  () =>
+    chatAccess.value.ai &&
+    !props.suspended &&
+    !isMobile.value &&
+    !attachmentCaptionOpen.value
+);
 const {
   phase: dictationPhase,
   disabled: dictationDisabled,
@@ -666,9 +700,17 @@ watch(composerDraftKey, (_next, previous) => syncAttachmentDraft(previous), {
 });
 const inputContainerRef = useTemplateRef<HTMLElement>('inputContainerRef');
 const composerKeyboard = useComposerKeyboard(inputContainerRef);
-useIosPwaFilePicker(inputContainerRef, (files, onlyMedia) => {
-  return contentEditorRef.value?.emitAttachFiles(files, onlyMedia);
-});
+useIosPwaFilePicker(
+  inputContainerRef,
+  (files, onlyMedia) => {
+    const editor = contentEditorRef.value;
+    return onlyMedia
+      ? editor?.queueAttachFiles(files, true)
+      : editor?.emitAttachFiles(files, false);
+  },
+  undefined,
+  () => isMobile.value && props.allowAttachFile
+);
 const isEditorReady = ref(false);
 let shouldFocusEditorWhenReady = false;
 
@@ -730,6 +772,7 @@ const handleContentEditorPointerDown = (event: PointerEvent): void => {
 };
 
 const handleContentEditorPopoverClick = (event: MouseEvent): void => {
+  if (openDraftMediaViewer(event)) return;
   composerKeyboard.handleClick(event);
   const root = inputContainerRef.value;
   const target = event.target;
@@ -757,6 +800,59 @@ const handleContentEditorPopoverClick = (event: MouseEvent): void => {
       .querySelector<HTMLElement>('.popover-yui-kit__wrapper.active-yui-kit')
       ?.click();
   }
+};
+
+const draftMediaSelector = '.attach-modal__media-tile > :is(img, video)';
+const draftMediaDialog = 'dialog.attach-modal-container[open]';
+
+const prepareDraftMediaTriggers = () => {
+  if (!attachmentCaptionOpen.value) return;
+  const media = inputContainerRef.value?.querySelectorAll<HTMLElement>(
+    `${draftMediaDialog} ${draftMediaSelector}`
+  );
+  media?.forEach(element => {
+    element.tabIndex = 0;
+    element.setAttribute('role', 'button');
+    element.setAttribute(
+      'aria-label',
+      element instanceof HTMLVideoElement ? 'Открыть видео' : 'Увеличить фото'
+    );
+  });
+};
+
+const openDraftMediaViewer = (event: MouseEvent | KeyboardEvent): boolean => {
+  const target = event.target;
+  if (!(target instanceof Element) || target.closest('button')) return false;
+  const modal = target.closest(draftMediaDialog);
+  const tile = target.closest('.attach-modal__media-tile');
+  if (!tile || !modal || !inputContainerRef.value?.contains(modal))
+    return false;
+
+  // ContentEditor владеет выбранными файлами и их blob-адресами до закрытия черновика.
+  const elements = Array.from(
+    modal.querySelectorAll<HTMLImageElement | HTMLVideoElement>(
+      draftMediaSelector
+    )
+  ).filter(element => element.currentSrc || element.src);
+  const index = elements.findIndex(element => element.parentElement === tile);
+  if (index < 0) return false;
+
+  event.preventDefault();
+  event.stopPropagation();
+  draftMediaViewer.value = {
+    index,
+    trigger: elements[index],
+    items: elements.map(element => ({
+      path: element.currentSrc || element.src,
+      name: element instanceof HTMLImageElement ? element.alt : 'Видео',
+      mediaType: element instanceof HTMLImageElement ? 'image' : 'video'
+    }))
+  };
+  return true;
+};
+
+const handleDraftMediaKeydown = (event: KeyboardEvent): void => {
+  if (event.key === 'Enter' || event.key === ' ') openDraftMediaViewer(event);
 };
 
 let typingStopTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -1044,6 +1140,7 @@ onMounted(() => {
     inputMutationObserver = new MutationObserver(() => {
       reportInputHeight();
       syncAttachmentDraft();
+      prepareDraftMediaTriggers();
     });
     inputMutationObserver.observe(inputContainerRef.value, {
       childList: true,
@@ -1073,6 +1170,13 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.chat__input :deep(.attach-modal__media-tile > img[role='button']) {
+  cursor: zoom-in;
+}
+
+.chat__input :deep(.attach-modal__media-tile > video[role='button']) {
+  cursor: pointer;
+}
 .chat__input {
   box-sizing: border-box;
   min-inline-size: 0;

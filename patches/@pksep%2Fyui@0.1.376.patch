@@ -1,0 +1,216 @@
+diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
+--- a/dist/sep-yui.mjs
++++ b/dist/sep-yui.mjs
+@@ -10924,7 +10924,7 @@
+     dataTestid: { default: "Tooltip" }
+   },
+   setup(e) {
+-    const g = e, I = CSS.supports("top", "anchor(bottom)"), C = RZ(), t = $(() => `--anchor-tooltip-${C}`), i = K(null), n = K(null), A = Tg({
++    const g = e, I = () => CSS.supports("top", "anchor(bottom)") && !i.value?.closest("dialog.attach-modal-container--image-editor, dialog.image-attachment-editor__confirm-modal"), C = RZ(), t = $(() => `--anchor-tooltip-${C}`), i = K(null), n = K(null), A = Tg({
+       isShow: !1
+     }), l = $(
+       () => g.isCanShow && (g.isShow || A.isShow)
+@@ -10976,18 +10976,18 @@
+           "--tooltip-height": "0",
+           "--hint-visibility": "visible"
+         };
+-        I || (L["--hint-top"] = "0", L["--hint-left"] = "0");
++        I() || (L["--hint-top"] = "0", L["--hint-left"] = "0");
+         const Q = i.value.getBoundingClientRect(), sg = n.value.getBoundingClientRect();
+         let Ag = Q.top, rg = Q.left;
+         const yg = i.value.closest("dialog");
+-        if (yg) {
++        if (yg && !yg.matches(".attach-modal-container--image-editor, .image-attachment-editor__confirm-modal")) {
+           const Hg = yg.getBoundingClientRect();
+           Ag = Q.top - Hg.top, rg = Q.left - Hg.left;
+           const Zg = yg.scrollTop, Ng = yg.scrollLeft;
+           Ag += Zg, rg += Ng;
+         }
+         const Vg = Q.width, pg = Q.height, fg = sg.width, Kg = sg.height;
+-        I || (L["--hint-top"] = `${Ag}px`, L["--hint-left"] = `${rg}px`), L["--tooltip-width"] = `${Vg}px`, L["--tooltip-height"] = `${pg}px`, L["--hint-measured-width"] = `${fg}px`, L["--hint-height"] = `${Kg}px`, n.value && Ze(L, n.value);
++        I() || (L["--hint-top"] = `${Ag}px`, L["--hint-left"] = `${rg}px`), L["--tooltip-width"] = `${Vg}px`, L["--tooltip-height"] = `${pg}px`, L["--hint-measured-width"] = `${fg}px`, L["--hint-height"] = `${Kg}px`, n.value && Ze(L, n.value);
+       });
+     }, h = () => {
+       requestAnimationFrame(() => {
+@@ -11048,7 +11048,7 @@
+         u();
+       }
+     })), V), M = () => {
+-      I || Y || (window.addEventListener("scroll", u, !0), window.addEventListener("resize", u), Y = !0);
++      I() || Y || (window.addEventListener("scroll", u, !0), window.addEventListener("resize", u), Y = !0);
+     }, F = () => {
+       Y && (window.removeEventListener("scroll", u, !0), window.removeEventListener("resize", u), Y = !1);
+     }, x = () => {
+@@ -81772,7 +81772,7 @@
+ }, oII = ["src"], aII = { class: "slider-modal__bottom" }, dII = { class: "slider-modal__nav-block" }, cII = ["disabled"], mII = ["src", "alt"], rII = {
+   key: 3,
+   class: "slider-modal__slide-extension"
+-}, ZII = ["src"], uII = ["disabled"], bII = { class: "slider-modal__nav-block" }, hII = { class: "slider-modal__sub-nav" }, GII = ["disabled"], WII = ["disabled"], wII = ["disabled"], pII = { class: "slider-modal__sub-nav" }, BII = ["disabled"], YII = ["aria-label", "disabled"], yII = ["disabled"], M9 = 80, YF = 20, VII = 80, NII = 20, XII = 3, f9 = 6, RII = 200, HII = /* @__PURE__ */ Xg({
++}, ZII = ["src"], uII = ["disabled"], bII = { class: "slider-modal__nav-block" }, hII = { class: "slider-modal__sub-nav" }, GII = ["disabled"], WII = ["disabled"], wII = ["disabled"], pII = { class: "slider-modal__sub-nav" }, BII = ["disabled", "aria-disabled", "aria-busy"], YII = ["aria-label", "disabled", "aria-disabled", "aria-busy"], yII = ["disabled"], M9 = 80, YF = 20, VII = 80, NII = 20, XII = 3, f9 = 6, RII = 200, HII = /* @__PURE__ */ Xg({
+   name: "SliderModal",
+   __name: "SliderModal",
+   props: {
+@@ -82177,14 +82177,19 @@
+         style: wg,
+         imageStyle: Og
+       });
+-    }, Xl = () => {
+-      var gg;
+-      (gg = i.file) != null && gg.path && fgI(
+-        i.file.path,
+-        i.file.name,
+-        i.file.file,
+-        i.file.downloadPath
+-      );
++    }, chatDownloadPending = K(false), Xl = async () => {
++      if (!i.file?.path || chatDownloadPending.value) return;
++      chatDownloadPending.value = true;
++      const feedback = window.__CHAT_NATIVE_FILE__?.beginDownload?.();
++      try {
++        await fgI(i.file.path, i.file.name, i.file.file, i.file.downloadPath);
++        feedback?.success();
++      } catch (error) {
++        feedback?.error(error);
++        console.error("Failed to download media", error);
++      } finally {
++        chatDownloadPending.value = false;
++      }
+     }, Bn = (gg, wg = !1) => {
+       var Eg;
+       const Og = gg.target;
+@@ -82487,12 +82492,23 @@
+         const XI = OI(i.file);
+         return XI && typeof document.execCommand == "function" && Cd(XI) ? !0 : (console.error("Clipboard write failed", Eg), !1);
+       }
+-    }, td = () => {
+-      Im().then((gg) => {
+-        gg && C("file-copied");
+-      }).catch((gg) => {
+-        console.error("Failed to copy media to clipboard", gg);
+-      });
++    }, chatCopyPending = K(false), td = async () => {
++      if (chatCopyPending.value) return;
++      chatCopyPending.value = true;
++      const feedback = window.__CHAT_NATIVE_FILE__?.beginCopy?.();
++      try {
++        if (await Im()) {
++          C("file-copied");
++          feedback?.success();
++        } else {
++          feedback?.error();
++        }
++      } catch (error) {
++        feedback?.error(error);
++        console.error("Failed to copy media to clipboard", error);
++      } finally {
++        chatCopyPending.value = false;
++      }
+     }, ys = (gg) => {
+       var Eg;
+       if (!((gg.ctrlKey || gg.metaKey) && (gg.code === "KeyC" || gg.key.toLowerCase() === "c")) || TZ(gg.target)) return;
+@@ -82848,6 +82864,9 @@
+                     P("button", {
+                       class: "slider-modal__side-button",
+                       disabled: Qg.value,
++                      "aria-disabled": chatDownloadPending.value,
++                      "aria-busy": chatDownloadPending.value,
++                      "aria-label": "Скачать файл",
+                       onClick: Xl
+                     }, [
+                       dg(Lg, {
+@@ -82861,6 +82880,8 @@
+                       class: "slider-modal__side-button",
+                       "aria-label": Se.value,
+                       disabled: jC.value,
++                      "aria-disabled": chatCopyPending.value,
++                      "aria-busy": chatCopyPending.value,
+                       onClick: td
+                     }, [
+                       dg(Lg, {
+@@ -121686,6 +121707,7 @@
+   props: /* @__PURE__ */ Lt({
+     stickers: {},
+     attachmentDraftKey: {},
++    attachmentCaptionBusy: { type: Boolean },
+     layout: {},
+     suspended: { type: Boolean },
+     attachmentMode: {},
+@@ -122297,6 +122319,7 @@
+         T.files.map((_) => Pt(_))
+       ), eA(T.files, T.onlyMedia);
+     }, td = () => {
++      if (C.attachmentCaptionBusy) return;
+       eI != null && eI.value && (o("unmount-send", {
+         content: eI.value.getHTML(),
+         files: W.value.length ? yn(W.value) : void 0,
+@@ -122670,7 +122693,8 @@
+       editor: eI,
+       emitAttachFiles: Ht,
+       queueAttachFiles: eA,
+-      preloadEmojiPicker: im
++      preloadEmojiPicker: im,
++      attachmentCaptionOpen: $(() => G.value && !Ut.value && !C.suspended)
+     }), (T, _) => (k(), O(nI, null, [
+       P("div", {
+         ref_key: "mainMentionAnchorRef",
+@@ -123173,8 +123197,11 @@
+                       _: 1
+                     }, 8, ["type", "size"])) : Yg("", !0)
+                   ]),
++                  !Ut.value && T.$slots["attachment-right-action"] ? (k(), O("div", { class: "editor-component-slot" }, [
++                    rI(T.$slots, "attachment-right-action")
++                  ])) : Yg("", !0),
+                   dg(VI, {
+-                    disabled: Hg.value,
++                    disabled: Hg.value || C.attachmentCaptionBusy,
+                     class: "toolbar-button right",
+                     size: j(DI).small,
+                     onClick: td
+diff --git a/dist/components/ContentEditor/ContentEditor.vue.d.ts b/dist/components/ContentEditor/ContentEditor.vue.d.ts
+--- a/dist/components/ContentEditor/ContentEditor.vue.d.ts
++++ b/dist/components/ContentEditor/ContentEditor.vue.d.ts
+@@ -10,6 +10,9 @@
+     attachmentDraftKey: {
+         type: import('vue').PropType<string>;
+     };
++    attachmentCaptionBusy: {
++        type: import('vue').PropType<boolean>;
++    };
+     layout: {
+         type: import('vue').PropType<"auto" | "desktop">;
+     };
+@@ -129,6 +132,7 @@
+     emitAttachFiles: (files: FileList | File[], onlyMedia?: boolean) => Promise<void>;
+     queueAttachFiles: (files: FileList | File[], onlyMedia: boolean) => Promise<void>;
+     preloadEmojiPicker: () => boolean;
++    attachmentCaptionOpen: import('vue').ComputedRef<boolean>;
+ }, {}, {}, {}, import('vue').ComponentOptionsMixin, import('vue').ComponentOptionsMixin, {
+     "unmount-sticker": (stickerId: string) => void;
+     "unmount-send": (params: import('..').IContentEditorSendPayload) => void;
+@@ -142,6 +146,9 @@
+     };
+     attachmentDraftKey: {
+         type: import('vue').PropType<string>;
++    };
++    attachmentCaptionBusy: {
++        type: import('vue').PropType<boolean>;
+     };
+     layout: {
+         type: import('vue').PropType<"auto" | "desktop">;
+diff --git a/dist/components/ContentEditor/interfaces/content-editor.d.ts b/dist/components/ContentEditor/interfaces/content-editor.d.ts
+--- a/dist/components/ContentEditor/interfaces/content-editor.d.ts
++++ b/dist/components/ContentEditor/interfaces/content-editor.d.ts
+@@ -18,11 +18,13 @@
+     'mobile-trailing-action'?: () => unknown;
+     'desktop-left-action'?: () => unknown;
+     'desktop-right-action'?: () => unknown;
++    'attachment-right-action'?: () => unknown;
+ }
+ export interface IContentEditorProps {
+     stickers?: readonly IStickerPickerItem[];
+     /** Разделяет несохранённые вложения разных черновиков в одном экземпляре редактора. */
+     attachmentDraftKey?: string;
++    attachmentCaptionBusy?: boolean;
+     /** Keeps the full toolbar in narrow embedded surfaces. Default: responsive. */
+     layout?: 'auto' | 'desktop';
+     /** Hides attachment dialogs while an embedding surface is collapsed. Keeps files. */

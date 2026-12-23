@@ -161,7 +161,7 @@
           #before
         >
           <CallTopicDefaultMessage
-            :topic="activeTopic"
+            :topic="activeTopic ?? undefined"
             :data-testid="`${props.dataTestid}-CallTopicDefaultMessage`"
           />
         </template>

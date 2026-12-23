@@ -745,6 +745,10 @@ for (const [name, mimeType, mediaType, buffer] of [
           document.dispatchEvent(new Event('visibilitychange'));
         });
       }
+      const preview = page.locator('dialog.attach-modal-container[open]');
+      await expect(preview).toBeVisible({ timeout: 15_000 });
+      expect(uploads).toBe(0);
+      await preview.locator('.attach-modal__toolbar button.right').tap();
       await expect
         .poll(
           () =>

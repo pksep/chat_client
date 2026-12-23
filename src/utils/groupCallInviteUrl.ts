@@ -11,6 +11,32 @@ interface GroupCallInviteParams {
   roomId: string;
 }
 
+export const isCurrentGroupCallInvite = (
+  invite: GroupCallInviteParams,
+  url = new URL(window.location.href)
+): boolean =>
+  url.searchParams.get(CALL_ROOM_PARAM) === invite.roomId &&
+  url.searchParams.get(CALL_INVITE_PARAM) === invite.inviteToken &&
+  url.searchParams.get('organization') === invite.organization;
+
+export const clearGroupCallInviteFromUrl = (
+  expected?: GroupCallInviteParams
+): boolean => {
+  if (typeof window === 'undefined') return false;
+  const url = new URL(window.location.href);
+  if (expected && !isCurrentGroupCallInvite(expected, url)) return false;
+
+  for (const key of [
+    CALL_ROOM_PARAM,
+    CALL_INVITE_PARAM,
+    CALL_BROWSER_CHOICE_PARAM,
+    'callAppFallback'
+  ])
+    url.searchParams.delete(key);
+  window.history.replaceState(window.history.state, '', url);
+  return true;
+};
+
 const resolveCurrentOrigin = (currentOrigin?: string | null): string | null => {
   if (typeof currentOrigin === 'string') {
     return currentOrigin;

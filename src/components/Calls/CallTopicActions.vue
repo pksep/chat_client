@@ -30,14 +30,14 @@
     <button
       type="button"
       class="call-topic-actions__button"
-      disabled
+      :disabled="isActionPending || !summary?.videoAvailable"
       @click="handleDownloadVideo"
     >
       <span
         class="call-topic-actions__icon call-topic-actions__icon--download"
         aria-hidden="true"
       />
-      <span>Скачать видео-запись</span>
+      <span>??????? ?????-??????</span>
     </button>
     <button
       type="button"
@@ -65,7 +65,7 @@ import {
   sendGeneratedCallActionListToChat,
   sendGeneratedCallSummaryBriefToChat,
   type CallSummaryDto,
-  withCallSummaryTyping
+  withCallMaterialActivity
 } from '../../services/useCallSummaries';
 import { showErrorNotification } from '../../composables/useNotifications';
 import { parseCallTopicDescription } from '../../utils/call-topic';
@@ -155,6 +155,7 @@ const ensureReadySummary = async (
 };
 
 const runSummaryAction = async (
+  label: string,
   action: (
     readySummary: CallSummaryDto,
     context: SummaryActionContext
@@ -167,20 +168,22 @@ const runSummaryAction = async (
   const context = getSummaryActionContext();
   isActionPending.value = true;
   try {
-    const readySummary = await ensureReadySummary(context);
-    if (!readySummary || !isSummaryForContext(readySummary, context)) {
-      showErrorNotification('Запись звонка не найдена');
-      return;
-    }
+    await withCallMaterialActivity(context.topicId, label, async () => {
+      const readySummary = await ensureReadySummary(context);
+      if (!readySummary || !isSummaryForContext(readySummary, context)) {
+        showErrorNotification('Запись звонка не найдена');
+        return;
+      }
 
-    await action(readySummary, context);
+      await action(readySummary, context);
+    });
   } finally {
     isActionPending.value = false;
   }
 };
 
 const handleSendSummary = (): void => {
-  void runSummaryAction(async (readySummary, context) => {
+  void runSummaryAction('генерируем текст', async (readySummary, context) => {
     if (!readySummary.transcript && !readySummary.hasTranscript) {
       showErrorNotification('Краткое содержание ещё не готово');
       return false;
@@ -195,32 +198,33 @@ const handleSendSummary = (): void => {
       return false;
     }
 
-    return withCallSummaryTyping(context.topicId, () =>
-      sendGeneratedCallSummaryBriefToChat(readySummary, context.topicId)
-    );
+    return sendGeneratedCallSummaryBriefToChat(readySummary, context.topicId);
   });
 };
 
 const handleDownloadTranscript = (): void => {
-  void runSummaryAction(async (readySummary, context) => {
-    const summaryWithTranscript = readySummary.transcript
-      ? readySummary
-      : await ensureReadySummary(context, { requireTranscript: true });
+  void runSummaryAction(
+    'скачиваем транскрибацию',
+    async (readySummary, context) => {
+      const summaryWithTranscript = readySummary.transcript
+        ? readySummary
+        : await ensureReadySummary(context, { requireTranscript: true });
 
-    if (
-      !summaryWithTranscript?.transcript ||
-      !isSummaryForContext(summaryWithTranscript, context)
-    ) {
-      showErrorNotification('Транскрибация ещё не готова');
-      return false;
+      if (
+        !summaryWithTranscript?.transcript ||
+        !isSummaryForContext(summaryWithTranscript, context)
+      ) {
+        showErrorNotification('Транскрибация ещё не готова');
+        return false;
+      }
+
+      return downloadCallTranscript(summaryWithTranscript);
     }
-
-    return downloadCallTranscript(summaryWithTranscript);
-  });
+  );
 };
 
 const handleDownloadVideo = (): void => {
-  void runSummaryAction(async readySummary => {
+  void runSummaryAction('скачиваем видеозапись', async readySummary => {
     if (!readySummary.videoAvailable) {
       showErrorNotification('Видео-запись для этого звонка недоступна');
       return false;
@@ -231,7 +235,7 @@ const handleDownloadVideo = (): void => {
 };
 
 const handleSendActionList = (): void => {
-  void runSummaryAction(async (readySummary, context) => {
+  void runSummaryAction('генерируем текст', async (readySummary, context) => {
     if (!readySummary.transcript && !readySummary.hasTranscript) {
       showErrorNotification('Список действий ещё не готов');
       return false;
@@ -246,9 +250,7 @@ const handleSendActionList = (): void => {
       return false;
     }
 
-    return withCallSummaryTyping(context.topicId, () =>
-      sendGeneratedCallActionListToChat(readySummary, context.topicId)
-    );
+    return sendGeneratedCallActionListToChat(readySummary, context.topicId);
   });
 };
 

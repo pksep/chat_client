@@ -2,16 +2,18 @@
   <Avatar
     ref="avatarRef"
     class="cached-avatar"
-    v-bind="$attrs"
+    v-bind="canPreview ? { ...$attrs, ...previewAttributes } : $attrs"
     :url="resolvedUrl"
     :alt="props.alt"
     :initials="props.initials"
     :caption="props.caption"
     :is-online="props.isOnline"
     :is-icon="props.isIcon"
+    v-on="canPreview ? previewEvents : {}"
     :class="{
       'cached-avatar--extended-initials': hasExtendedFallbackInitials,
-      'cached-avatar--image-ready': isResolvedAvatarReady
+      'cached-avatar--image-ready': isResolvedAvatarReady,
+      'cached-avatar--previewable': canPreview
     }"
     :data-cached-avatar-initials="
       hasExtendedFallbackInitials ? fallbackInitials : undefined
@@ -20,6 +22,15 @@
       '--cached-avatar-fallback-color': fallbackBackgroundColor
     }"
   />
+  <Teleport v-if="previewItems" to="body">
+    <SliderModal
+      :open="true"
+      :items="previewItems"
+      data-testid="AvatarPhotoViewer"
+      @close="closePreview"
+      @keydown.escape.stop.prevent="closePreview"
+    />
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -31,7 +42,8 @@ import {
   ref,
   watch
 } from 'vue';
-import { Avatar } from '@pksep/yui';
+import { Avatar, SliderModal } from '@pksep/yui';
+import type { SliderMediaItem } from '../../utils/live-slider-item';
 import {
   ensureMediaObjectUrl,
   getCachedMediaObjectUrl
@@ -43,6 +55,8 @@ import {
 import { observeViewportVisibility } from '../../services/useSharedViewportObserver';
 import { directAvatarUrl } from '../../utils/direct-avatar-url';
 
+defineOptions({ inheritAttrs: false });
+
 const props = withDefaults(
   defineProps<{
     path?: string | null;
@@ -53,6 +67,7 @@ const props = withDefaults(
     isIcon?: boolean;
     deferOffscreen?: boolean;
     fallbackInitialsLength?: 1 | 2;
+    preview?: boolean;
   }>(),
   {
     path: '',
@@ -62,12 +77,40 @@ const props = withDefaults(
     isOnline: false,
     isIcon: false,
     deferOffscreen: false,
-    fallbackInitialsLength: 1
+    fallbackInitialsLength: 1,
+    preview: false
   }
 );
 
 const resolvedUrl = ref('');
 const isResolvedAvatarReady = ref(false);
+const previewItems = ref<SliderMediaItem[]>();
+const canPreview = computed(() => props.preview && isResolvedAvatarReady.value);
+const previewAttributes = {
+  role: 'button',
+  tabindex: 0,
+  'aria-label': 'Увеличить фото'
+};
+const closePreview = () => {
+  previewItems.value = undefined;
+};
+const openPreview = (event: Event) => {
+  event.preventDefault();
+  event.stopPropagation();
+  previewItems.value = [
+    {
+      path: resolvedUrl.value,
+      name: props.initials || 'Фото профиля',
+      mediaType: 'image'
+    }
+  ];
+};
+const previewEvents = {
+  click: openPreview,
+  keydown: (event: KeyboardEvent) => {
+    if (event.key === 'Enter' || event.key === ' ') openPreview(event);
+  }
+};
 let resolvedAvatarPath = '';
 const fallbackInitials = computed(() =>
   Array.from(props.initials.trim().replace(/\s+/g, ''))
@@ -286,6 +329,8 @@ watch(
   }
 );
 
+if (props.preview) watch(() => props.path, closePreview);
+
 onMounted(() => {
   void syncDeferredVisibility();
   window.addEventListener('online', retryFailedAvatar);
@@ -306,6 +351,10 @@ onBeforeUnmount(() => {
 </script>
 
 <style>
+.cached-avatar--previewable {
+  cursor: zoom-in;
+}
+
 .avatar-yui-kit.cached-avatar .avatar-yui-kit__image {
   transition: none;
 }
