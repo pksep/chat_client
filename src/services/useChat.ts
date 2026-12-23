@@ -120,10 +120,12 @@ import {
 } from './useCallHistory';
 import {
   activeCallTopicId,
+  groupCallRosters,
   isAnyCallDialing,
   isAnyCallIncoming,
   isAnyCallModalVisible,
-  isCallActive
+  isCallActive,
+  updateGroupCallRoster
 } from './useCallState';
 import { normalizeUserStatus } from '../utils/userStatus';
 import { normalizeDateValue } from '../utils/dateValue';
@@ -1346,7 +1348,17 @@ const setupChatListeners = (): void => {
     }
   );
 
+  chatSDK.subscribeToEvent(
+    WebSocketEventType.CALL_GROUP_ROSTER,
+    ({ payload }) => {
+      updateGroupCallRoster(payload.roomId, payload.groupRoster);
+    }
+  );
+
   chatSDK.subscribeToEvent(WebSocketEventType.ACTIVE_CALLS, ({ payload }) => {
+    for (const call of payload.calls ?? []) {
+      updateGroupCallRoster(call.roomId, call.groupRoster);
+    }
     void (async () => {
       if (!payload.calls?.length && !callsApi && !callsApiPromise) {
         return;
@@ -1358,6 +1370,11 @@ const setupChatListeners = (): void => {
   });
 
   chatSDK.subscribeToEvent(WebSocketEventType.CALL_ENDED, ({ payload }) => {
+    if (groupCallRosters.value[payload.roomId]) {
+      const rosters = { ...groupCallRosters.value };
+      delete rosters[payload.roomId];
+      groupCallRosters.value = rosters;
+    }
     void clearTauriCallNotification(payload.topicId, payload.roomId);
     void (async () => {
       const loadedCallsApi = callsApiPromise ? await loadCallsApi() : callsApi;
@@ -2602,6 +2619,7 @@ export const initializeChat = async (options: {
   cacheReady?: Promise<void>;
 }): Promise<void> => {
   const previousSDK = chatSDK;
+  groupCallRosters.value = {};
   clearTopicUploadStatuses();
   ptsSnapshotRefresh = null;
   ptsSnapshotRefreshNeeded = false;

@@ -25,35 +25,44 @@
         'chat__header-active-call--pending': isDesktopHeaderCallPending
       }"
       :aria-busy="isDesktopHeaderCallPending || undefined"
-      :aria-disabled="isDesktopHeaderCallPending || undefined"
-      role="button"
-      tabindex="0"
-      @click.stop="handleHeaderCallClick"
-      @keydown.enter.prevent="handleHeaderCallClick"
-      @keydown.space.prevent="handleHeaderCallClick"
+      @click.self.stop="handleHeaderCallClick"
     >
-      <span
-        v-if="isDesktopHeaderCallPending"
-        class="chat__header-active-call__spinner"
-        aria-hidden="true"
-      />
-      <LeaveIcon v-else />
-      <span class="chat__header-active-call__label">
-        {{
-          isDesktopHeaderCallPending
-            ? isHeaderCallJoining
-              ? 'Подключение…'
-              : 'Открываем звонок…'
-            : resolvedHeaderCallLabel
-        }}
-      </span>
-
-      <span
-        v-if="showHeaderCallTime && !isDesktopHeaderCallPending"
-        class="chat__header-active-call__time"
+      <button
+        type="button"
+        class="chat__header-active-call__action"
+        :aria-disabled="isDesktopHeaderCallPending || undefined"
+        @click.stop="handleHeaderCallClick"
       >
-        {{ headerCallTimeLabel }}
-      </span>
+        <span
+          v-if="isDesktopHeaderCallPending"
+          class="chat__header-active-call__spinner"
+          aria-hidden="true"
+        />
+        <LeaveIcon v-else />
+        <span class="chat__header-active-call__label">
+          {{
+            isDesktopHeaderCallPending
+              ? isHeaderCallJoining
+                ? 'Подключение…'
+                : 'Открываем звонок…'
+              : resolvedHeaderCallLabel
+          }}
+        </span>
+        <span
+          v-if="showHeaderCallTime && !isDesktopHeaderCallPending"
+          class="chat__header-active-call__time"
+        >
+          <span>{{ headerCallTimeLabel }}</span>
+        </span>
+      </button>
+      <Transition name="header-call-roster">
+        <GroupCallRoster
+          v-if="headerCallRoster?.participants.length"
+          :key="headerGroupCallRoom"
+          :participants="headerCallRoster.participants"
+          :touch-layout="isMobile"
+        />
+      </Transition>
     </div>
 
     <div
@@ -548,6 +557,7 @@
 
 <script lang="ts" setup>
 import PinnedMessagesHeader from '../Messages/PinnedMessagesHeader.vue';
+import GroupCallRoster from './GroupCallRoster.vue';
 import {
   pinnedMessagesViewTopicId,
   closePinnedMessagesView
@@ -652,12 +662,14 @@ import {
   activeCallTopicId,
   activeCallUser,
   activeCallFormattedTime,
+  groupCallRosters,
   isAnyCallDialing,
   isAnyCallModalVisible,
   isCallActive,
   requestCallPresentation,
   invitedGroupCallInfo,
-  pendingGroupCallInfo
+  pendingGroupCallInfo,
+  roomId as activeCallRoomId
 } from '../../services/useCallState';
 import LeaveIcon from '../CallModal/UI/LeaveIcon.vue';
 import {
@@ -1125,6 +1137,21 @@ const headerCallTimeLabel = computed(() => {
 
 const showHeaderCallTime = computed(() => !!headerCallTimeLabel.value);
 
+const headerGroupCallTopic = computed(() => {
+  if (isCallActive.value) return activeCallTopic.value;
+  if (hasInvitedCall.value) return null;
+  return currentPendingCall.value ? currentTopic.value : null;
+});
+const headerGroupCallRoom = computed(() =>
+  isCallActive.value ? activeCallRoomId.value : currentPendingCall.value?.roomId
+);
+const headerCallRoster = computed(() => {
+  const room = headerGroupCallRoom.value;
+  return headerGroupCallTopic.value?.type === TopicType.Group && room
+    ? groupCallRosters.value[room]
+    : undefined;
+});
+
 const isActiveDirectCallLabel = computed(
   () =>
     isCallActive.value &&
@@ -1159,6 +1186,13 @@ const headerCallLabel = computed(() => {
 });
 
 const resolvedHeaderCallLabel = computed(() => {
+  if (headerCallRoster.value) {
+    return (
+      headerGroupCallTopic.value?.name ||
+      headerGroupCallTopic.value?.group?.title ||
+      headerCallLabel.value
+    );
+  }
   if (isTauri() && isCallActive.value && lastDirectCallLabel.value)
     return lastDirectCallLabel.value;
 

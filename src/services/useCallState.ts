@@ -39,6 +39,28 @@ export type ActiveGroupCallEntry = {
   elapsedDurationMs?: number;
 };
 
+export type GroupCallParticipant = {
+  id: string;
+  initials: string;
+  avatarUrl?: string | null;
+};
+
+export type GroupCallRoster = {
+  revision: number;
+  participants: GroupCallParticipant[];
+};
+
+export const groupCallRosters = shallowRef<Record<string, GroupCallRoster>>({});
+
+export function updateGroupCallRoster(room: string, roster?: GroupCallRoster) {
+  if (
+    !roster ||
+    roster.revision <= (groupCallRosters.value[room]?.revision ?? 0)
+  )
+    return;
+  groupCallRosters.value = { ...groupCallRosters.value, [room]: roster };
+}
+
 export type CallStatusNoticeKind = 'reconnecting' | 'ended' | 'error' | 'busy';
 
 export const open = ref(false);

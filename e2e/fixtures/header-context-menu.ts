@@ -1,6 +1,9 @@
 import { createApp, defineAsyncComponent, h, ref } from 'vue';
 import { desktopCallPreparationRequested } from '../../src/services/desktop-call-presentation';
-import { open as callOpen } from '../../src/services/useCallState';
+import {
+  open as callOpen,
+  type GroupCallParticipant
+} from '../../src/services/useCallState';
 const DesktopCallWindow = defineAsyncComponent(
   () => import('../../src/components/Desktop/DesktopCallWindow.vue')
 );
@@ -23,6 +26,7 @@ import type { ITopic, IUser } from '../../src/components/interfaces/interfaces';
 import { mountMessageSender } from './message-send-harness';
 
 const params = new URLSearchParams(location.search);
+const rosterDemo = params.has('group-call-roster');
 const kind = params.get('kind') || 'group';
 const scope = kind === 'clients' ? 'clients' : 'chats';
 const user = { id: 'header-menu-user', name: 'Тест' } as IUser;
@@ -37,31 +41,166 @@ await initializeChat({
 });
 installFolderFixtureSocket(getChatSDK()!);
 
+const rosterUsers = [
+  'Иванова И.И.',
+  'Кузнецов К.К.',
+  'Петров П.П.',
+  'Смирнов С.С.',
+  'Романов Р.Р.',
+  'Волкова В.В.',
+  'Сидоров С.С.',
+  'Орлова О.О.',
+  'Крылова К.К.',
+  'Соколов С.С.',
+  'Лебедева Л.Л.',
+  'Попов П.П.',
+  'Фёдорова Ф.Ф.',
+  'Морозов М.М.',
+  'Новикова Н.Н.',
+  'Алексеева А.А.',
+  'Степанов С.С.',
+  'Николаева Н.Н.',
+  'Борисов Б.Б.',
+  'Тихонова Т.Т.'
+].map((initials, index) => ({ id: `roster-participant-${index}`, initials }));
+
 const topic = {
   id: 'header-topic',
   type: kind === 'dm' ? 'DM' : 'GROUP',
-  name: 'Офис',
+  name: rosterDemo ? 'Группа №1' : 'Офис',
   user:
     kind === 'dm'
       ? { id: 'other-user', name: 'Анна', initials: 'А' }
       : undefined,
   group: {
     id: 'header-group',
-    title: 'Офис',
+    title: rosterDemo ? 'Группа №1' : 'Офис',
     description: kind === 'clients' ? 'sep-chat:external-inquiry:v1' : ''
   },
   isFavorite: kind === 'favorites',
-  members: [
-    { id: 'other-user', initials: 'Иванов И.И.' },
-    { id: 'second-user', initials: 'Петров П.П.' }
-  ],
+  members: rosterDemo
+    ? [
+        ...rosterUsers,
+        ...Array.from({ length: 6 }, (_, index) => ({
+          id: `group-member-${index}`,
+          initials: `Участник ${rosterUsers.length + index + 1}`
+        }))
+      ]
+    : [
+        { id: 'other-user', initials: 'Иванов И.И.' },
+        { id: 'second-user', initials: 'Петров П.П.' }
+      ],
   info: { isPin: false, isMute: false, unreadCount: 2 },
   unreadMessageCount: 2
 } as ITopic;
 setTopics([topic]);
 const { folders, loadFolders } = useChatFolders(scope);
-await loadFolders();
+if (!rosterDemo) await loadFolders();
 const { state: notifications } = useNotifications();
+
+let rosterParticipants: GroupCallParticipant[] = rosterUsers;
+let rosterRevision = 1;
+const rosterRoom = 'header-roster-room';
+const rosterStartedAt = Date.now() - 170_000;
+
+const publishRoster = () => {
+  getChatSDK()!['ws'].handleWebSocketEvent({
+    type: 'callGroupRoster',
+    payload: {
+      roomId: rosterRoom,
+      topicId: topic.id,
+      groupRoster: {
+        revision: ++rosterRevision,
+        participants: rosterParticipants
+      }
+    }
+  });
+};
+
+if (rosterDemo) {
+  const sdk = getChatSDK()!;
+  sdk.getLiveKitCallStatus = async () => ({
+    active: true,
+    topicId: topic.id,
+    startTime: rosterStartedAt,
+    participantCount: rosterParticipants.length,
+    groupMode: true
+  });
+  sdk['ws'].handleWebSocketEvent({
+    type: 'activeCalls',
+    payload: {
+      calls: [
+        {
+          roomId: rosterRoom,
+          topicId: topic.id,
+          callType: 'livekit',
+          startTime: rosterStartedAt,
+          groupMode: true,
+          groupRoster: {
+            revision: rosterRevision,
+            participants: rosterParticipants
+          }
+        }
+      ]
+    }
+  });
+}
+
+function renderRosterControls() {
+  const demoActions = [
+    {
+      label: 'Первый участник вышел',
+      participants: () => rosterParticipants.slice(1)
+    },
+    {
+      label: 'Оставить 7 участников',
+      participants: () => rosterUsers.slice(0, 7)
+    },
+    {
+      label: 'Участник вошёл',
+      participants: () => {
+        const next = rosterUsers.find(
+          user => !rosterParticipants.includes(user)
+        );
+        return next ? [...rosterParticipants, next] : rosterParticipants;
+      }
+    },
+    { label: 'Восстановить 20 участников', participants: () => rosterUsers }
+  ];
+  return h('section', { style: 'padding:20px 16px' }, [
+    h('p', { style: 'margin:0 0 12px' }, 'Демо группового звонка'),
+    h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px' }, [
+      ...demoActions.map(({ label, participants }) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            style:
+              'padding:6px 10px;border:1px solid var(--border-table);border-radius:8px',
+            onClick: () => {
+              rosterParticipants = participants();
+              publishRoster();
+            }
+          },
+          label
+        )
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          style:
+            'padding:6px 10px;border:1px solid var(--border-table);border-radius:8px',
+          onClick: () => {
+            const theme = document.documentElement.dataset;
+            theme.theme = theme.theme === 'dark' ? 'light' : 'dark';
+          }
+        },
+        'Сменить тему'
+      )
+    ])
+  ]);
+}
 
 if (params.has('activity')) {
   const sdk = getChatSDK() as any;
@@ -111,6 +250,20 @@ createApp({
           : 'group',
       id: kind === 'ai' ? null : topic.id
     });
+    if (rosterDemo) {
+      return () =>
+        h(
+          'main',
+          { style: 'height:100dvh;background:var(--surface-input-primary)' },
+          [
+            h(Header, {
+              dataTestid: 'Fixture',
+              displayRoute: displayRoute.value
+            }),
+            renderRosterControls()
+          ]
+        );
+    }
     return () =>
       h(
         'main',
