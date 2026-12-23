@@ -478,6 +478,17 @@ body .tooltip-yui-kit__hint[data-testid^='CallModal-'][data-testid$='Tooltip'] {
   gap: 4px;
 }
 
+@media (width <= 280px) {
+  .call-modal .call-modal__group-info,
+  .call-modal__group-info > div:first-child {
+    gap: 4px;
+  }
+
+  .call-modal__group-info-meta > span:not(.call-elapsed-time) {
+    display: none;
+  }
+}
+
 .call-modal__group-actions {
   position: relative;
   flex: 0 0 auto;

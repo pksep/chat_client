@@ -132,6 +132,12 @@ test('тесное окно показывает 2×2 без обрезания,
     await check(330, 400, 4, 2);
     await check(900, 330, 4, 2);
     await check(220, 330, 4, 2);
+    const meta = popup.locator('.call-modal__group-info-meta');
+    const metaBox = (await meta.boundingBox())!;
+    const timerBox = (await elapsed.boundingBox())!;
+    expect(timerBox.x + timerBox.width).toBeLessThanOrEqual(
+      metaBox.x + metaBox.width + 1
+    );
     if (browserName === 'webkit')
       await popup.screenshot({
         path: testInfo.outputPath(`tiny-call-${theme}.png`),
