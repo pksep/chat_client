@@ -11,9 +11,9 @@ import {
 } from '../utils/chat-app-link';
 import { launchNativeApp } from '../utils/native-app-launch';
 import {
-  buildDesktopGroupCallInviteUrl,
   buildPublicGroupCallInviteUrl,
   CALL_BROWSER_CHOICE_PARAM,
+  getCurrentGroupCallInvite,
   parseDesktopGroupCallInviteUrl,
   parseGroupCallInviteUrl
 } from '../utils/groupCallInviteUrl';
@@ -179,6 +179,11 @@ export const initDesktopCallLinks = (): Promise<void> => {
     const { handleAppUrlOpen, flushPendingGroupCallInviteUrl } = await import(
       './useCallKit'
     );
+    const handleInvite = (publicUrl: string) =>
+      handleAppUrlOpen({ url: publicUrl }, () =>
+        updateInviteLocation(publicUrl, false)
+      );
+
     const handleUrl = async (value: string): Promise<void> => {
       const target = parseDesktopChatAppUrl(value);
       if (target) {
@@ -218,15 +223,7 @@ export const initDesktopCallLinks = (): Promise<void> => {
         return;
       }
       const publicUrl = parseDesktopGroupCallInviteUrl(value);
-      if (!publicUrl) return;
-      const invite = parseGroupCallInviteUrl(publicUrl, {
-        allowTrustedOrigin: true
-      });
-      if (!invite) return;
-
-      await handleAppUrlOpen({ url: publicUrl }, () =>
-        updateInviteLocation(publicUrl, false)
-      );
+      if (publicUrl) await handleInvite(publicUrl);
     };
 
     const consumeOpenUrls = async (): Promise<boolean> => {
@@ -243,8 +240,8 @@ export const initDesktopCallLinks = (): Promise<void> => {
       );
     });
     if (!(await consumeOpenUrls())) {
-      const link = buildDesktopGroupCallInviteUrl(window.location.href);
-      if (link) await handleUrl(link);
+      const invite = getCurrentGroupCallInvite();
+      if (invite) await handleInvite(buildPublicGroupCallInviteUrl(invite));
     }
     watch(
       () => getAuthUser()?.id,
