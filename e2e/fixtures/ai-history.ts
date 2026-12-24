@@ -3,18 +3,23 @@ export * from '@playwright/test';
 
 // Общая граница серверной истории для UI-регрессий. Тесты протокола могут
 // перекрыть этот маршрут своим ответом; настоящие бизнес-сервисы не вызываются.
-export const test = base.extend<{ aiHistory: void; dismissDesktopInstall: boolean }>({
+export const test = base.extend<{
+  aiHistory: void;
+  dismissDesktopInstall: boolean;
+  aiUserId: string;
+}>({
   dismissDesktopInstall: [false, { option: true }],
+  aiUserId: ['', { option: true }],
   aiHistory: [
-    async ({ page, dismissDesktopInstall }, use) => {
-      await mockAiHistory(page, dismissDesktopInstall);
+    async ({ page, dismissDesktopInstall, aiUserId }, use): Promise<void> => {
+      await mockAiHistory(page, dismissDesktopInstall, aiUserId);
       await use();
     },
     { auto: true }
   ]
 });
 
-export async function mockAiHistory(page: Page, dismissDesktopInstall = false): Promise<void> {
+export async function mockAiHistory(page: Page, dismissDesktopInstall = false, aiUserId = ''): Promise<void> {
       if (dismissDesktopInstall) {
         await page.addInitScript(() => {
           const showModal = HTMLDialogElement.prototype.showModal;
@@ -25,11 +30,30 @@ export async function mockAiHistory(page: Page, dismissDesktopInstall = false): 
       }
 
       await page.route('**/users/me/access', async route => {
-        const userId = await page.evaluate(
-          () =>
-            JSON.parse(localStorage.getItem('chat_auth_session') || '{}').user
-              ?.id
-        );
+        let userId: string | undefined = aiUserId;
+
+        if (!userId) {
+          try {
+            userId = await page.evaluate((): string | undefined => {
+              const session: { user?: { id?: string } } = JSON.parse(
+                localStorage.getItem('chat_auth_session') || '{}'
+              );
+
+              return session.user?.id;
+            });
+          } catch (error) {
+            // При перезагрузке отменяем только запрос из уничтоженного документа.
+            if (
+              error instanceof Error &&
+              error.message.includes('Execution context was destroyed')
+            ) {
+              return route.abort('aborted');
+            }
+
+            throw error;
+          }
+        }
+
         return route.fulfill({
           json: {
             userId,
@@ -118,4 +142,32 @@ export async function mockAiHistory(page: Page, dismissDesktopInstall = false): 
         receipts.set(key, next);
         return route.fulfill({ json: next });
       });
+}
+
+export async function mockDesktopAiWorkspace(page: Page): Promise<void> {
+  await page.addInitScript((): void => {
+    sessionStorage.setItem('menu-collapse', 'false');
+    Object.defineProperties(window, {
+      isTauri: { value: true, configurable: true },
+      __TAURI_INTERNALS__: {
+        configurable: true,
+        value: {
+          metadata: {
+            currentWindow: { label: 'main' },
+            currentWebview: { label: 'main' }
+          },
+          invoke: async (command: string): Promise<unknown> => {
+            if (command === 'desktop_workspace_pick') return 'C:/Projects/Example';
+            if (command === 'desktop_workspace_execute') return { file: 'test.txt' };
+            if (command.startsWith('desktop_agent_'))
+              throw new Error('Устаревшая настольная команда: ' + command);
+
+            return 0;
+          },
+          transformCallback: (): number => 0,
+          unregisterCallback: (): void => {}
+        }
+      }
+    });
+  });
 }

@@ -479,7 +479,8 @@ import {
   getChatSDK,
   getHasBrowserNetwork,
   markTopicReactionSeenChat,
-  setSuspendIncomingMergeForTopic
+  setSuspendIncomingMergeForTopic,
+  waitForChatSDK
 } from '../services/useChat';
 import { isAnyCallModalVisible } from '../services/useCallState';
 import { desktopBeforeInstall } from '../services/useDesktopUpdater';
@@ -511,6 +512,7 @@ import CallTopicActions from './Calls/CallTopicActions.vue';
 import CallTopicDefaultMessage from './Calls/CallTopicDefaultMessage.vue';
 import { usePendingForwardMessages } from '../composables/useForwardMessages';
 import { usePendingMessageDraft } from '../composables/useMessageDraftTransfer';
+import { chatMessageAtLocation } from '../utils/chat-message-link';
 import { ensureMediaObjectUrl } from '../services/useMediaBlobCache';
 import { isGroupCallInviteUrl } from '../utils/groupCallInviteUrl';
 import {
@@ -603,6 +605,9 @@ const messageListUserItemsRef = useTemplateRef<any>('messageListUserItemsRef');
 const messageListInputRef = useTemplateRef<any>('messageListInputRef');
 
 const route = useUrlWatcher();
+
+let linkedMessage = chatMessageAtLocation(window.location);
+
 const { state: isMobile } = useResizeState(MAX_W_MD);
 const { state: isCompactMessageInput } = useResizeState(481, {
   inclusive: false
@@ -3083,6 +3088,16 @@ const refreshAroundMessageAfterOptimisticJump = async (
   isCurrent: () => boolean,
   preserveVisibleWindow = false
 ): Promise<void> => {
+  // При переходе по ссылке показан свежий ответ сервера вместе с соседними репликами.
+  const pending = getPendingSearchNavigation();
+
+  if (
+    pending?.id === messageId &&
+    pending.topicId === topicId &&
+    pending.getLinkedContext
+  )
+    return;
+
   const messages = await fetchAroundMessage(messageId, topicId, {
     updateVisible: false,
     forceNetwork: getHasBrowserNetwork()
@@ -3547,7 +3562,8 @@ const bootstrapPendingSearchNavigation = async (): Promise<void> => {
 
   try {
     await fetchAroundMessage(messageId, topicId, {
-      updateVisible: true
+      updateVisible: true,
+      getLinkedContext: pendingResult.getLinkedContext
     });
 
     if (isStalePendingSearchBootstrap()) {
@@ -3988,10 +4004,16 @@ watch(
       !!topicId &&
       notificationRefreshRequest?.id === notificationRefreshRequestId &&
       notificationRefreshRequest.topicId === topicId;
+    const source =
+      !isNotificationRefreshRequestForTopic &&
+      linkedMessage?.threadId === topicId
+        ? linkedMessage
+        : null;
     const shouldScrollToBottomForNotification =
       (isNotificationRefreshRequestForTopic &&
         notificationRefreshRequest.scrollToBottom) ||
-      (!!topicId &&
+      (!source &&
+        !!topicId &&
         !!document.getElementById('startup-shell') &&
         getHasBrowserNetwork());
     const notificationMessageId = isNotificationRefreshRequestForTopic
@@ -4072,6 +4094,20 @@ watch(
       return;
     }
     const topicSwitchToken = ++activeTopicSwitchToken;
+
+    // Выбираем окно вокруг проверенной реплики до чтения последней страницы.
+    if (source) {
+      linkedMessage = null;
+      const [{ openForwardOrigin }] = await Promise.all([
+        import('../composables/useAiForwardDraft'),
+        waitForChatSDK()
+      ]);
+      if (cancelled || route.value.id !== topicId) return;
+
+      await openForwardOrigin(source);
+      if (cancelled || route.value.id !== topicId) return;
+    }
+
     const topicUnreadCount = getTopicUnreadBadgeCount(
       getSelectedTopic(topicId),
       authUser.value?.id
@@ -4433,7 +4469,8 @@ watch(
         bootstrapAnchorMessageId,
         topicId,
         {
-          updateVisible: true
+          updateVisible: true,
+          getLinkedContext: pendingSearchNavigationForTopic?.getLinkedContext
         }
       );
     }

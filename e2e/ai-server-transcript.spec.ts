@@ -1,6 +1,7 @@
 import { expect, test, type Page } from './fixtures/ai-history';
+import { productionSnapshot, productionTask, productionTrace } from '../test/fixtures/ai-production';
 
-test.use({ dismissDesktopInstall: true });
+test.use({ dismissDesktopInstall: true, aiUserId: 'local-ui-test-user' });
 
 test.setTimeout(90_000);
 const seed = async (page: Page, id: string | null): Promise<void> => {
@@ -85,6 +86,123 @@ const answer = (page: Page, text: string) =>
     )
     .filter({ hasText: text });
 
+test('показывает выпуск и операции СЭП, добавляет в черновик только вопрос и восстанавливает карточку', async ({ page }, testInfo): Promise<void> => {
+  const id = 'qa-production-trace';
+  const text = 'Учебный ответ по заказу';
+  const card = page.getByTestId('AI-Production');
+  const editor = page.locator('.ai-assistant__editor [contenteditable=true]:visible');
+  let requests = 0;
+  let accept = '';
+
+  await seed(page, id);
+  await page.route('**/api/agents/generalAgent/stream*', async route => {
+    requests++;
+    await route.abort();
+  });
+  await page.route('**/conversations/**', async route => {
+    const history = new URL(route.request().url()).pathname.endsWith('/messages');
+
+    if (history) accept = route.request().headers().accept;
+
+    await route.fulfill({
+      json: history ? snapshot([
+        { ...message('b', 'assistant', 'Обычный ответ'), activity: productionSnapshot('b', productionTrace, ['WebView']) },
+        { ...message('a', 'assistant', text), activity: productionSnapshot('a', productionTrace, ['ProductionTrace', 'Operations']) }
+      ]) : { generation: 0, deleted: false, protocol: 1 }
+    });
+  });
+  await page.goto('/ai/' + id);
+  await expect(answer(page, text)).toBeVisible({ timeout: 30000 });
+  await expect(answer(page, 'Обычный ответ')).toBeVisible();
+  expect(accept).toBe('application/json; profile=sep-production-v1');
+  await expect(card).toHaveCount(1, { timeout: 15000 });
+  await expect(card).toContainText('ПЗ 9502.1');
+  await expect(card).toContainText('ПЗ родителя 9503.2');
+  await expect(card).toContainText('2 из 5');
+  await expect(card).toContainText('Не хватает 3');
+  await card.getByTestId('AI-Production-Operations-Summary').click();
+  await expect(card.getByText('Токарная обработка')).toBeVisible();
+  await expect(card.getByText('Нет данных')).toBeVisible();
+  await expect(card.getByTestId('AI-Production-Ask')).toBeInViewport({ ratio: 0.95 });
+  expect(await card.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await card.screenshot({ path: testInfo.outputPath('production.png') });
+  await page.reload();
+  await expect(card).toBeVisible({ timeout: 30000 });
+  await editor.fill('Мой черновик.');
+  await card.getByTestId('AI-Production-Ask').click();
+  await expect(editor).toContainText('Мой черновик.');
+  await expect(editor).toContainText('Покажи состав ПЗ 9503.2');
+  expect(requests).toBe(0);
+});
+
+test('показывает этап и состав родителя вместе после открытия длинного ответа', async ({ page }, testInfo): Promise<void> => {
+  const id = 'qa-production-combined';
+  const card = page.getByTestId('AI-Production');
+  const related = page.getByTestId('AI-Production-Related-Summary');
+  const positions = Array.from({ length: 15 }, (_, index) => ({
+    name: 'Позиция ' + (index + 1), quantity: 2, completed: index ? 2 : 0
+  }));
+  const reading = {
+    ...productionTrace,
+    relatedTask: { ...productionTask, positions }
+  };
+  const activity = productionSnapshot('both', reading, [
+    'ProductionTrace', 'Operations', 'ProductionTask', 'Positions'
+  ]);
+
+  await seed(page, id);
+  await page.route('**/conversations/**', route => route.fulfill({
+    json: new URL(route.request().url()).pathname.endsWith('/messages')
+      ? snapshot([{ ...message('both', 'assistant', 'Этап и состав задания. '.repeat(100)), activity }])
+      : { generation: 0, deleted: false, protocol: 1 }
+  }));
+  await page.goto('/ai/' + id);
+  await expect(related).toBeInViewport({ ratio: 0.95, timeout: 30000 });
+  await expect(related).toContainText('Состав ПЗ 9503.2 (15)');
+  await expect(card.getByTestId('AI-Production-Ask')).toHaveCount(0);
+  await card.getByTestId('AI-Production-Operations-Summary').click();
+  await expect(card.getByText('Токарная обработка')).toBeVisible();
+  await related.click();
+  await expect(card.locator('.ai-production__row')).toHaveCount(15);
+  await card.getByTestId('AI-Production-Filter').click();
+  await expect(card.locator('.ai-production__row')).toHaveCount(1);
+  await expect(card).toContainText('0 из 2');
+  expect(await card.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  await card.screenshot({ path: testInfo.outputPath('combined.png') });
+  await page.reload();
+  await expect(related).toBeInViewport({ ratio: 0.95, timeout: 30000 });
+  await related.click();
+  await expect(card.locator('.ai-production__row')).toHaveCount(15);
+});
+
+test('фильтрует позиции задания без запроса к модели и без подмены неизвестного выпуска нулём', async ({ page }, testInfo): Promise<void> => {
+  const id = 'qa-production-task';
+  const card = page.getByTestId('AI-Production');
+
+  await seed(page, id);
+  await page.addInitScript((): void => {
+    localStorage.setItem('erp-theme-color-scheme', 'theme-dark');
+  });
+  await page.route('**/conversations/**', route => route.fulfill({
+    json: new URL(route.request().url()).pathname.endsWith('/messages')
+      ? snapshot([{ ...message('task', 'assistant', 'Состав задания'), activity: productionSnapshot('task', productionTask, ['ProductionTask', 'Positions']) }])
+      : { generation: 0, deleted: false, protocol: 1 }
+  }));
+  await page.goto('/ai/' + id);
+  await expect(card).toBeVisible({ timeout: 30000 });
+  await expect(card).toContainText('Нет данных');
+  await expect(card).toContainText('Корпус');
+  await page.getByTestId('AI-Production-Filter').click({ trial: true });
+  await card.screenshot({ path: testInfo.outputPath('positions.png') });
+  await card.getByTestId('AI-Production-Filter').click();
+  await expect(card).toContainText('Втулка');
+  await expect(card).not.toContainText('Корпус');
+  await expect(card).not.toContainText('Ось');
+  await card.getByTestId('AI-Production-Filter').click();
+  await expect(card).toContainText('Ось');
+  expect(await card.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+});
+
 test('кодовые блоки в ответе сохраняют язык и копируют только исходный код', async ({ page }, testInfo): Promise<void> => {
   const id = 'qa-code-blocks';
   await seed(page, id);
@@ -138,6 +256,131 @@ test('кодовые блоки в ответе сохраняют язык и �
   await blocks.nth(2).getByRole('button', { name: 'Копировать код' }).click();
   expect(await page.evaluate(() => sessionStorage.getItem('copied-snippet'))).toBe(unhighlighted);
 });
+
+for (const [motion, long] of [
+  ['no-preference', false],
+  ['no-preference', true],
+  ['reduce', false]
+] as const) {
+  test(`новый ответ одним сообщением, ${long ? 'длинный' : 'короткий'}, движение ${motion} и повторное открытие истории`, async ({
+    page
+  }): Promise<void> => {
+    await page.emulateMedia({ reducedMotion: motion });
+    await seed(page, null);
+    const input = 'Мои задачи на сегодня';
+    const paragraph = 'Количество на одно изделие. '.repeat(125).trim();
+    const parts = [
+      'Обозначение **046.0.1-000 СБ** и артикул **СС7500** уже заняты изделием «Страховочная стойка СС7500». Укажите другое обозначение. Артикул можно заменить или оставить пустым.'
+    ];
+
+    if (long) {
+      parts.push(
+        paragraph,
+        '| Деталь | Количество |\n| --- | --- |\n| Ручка | 2 шт. |',
+        '```text\n046.0.1-02.003\n```'
+      );
+    }
+    parts.push(
+      '[Открыть в СЭП](http://127.0.0.1:8080/baseproducts/product/edit/false/4)'
+    );
+
+    const output = parts.join('\n\n');
+    const stored: ReturnType<typeof message>[] = [];
+
+    await page.route('**/conversations/**', route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/info')) return route.fulfill({ status: 404 });
+
+      return route.fulfill({
+        json: path.endsWith('/messages')
+          ? snapshot(stored)
+          : { generation: 0, deleted: false, protocol: 1 }
+      });
+    });
+    await page.route('**/api/agents/generalAgent/stream*', route => {
+      const requestId = route.request().postDataJSON().requestContext.requestId;
+      stored.push(
+        { ...message('saved-user', 'user', input), requestId },
+        { ...message('saved-answer', 'assistant', output), requestId }
+      );
+
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: `data: ${JSON.stringify({ type: 'text-delta', payload: { text: output } })}\n\ndata: {"type":"finish"}\n\n`
+      });
+    });
+
+    await page.goto('/ai');
+    const send = page.getByRole('button', { name: input, exact: true });
+    await expect(send).toBeVisible({ timeout: 60_000 });
+    await page.evaluate(() => {
+      const root = document.documentElement;
+      const sizes: number[] = [];
+      const observer = new MutationObserver(() => {
+        const node = document.querySelector(
+          '.ai-assistant__answer .ai-assistant__markdown'
+        );
+        const size = node?.textContent?.trim().length ?? 0;
+        if (!size || size === sizes.at(-1)) return;
+
+        sizes.push(size);
+        root.dataset.answerSizes = JSON.stringify(sizes);
+      });
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        characterData: true
+      });
+      document.addEventListener('animationstart', event => {
+        if (event.animationName === 'ai-answer-arrival')
+          root.dataset.arrived = 'true';
+      });
+    });
+    await send.click();
+    const reply = answer(page, 'Обозначение');
+    const link = reply.getByRole('link', { name: 'Открыть в СЭП' });
+
+    await expect(link).toBeVisible({ timeout: 30_000 });
+    await expect(link).toHaveAttribute(
+      'href',
+      'http://127.0.0.1:8080/baseproducts/product/edit/false/4'
+    );
+    await expect(reply.locator('strong')).toHaveText([
+      '046.0.1-000 СБ',
+      'СС7500'
+    ]);
+    if (long) {
+      await expect(reply.locator('p').nth(1)).toHaveText(paragraph);
+      await expect(reply.locator('table td')).toHaveText(['Ручка', '2 шт.']);
+      await expect(reply.locator('.ai-code-block code')).toHaveText(
+        '046.0.1-02.003'
+      );
+      expect(
+        await reply.locator('.ai-assistant__arrival').count()
+      ).toBeLessThan(200);
+    }
+
+    const sizes: number[] = await page.evaluate(() =>
+      JSON.parse(document.documentElement.dataset.answerSizes ?? '[]')
+    );
+    expect(sizes).toEqual([...sizes].sort((a, b) => a - b));
+    if (motion === 'reduce') {
+      expect(sizes).toHaveLength(1);
+      await expect(reply.locator('.ai-assistant__arrival')).toHaveCount(0);
+    } else {
+      expect(sizes.length).toBeGreaterThan(3);
+      await expect(page.locator('html')).toHaveAttribute(
+        'data-arrived',
+        'true'
+      );
+    }
+
+    await page.reload();
+    await expect(link).toBeVisible({ timeout: 30_000 });
+    await expect(reply.locator('.ai-assistant__arrival')).toHaveCount(0);
+    expect(stored).toHaveLength(2);
+  });
+}
 
 test('новый чат показывает запрос до завершения загрузки истории', async ({
   page
@@ -257,6 +500,23 @@ test('смешанная история сохраняет порядок пос
     timeout: 30_000
   });
   await expect(page.locator('.ai-assistant__thinking')).toHaveCount(0);
+  // Редактор может появиться до первой записи пустой истории с сервера.
+  // Дожидаемся её завершения, иначе она перезапишет подготовленные сообщения.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async (sessionId): Promise<number | undefined> => {
+          const path = '/src/services/useChatDb.ts';
+          const {
+            getChatHistorySnapshot
+          }: typeof import('../src/services/useChatDb') = await import(path);
+
+          return (await getChatHistorySnapshot(sessionId)).conversationProtocol;
+        }, id),
+      { timeout: 30_000 }
+    )
+    .toBe(1);
+
   await page.evaluate(async sessionId => {
     const path = '/src/services/useChatDb.ts';
     const { saveMessages } = await import(path);
@@ -350,7 +610,7 @@ test('неполный серверный ответ сохраняет запр
   );
 
   await page.reload();
-  await expect(bubbles).toHaveCount(2);
+  await expect(bubbles).toHaveCount(2, { timeout: 30_000 });
   await expect(bubbles.nth(0)).toContainText(input);
   await expect(bubbles.nth(1)).toContainText(
     'Не удалось получить итоговый ответ'
@@ -432,7 +692,7 @@ test('ошибки трёх запросов остаются после сво�
   }
 
   await page.reload();
-  await expect(bubbles).toHaveCount(6);
+  await expect(bubbles).toHaveCount(6, { timeout: 30_000 });
 
   for (const [index, question] of questions.entries()) {
     await expect(bubbles.nth(index * 2)).toContainText(question);
@@ -574,7 +834,7 @@ for (const localProtocol of [0, 1] as const) {
     const before = await readCache();
     generation = 1;
     await page.reload();
-    await expect.poll(() => failures).toBeGreaterThan(0);
+    await expect.poll(() => failures, { timeout: 30_000 }).toBeGreaterThan(0);
     await expect(answer(page, 'Сохранённый ответ')).toBeVisible();
     await expect(page.getByText(file.name, { exact: true })).toBeVisible();
     await expect(page.locator('.message-reference-block')).toContainText(
@@ -820,9 +1080,13 @@ for (const failSave of [false, true]) {
       .getByRole('button', { name: 'Редактировать', exact: true })
       .click();
     const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
-    await editor
-      .locator('[contenteditable="true"]')
-      .fill('Исправленный вопрос');
+    const input = editor.locator('[contenteditable="true"]');
+    await expect(input).toHaveText('Старый вопрос');
+    await input.click();
+    await input.press('ControlOrMeta+a');
+    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('Старый вопрос');
+    await page.keyboard.insertText('Исправленный вопрос');
+    await expect(input).toHaveText('Исправленный вопрос');
     await editor.locator('.toolbar-button.right:visible').click();
     await expect.poll(() => writes).toBe(1);
     if (failSave) {

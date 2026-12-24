@@ -1,11 +1,16 @@
 import { expect, test, type Locator } from './fixtures/ai-history';
 
+test.use({ dismissDesktopInstall: true });
+test.setTimeout(90_000);
+
 const FITTING_SESSION_ID = 'ai-title-fitting';
 const OVERFLOWING_SESSION_ID = 'ai-title-overflowing';
 const FITTING_TITLE = 'Commercial proposal';
 const OVERFLOWING_TITLE = 'Very long AI chat title '.repeat(30).trim();
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/chat-folders', route => route.fulfill({ json: [] }));
+
   await page.addInitScript(
     ({
       fittingSessionId,
@@ -14,6 +19,8 @@ test.beforeEach(async ({ page }) => {
       overflowingTitle
     }) => {
       const organizationUrl = 'http://127.0.0.1:65530';
+      Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
+
       const config = {
         CHAT_MASTRA_URL: 'http://127.0.0.1:4111',
         CHAT_API_DOMAIN: organizationUrl,
@@ -39,6 +46,7 @@ test.beforeEach(async ({ page }) => {
           sessions: [
             {
               id: fittingSessionId,
+              historyScope: JSON.stringify([organizationUrl, 'local-ui-test-user']),
               title: fittingTitle,
               description: 'Test',
               time: '10:00',
@@ -46,6 +54,7 @@ test.beforeEach(async ({ page }) => {
             },
             {
               id: overflowingSessionId,
+              historyScope: JSON.stringify([organizationUrl, 'local-ui-test-user']),
               title: overflowingTitle,
               description: 'Test',
               time: '10:00',
@@ -75,23 +84,11 @@ const getOverflowState = async (title: Locator): Promise<boolean> =>
     );
   });
 
-test('показывает полное название или тултип только при переполнении', async ({
-  page
-}, testInfo) => {
-  const dismissMobileDownloadModal = async (): Promise<void> => {
-    if (testInfo.project.name !== 'chromium-mobile') return;
-
-    const stayInBrowserButton = page.getByRole('button', {
-      name: 'Остаться в браузере'
-    });
-    await expect(stayInBrowserButton).toBeVisible({ timeout: 30_000 });
-    await stayInBrowserButton.click();
-  };
+test('показывает полное название или тултип только при переполнении', async ({ page }): Promise<void> => {
   const titleTestId =
     'ChatContainer-ChatContainer-Header-Header-AIAssistantTitle';
 
   await page.goto(`/ai/${FITTING_SESSION_ID}`);
-  await dismissMobileDownloadModal();
   const fittingTitle = page.getByTestId(titleTestId);
   await expect(fittingTitle).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => getOverflowState(fittingTitle)).toBe(false);
@@ -99,7 +96,6 @@ test('показывает полное название или тултип т�
   await expect(page.locator('.tooltip-yui-kit__hint_show')).toHaveCount(0);
 
   await page.goto(`/ai/${OVERFLOWING_SESSION_ID}`);
-  await dismissMobileDownloadModal();
   const overflowingTitle = page.getByTestId(titleTestId);
   await expect(overflowingTitle).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => getOverflowState(overflowingTitle)).toBe(true);

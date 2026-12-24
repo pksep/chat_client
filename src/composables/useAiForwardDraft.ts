@@ -8,6 +8,7 @@ import { navigateToAI } from './navigation';
 import { stripHtml } from '../utils/stripHtml';
 import { getTopicById, navigateToSearchResult } from './useMessageSearch';
 import type { AiMessageSource } from '../types/messages';
+import type { ChatMessageLink } from '../utils/chat-message-link';
 import { getClientMessageById } from '../services/useMessages';
 import { getChatSDK } from '../services/useChat';
 import { showErrorNotification } from './useNotifications';
@@ -123,29 +124,70 @@ export const restoreAiForwardDraft = (draft: AiForwardDraft): void => {
 };
 
 export async function openForwardOrigin(
-  origin: AiMessageSource
+  origin: AiMessageSource | ChatMessageLink
 ): Promise<void> {
   if (origin.type === 'topic') {
+    const scope = currentHistoryScope();
+    const from = window.location.href;
+
     try {
+      const sdk = getChatSDK();
+      const cached = getClientMessageById(origin.threadId, origin.messageId);
+      const received = cached
+        ? undefined
+        : await sdk?.getAroundMessage(origin.messageId);
       const message =
-        getClientMessageById(origin.threadId, origin.messageId) ??
-        (await getChatSDK().getAroundMessage(origin.messageId)).find(
-          item =>
-            item.id === origin.messageId && item.topicId === origin.threadId
-        );
-      if (!message) throw new Error();
-      const topic = getTopicById(origin.threadId)
-        ?? await getChatSDK().getTopicById(origin.threadId);
+        cached ?? received?.find(item => item.id === origin.messageId);
+      const linkedType = 'topicType' in origin ? origin.topicType : undefined;
+
+      if (
+        linkedType &&
+        received?.some(item => item.topicId !== origin.threadId)
+      )
+        throw new Error();
+
+      if (
+        !message ||
+        message.deletedAt ||
+        message.id !== origin.messageId ||
+        message.topicId !== origin.threadId
+      )
+        throw new Error();
+
+      // При открытии ссылки список чатов может ещё загружаться.
+      // Тип из ссылки нужен только для выбора экрана после проверки самого сообщения.
+      const topic =
+        getTopicById(origin.threadId) ??
+        (linkedType ? null : await sdk?.getTopicById(origin.threadId));
+
+      if (
+        scope !== currentHistoryScope() ||
+        from !== window.location.href ||
+        (received && sdk !== getChatSDK())
+      )
+        return;
+      if (topic ? topic.id !== origin.threadId : !linkedType) throw new Error();
+
       navigateToSearchResult({
         id: message.id,
         topicId: message.topicId,
         message,
         topic,
+        linkedType,
+        // Страница уже прочитана для проверки ссылки. Она нужна только текущему переходу.
+        getLinkedContext:
+          linkedType && received && scope
+            ? (): IMessage[] | undefined =>
+                scope === currentHistoryScope() && sdk === getChatSDK()
+                  ? received
+                  : undefined
+            : undefined,
         previewText: getMessageText(message),
         createdAt: message.createdAt
       });
     } catch {
-      showErrorNotification('Исходное сообщение недоступно.');
+      if (scope === currentHistoryScope() && from === window.location.href)
+        showErrorNotification('Исходное сообщение недоступно.');
     }
     return;
   }

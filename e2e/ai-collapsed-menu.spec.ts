@@ -1,5 +1,5 @@
 import type { Locator } from '@playwright/test';
-import { expect, test } from './fixtures/ai-history';
+import { expect, mockDesktopAiWorkspace, test } from './fixtures/ai-history';
 
 test.use({ dismissDesktopInstall: true });
 
@@ -133,7 +133,7 @@ test.beforeEach(async ({ page }, testInfo) => {
       secondChatSessionId: SECOND_CHAT_SESSION_ID,
       taskSessionId: TASK_SESSION_ID,
       taskDraftSessionId: TASK_DRAFT_SESSION_ID,
-      includeTaskDraft: testInfo.title.includes('показывает задачи и AI-чаты'),
+      includeTaskDraft: testInfo.title.includes('старые диалоги и новые чаты'),
       pausedTask: testInfo.title.endsWith(': paused')
     }
   );
@@ -586,7 +586,23 @@ test('внимание не выглядит ошибкой, а просмотр
   await expect(status).toHaveCount(0);
 });
 
-test('показывает задачи и AI-чаты единым списком в свёрнутом меню', async ({
+async function expectPlainCreateIcon(panel: Locator): Promise<void> {
+  const create = panel.getByRole('button', { name: 'Создать чат', exact: true });
+  const list = panel.locator('.ai-menu-panel__list');
+
+  await expect(list).toHaveCSS('scrollbar-width', 'none');
+  await expect(create).toBeVisible();
+  await expect(create.locator('svg')).toBeVisible();
+  await expect(create).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const color = await create.evaluate(el => getComputedStyle(el).color);
+
+  await create.hover();
+  await expect(create).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(create).toHaveCSS('box-shadow', 'none');
+  await expect(create).toHaveCSS('color', color);
+}
+
+test('показывает старые диалоги и новые чаты единым списком в свёрнутом меню', async ({
   page
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium-desktop');
@@ -597,34 +613,30 @@ test('показывает задачи и AI-чаты единым списко
   await expect(panel).toBeVisible({ timeout: 30_000 });
   await expect(panel.locator('.ai-menu-panel__tabs')).toHaveCount(0);
   const createButton = panel.getByRole('button', {
-    name: 'Создать чат или повторяемую задачу'
+    name: 'Создать чат', exact: true
   });
-  await expect(createButton).toBeVisible();
+  await expectPlainCreateIcon(panel);
 
   const list = panel.getByRole('navigation', {
-    name: 'Запланированные задачи и чаты с ИИ'
+    name: 'Чаты с ИИ'
   });
   const task = list.getByRole('button', {
-    name: 'Запланированная задача: Ежедневная сводка'
+    name: 'Чат с ИИ: Чат запланированной задачи'
   });
   const chat = list.getByRole('button', {
     name: 'Чат с ИИ: Рабочий чат'
   });
   const taskDraft = list.getByRole('button', {
-    name: 'Задача с ИИ: Сводка ожидает подтверждения'
+    name: 'Чат с ИИ: Сводка ожидает подтверждения'
   });
 
   await expect(task).toBeVisible();
   await expect(taskDraft).toBeVisible();
   await expect(chat).toBeVisible();
-  await expect(taskDraft.locator('.tasks-suggestion-icon')).toHaveCount(1);
+  await expect(taskDraft.locator('.tasks-suggestion-icon')).toHaveCount(0);
   await expect(chat.locator('.tasks-suggestion-icon')).toHaveCount(0);
-  await task.hover();
-  await expect(
-    list.getByRole('button', {
-      name: 'Чат с ИИ: Чат запланированной задачи'
-    })
-  ).toHaveCount(0);
+  await expect(list.getByRole('button')).toHaveCount(4);
+  await expect(list.getByRole('button', { name: /Ежедневная сводка/ })).toHaveCount(0);
   await expect(chat).toHaveAttribute('aria-current', 'page');
   await expect(chat).toHaveClass(/contact-list__item--active/);
   await expect(task.locator('.ai-menu-panel__collapsed-icon')).toHaveCSS(
@@ -642,11 +654,11 @@ test('показывает задачи и AI-чаты единым списко
   await expect(preview).toBeVisible();
   await expect(previewItems).toHaveCount(1);
   await expect(
-    preview.getByText('Ежедневная сводка', { exact: true })
+    preview.getByText('Чат запланированной задачи', { exact: true })
   ).toBeVisible();
-  await expect(preview.getByText('Активна', { exact: true })).toBeVisible();
+  await expect(preview.getByText('Готов к работе', { exact: true })).toBeVisible();
   await expect(
-    preview.getByText('Информация за рабочий день', { exact: true })
+    preview.getByText('Тест', { exact: true })
   ).toBeVisible();
   await expect(preview.getByText('Рабочий чат', { exact: true })).toHaveCount(
     0
@@ -750,50 +762,20 @@ test('показывает задачи и AI-чаты единым списко
     '.ai-menu-panel:not(.ai-menu-panel--collapse)'
   );
   await expect(expandedPanel).toBeVisible();
-  await expect(
-    expandedPanel.getByRole('tab', { name: 'Задачи' })
-  ).toHaveAttribute('aria-selected', 'true');
-  await expect(
-    expandedPanel.getByText('Ежедневная сводка', { exact: true })
-  ).toBeVisible();
-  await expect(
-    expandedPanel.getByText('Сводка ожидает подтверждения', { exact: true })
-  ).toBeVisible();
-
-  const expandedTaskRow = expandedPanel
-    .locator('.ai-menu-panel__row--task')
-    .filter({ hasText: 'Ежедневная сводка' });
-  const [taskStateBox, taskTitleBox] = await Promise.all([
-    expandedTaskRow.locator('.ai-menu-panel__task-state').boundingBox(),
-    expandedTaskRow.locator('.ai-menu-panel__row-copy strong').boundingBox()
-  ]);
-  expect(
-    Math.abs(
-      taskStateBox!.y +
-        taskStateBox!.height / 2 -
-        (taskTitleBox!.y + taskTitleBox!.height / 2)
-    )
-  ).toBeLessThanOrEqual(0.5);
-
-  const draftRow = expandedPanel.locator('.ai-menu-panel__row--task-session');
-  const draftIcon = draftRow.locator('.ai-menu-panel__task-state svg');
-  await expect(draftIcon).toHaveCSS('width', '16px');
-  const taskStateColor = await draftRow
-    .locator('.ai-menu-panel__task-state')
-    .evaluate(element => getComputedStyle(element).color);
-  await expect(draftIcon.locator('path[fill="currentColor"]')).toHaveCSS(
-    'fill',
-    taskStateColor
-  );
+  await expect(expandedPanel.getByRole('tab')).toHaveText(['Чаты']);
+  await expectPlainCreateIcon(expandedPanel);
+  await expect(expandedPanel.locator('.ai-menu-panel__row--active')).toContainText('Чат запланированной задачи');
+  const draftRow = expandedPanel.getByText('Сводка ожидает подтверждения', { exact: true });
+  await expect(draftRow).toBeVisible();
   await draftRow.click({ button: 'right' });
   const draftMenu = page.getByTestId(
-    `AI-MenuPanel-TaskSessionContext-${TASK_DRAFT_SESSION_ID}-ContextMenu-Container`
+    `AI-MenuPanel-SessionContext-${TASK_DRAFT_SESSION_ID}-ContextMenu-Container`
   );
   await expect(
-    draftMenu.getByRole('button', { name: 'Удалить задачу' })
+    draftMenu.getByRole('button', { name: 'Удалить чат' })
   ).toBeVisible();
   await expect(
-    draftMenu.getByRole('button', { name: /Остановить|Возобновить|Очистить/ })
+    draftMenu.getByRole('button', { name: /Остановить|Возобновить|Удалить задачу/ })
   ).toHaveCount(0);
   await draftRow.click();
   await page
@@ -801,17 +783,16 @@ test('показывает задачи и AI-чаты единым списко
     .click();
   const draftHeaderMenu = page.locator('.chat__header-context-menu:visible');
   await expect(
-    draftHeaderMenu.getByRole('button', { name: 'Удалить задачу' })
+    draftHeaderMenu.getByRole('button', { name: 'Удалить чат' })
   ).toBeVisible();
   await expect(
     draftHeaderMenu.getByRole('button', {
-      name: /Остановить|Возобновить|Очистить/
+      name: /Остановить|Возобновить|Удалить задачу/
     })
   ).toHaveCount(0);
   await page.locator('.ai-assistant__scroll').click();
 
   const chatsTab = expandedPanel.getByRole('tab', { name: 'Чаты' });
-  const tasksTab = expandedPanel.getByRole('tab', { name: 'Задачи' });
 
   await chatsTab.click();
   await expect(chatsTab).toHaveAttribute('aria-selected', 'true');
@@ -824,26 +805,24 @@ test('показывает задачи и AI-чаты единым списко
   ).toBeVisible();
   await expect(
     expandedPanel.getByText('Чат запланированной задачи', { exact: true })
-  ).toHaveCount(0);
+  ).toBeVisible();
   await expect(
     expandedPanel.getByText('Сводка ожидает подтверждения', { exact: true })
-  ).toHaveCount(0);
+  ).toBeVisible();
   const regularChat = expandedPanel.getByText('Рабочий чат', { exact: true });
   await expect(regularChat).toBeVisible();
 
-  const chatRows = expandedPanel.locator(
-    '.ai-menu-panel__row:not(.ai-menu-panel__row--task)'
-  );
+  const chatRows = expandedPanel.locator('.ai-menu-panel__row');
   const chatDelimiter = expandedPanel.locator(
     '.ai-menu-panel__delimetr:visible'
   );
-  await expect(chatRows).toHaveCount(2);
-  await expect(chatDelimiter).toHaveCount(1);
+  await expect(chatRows).toHaveCount(4);
+  await expect(chatDelimiter).toHaveCount(3);
 
   const [firstChatBox, secondChatBox, delimiterBox] = await Promise.all([
     chatRows.nth(0).boundingBox(),
     chatRows.nth(1).boundingBox(),
-    chatDelimiter.boundingBox()
+    chatDelimiter.first().boundingBox()
   ]);
 
   expect(Math.abs(delimiterBox!.x - firstChatBox!.x)).toBeLessThanOrEqual(0.5);
@@ -862,34 +841,16 @@ test('показывает задачи и AI-чаты единым списко
     expandedPanel.locator('.ai-menu-panel__row--active')
   ).toHaveCount(1);
 
-  await tasksTab.click();
-  await expect(tasksTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page).toHaveURL(/\/ai$/);
-  await expect(expandedTaskRow).not.toHaveClass(/ai-menu-panel__row--active/);
-  await expect(
-    expandedTaskRow.locator('.ai-menu-panel__row-main')
-  ).not.toHaveAttribute('aria-current', 'true');
-  await expect(
-    page.getByRole('heading', { name: 'Автоматизированные задачи' })
-  ).toBeVisible();
-
-  await expandedPanel
-    .getByText('Сводка ожидает подтверждения', { exact: true })
-    .click();
+  await draftRow.click();
   await expect(page).toHaveURL(new RegExp(`/ai/${TASK_DRAFT_SESSION_ID}$`));
-  await expect(tasksTab).toHaveAttribute('aria-selected', 'true');
-
-  await chatsTab.click();
   await expect(chatsTab).toHaveAttribute('aria-selected', 'true');
-  await expect(
-    expandedPanel.locator('.ai-menu-panel__row--active')
-  ).toHaveCount(0);
-  await expect(
-    page.getByRole('heading', { name: 'Чем вам помочь сегодня?' })
-  ).toBeVisible();
+  await expandedPanel.getByRole('button', { name: 'Создать чат', exact: true }).click();
+  await expect(page).toHaveURL(/\/ai$/);
+  await expect(page.getByTestId('AI-MenuPanel-CreateContext')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Чем вам помочь сегодня?' })).toBeVisible();
 });
 
-for (const entry of ['раздел задач', 'новая задача', 'сохранённая задача']) {
+for (const entry of ['новый чат', 'открытый чат', 'бывшая задача']) {
   test(`не переключает раздел после сообщений: ${entry}`, async ({
     page
   }, testInfo) => {
@@ -907,17 +868,12 @@ for (const entry of ['раздел задач', 'новая задача', 'со
     });
     await page.locator('.chats-toolbar__collapse').click();
     const panel = page.getByTestId('AI-MenuPanel');
-    const tasksTab = panel.getByRole('tab', { name: 'Задачи', exact: true });
-    if (entry === 'новая задача') {
-      await panel.getByRole('button', { name: 'Создать', exact: true }).click();
-      await page
-        .getByRole('button', { name: 'Создать задачу', exact: true })
-        .click();
-    } else {
-      await tasksTab.click();
-      if (entry === 'сохранённая задача') {
-        await panel.getByText('Ежедневная сводка', { exact: true }).click();
-      }
+    const chatsTab = panel.getByRole('tab', { name: 'Чаты', exact: true });
+    await expect(panel.getByRole('tab')).toHaveText(['Чаты']);
+    if (entry === 'новый чат') {
+      await panel.getByRole('button', { name: 'Создать чат', exact: true }).click();
+    } else if (entry === 'бывшая задача') {
+      await panel.getByText('Чат запланированной задачи', { exact: true }).click();
     }
     let sessionUrl = '';
     for (const [index, message] of [
@@ -932,13 +888,13 @@ for (const entry of ['раздел задач', 'новая задача', 'со
         (index + 1) * 2
       );
       await expect(page.locator('.ai-assistant__thinking')).toHaveCount(0);
-      await expect(tasksTab).toHaveAttribute('aria-selected', 'true');
+      await expect(chatsTab).toHaveAttribute('aria-selected', 'true');
       if (!sessionUrl) sessionUrl = page.url();
       expect(page.url()).toBe(sessionUrl);
       await expect(panel.locator('.ai-menu-panel__row--active')).toHaveCount(1);
     }
     await page.reload();
-    await expect(tasksTab).toHaveAttribute('aria-selected', 'true');
+    await expect(chatsTab).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
     await expect(page.locator('[data-message-id]')).toHaveCount(6);
   });
 }
@@ -1025,7 +981,7 @@ test('убирает просмотренную задачу из панели �
     await expect(toggle).toHaveCount(0);
     await page
       .getByRole('button', {
-        name: 'Запланированная задача: Ежедневная сводка',
+        name: 'Чат с ИИ: Чат запланированной задачи',
         exact: true
       })
       .click();
@@ -1039,13 +995,13 @@ test('убирает просмотренную задачу из панели �
 
 for (const initialStatus of ['active', 'paused'] as const) {
   for (const menuMode of ['expanded', 'collapsed'] as const)
-    test(`одинаковые действия задачи в меню ${menuMode} и хэдэре: ${initialStatus}`, async ({
+    test(`чат расписания без управления задачами в меню ${menuMode} и заголовке: ${initialStatus}`, async ({
       page
     }, testInfo) => {
       const isMobile = testInfo.project.name === 'chromium-mobile';
       test.skip(isMobile && menuMode === 'collapsed');
       if (isMobile) await page.setViewportSize({ width: 320, height: 844 });
-      let status: 'active' | 'paused' = initialStatus;
+      const status = initialStatus;
       const automation = {
         id: 'planned-task',
         sessionId: TASK_SESSION_ID,
@@ -1062,15 +1018,11 @@ for (const initialStatus of ['active', 'paused'] as const) {
           json: { automations: [{ ...automation, status }] }
         })
       );
-      const requests: Array<Record<string, unknown>> = [];
-      await page.route('**/api/agents/generalAgent/stream*', async route => {
-        requests.push(route.request().postDataJSON());
-        status = status === 'active' ? 'paused' : 'active';
-        await route.fulfill({
-          status: 200,
-          contentType: 'text/event-stream',
-          body: 'data: {"type":"text-delta","payload":{"text":"Состояние расписания изменено."}}\n\ndata: {"type":"finish"}\n\n'
-        });
+      let sent = 0;
+      await page.route('**/api/agents/generalAgent/stream*', route => {
+        sent++;
+
+        return route.abort();
       });
       await page.goto(`/ai/${TASK_SESSION_ID}`);
       await expect(page.locator('.ai-assistant__editor:has([contenteditable=true])')).toBeVisible({
@@ -1087,14 +1039,11 @@ for (const initialStatus of ['active', 'paused'] as const) {
       );
       await headerTrigger.click();
       const headerMenu = page.locator('.chat__header-context-menu:visible');
-      const initialAction =
-        initialStatus === 'active' ? 'Остановить' : 'Возобновить';
-      await expect(headerMenu.getByRole('button').first()).toHaveText(
-        initialAction
-      );
-      await expect(
-        headerMenu.getByRole('button').first().locator('svg')
-      ).toHaveCSS('width', '16px');
+      const removed = /Остановить|Возобновить|Удалить задачу|Создать задачу|Создать навык/;
+
+      await expect(headerMenu.getByRole('button', { name: 'Удалить чат' })).toBeVisible();
+      await expect(headerMenu.getByRole('button', { name: 'Очистить чат' })).toBeVisible();
+      await expect(headerMenu.getByRole('button', { name: removed })).toHaveCount(0);
       await page.locator('.ai-assistant__scroll').click();
       if (isMobile) {
         await page
@@ -1104,74 +1053,26 @@ for (const initialStatus of ['active', 'paused'] as const) {
         await page.locator('.chats-toolbar__collapse').click();
       }
       const panel = page.getByTestId('AI-MenuPanel');
-      const row =
-        menuMode === 'collapsed'
-          ? panel.getByRole('button', {
-              name: `Запланированная задача: ${automation.title}`
-            })
-          : panel
-              .locator('.ai-menu-panel__row--task')
-              .filter({ hasText: 'Ежедневная сводка' });
-      if (menuMode === 'expanded') {
-        const state = row.locator('.ai-menu-panel__task-state svg');
-        await expect(state).toHaveAttribute('viewBox', '0 0 16 16');
-        await expect(state).toHaveCSS('width', '16px');
-        await expect(state).toHaveCSS('height', '16px');
-        for (const theme of ['theme-light', 'theme-dark']) {
-          await page.locator('.chat-container').evaluate((element, theme) => {
-            element.classList.remove('theme-light', 'theme-dark');
-            element.classList.add(theme);
-          }, theme);
-          await expect(state.locator('path').first()).toHaveCSS(
-            'fill',
-            initialStatus === 'active'
-              ? 'rgb(119, 166, 255)'
-              : 'rgb(255, 184, 51)'
-          );
-        }
-        await expect(state.locator('rect')).toHaveCount(
-          initialStatus === 'paused' ? 2 : 0
-        );
-      }
+      const row = panel.getByRole('button', { name: /Чат запланированной задачи/ });
+
+      await expect(row).toHaveCount(1);
+      await expect(panel.getByRole('tab', { name: /Задачи|Навыки/ })).toHaveCount(0);
+      await expect(panel.getByText(automation.title, { exact: true })).toHaveCount(0);
       await row.click({ button: 'right' });
-      const firstAction = page.getByRole('button', {
-        name: initialAction,
-        exact: true
-      });
-      await expect(firstAction).toBeVisible();
-      await expect(page.getByRole('button', { name: /Очистить/ })).toHaveCount(
-        0
+      const context = page.getByTestId(
+        `AI-MenuPanel-SessionContext-${TASK_SESSION_ID}-ContextMenu-Container`
       );
-      await firstAction.click();
-      await expect(page.locator('.ai-assistant__thinking')).toHaveCount(0);
-      await expect.poll(() => requests.length).toBe(1);
-      expect(JSON.stringify(requests[0])).toContain(
-        initialStatus === 'active' ? 'Приостанови' : 'Возобнови'
-      );
-      await page
-        .getByTestId('ChatContainer-ChatContainer-Header-Header-PopoverIcon')
-        .click();
-      await expect(headerMenu.getByRole('button').first()).toHaveText(
-        initialStatus === 'active' ? 'Возобновить' : 'Остановить'
-      );
-      await expect(
-        headerMenu.getByRole('button', { name: /Очистить/ })
-      ).toHaveCount(0);
-      await expect(
-        headerMenu.getByRole('button', { name: 'Удалить задачу', exact: true })
-      ).toBeVisible();
-      await page.screenshot({
-        path: testInfo.outputPath('task-header-menu.png')
-      });
-      await headerMenu.getByRole('button').first().click();
-      await expect.poll(() => requests.length).toBe(2);
-      expect(JSON.stringify(requests[1])).toContain(
-        initialStatus === 'active' ? 'Возобнови' : 'Приостанови'
-      );
+
+      await expect(context.getByRole('button', { name: 'Удалить чат' })).toBeVisible();
+      await expect(context.getByRole('button', { name: 'Очистить чат' })).toBeVisible();
+      await expect(context.getByRole('button', { name: removed })).toHaveCount(0);
+      await context.getByRole('button', { name: 'Удалить чат' }).click();
+      await expect(page.getByText('Вы действительно хотите удалить чат?', { exact: true })).toBeVisible();
+      expect(sent).toBe(0);
     });
 }
 
-test('троеточие доступно на стартовом экране ИИ и при создании задачи', async ({
+test('меню заголовка стартового экрана ИИ создаёт только чат', async ({
   page
 }) => {
   await page.goto('/ai');
@@ -1181,20 +1082,13 @@ test('троеточие доступно на стартовом экране �
   await expect(headerTrigger).toBeVisible({ timeout: 60_000 });
   await headerTrigger.click();
   const menu = page.locator('.chat__header-context-menu:visible');
-  await menu
-    .getByRole('button', { name: 'Создать задачу', exact: true })
-    .click();
-  await expect(
-    page.getByRole('heading', { name: 'Автоматизированные задачи' })
-  ).toBeVisible();
-  await expect(headerTrigger).toBeVisible();
-  await headerTrigger.click();
+  await expect(menu.getByRole('button', { name: /задачу|навык/iu })).toHaveCount(0);
   await menu.getByRole('button', { name: 'Создать чат', exact: true }).click();
   await expect(page.locator('.ai-assistant__suggestions')).toBeVisible();
   await expect(headerTrigger).toBeVisible();
 });
 
-test('сохраняет геометрию стартового блока при переходе к задачам', async ({
+test('сохраняет геометрию стартового блока при создании чата', async ({
   page
 }, testInfo) => {
   test.skip(testInfo.project.name !== 'chromium-desktop');
@@ -1226,39 +1120,40 @@ test('сохраняет геометрию стартового блока пр
       .toJSON()
   }));
 
-  await menu.getByRole('tab', { name: 'Задачи' }).click();
-  const tasks = page.locator('.ai-assistant__tasks');
-  await expect(tasks).toBeVisible();
-  const taskMeasurements = await tasks.evaluate(element => ({
+  await menu.getByText('Рабочий чат', { exact: true }).click();
+  await expect(empty).toHaveCount(0);
+  await menu.getByRole('button', { name: 'Создать чат', exact: true }).click();
+  await expect(empty).toBeVisible();
+  const after = await empty.evaluate(element => ({
     box: element.getBoundingClientRect().toJSON(),
     heading: element.querySelector('h1')?.getBoundingClientRect().toJSON(),
     content: element
-      .querySelector('.ai-assistant__automation-list')
+      .querySelector('.ai-assistant__suggestions')
       ?.getBoundingClientRect()
       .toJSON(),
     icon: element
-      .querySelector('.ai-assistant__tasks-icon')
+      .querySelector('.ai-assistant__hero-icon')
       ?.getBoundingClientRect()
       .toJSON()
   }));
 
-  expect(taskMeasurements.box?.x).toBe(emptyMeasurements.box?.x);
-  expect(taskMeasurements.box?.width).toBe(emptyMeasurements.box?.width);
-  expect(taskMeasurements.box!.y + taskMeasurements.box!.height / 2).toBe(
+  expect(after.box?.x).toBe(emptyMeasurements.box?.x);
+  expect(after.box?.width).toBe(emptyMeasurements.box?.width);
+  expect(after.box!.y + after.box!.height / 2).toBe(
     emptyMeasurements.box!.y + emptyMeasurements.box!.height / 2
   );
-  expect(taskMeasurements.icon?.width).toBe(emptyMeasurements.icon?.width);
-  expect(taskMeasurements.icon?.height).toBe(emptyMeasurements.icon?.height);
-  expect(taskMeasurements.icon!.y - taskMeasurements.box!.y).toBe(
+  expect(after.icon?.width).toBe(emptyMeasurements.icon?.width);
+  expect(after.icon?.height).toBe(emptyMeasurements.icon?.height);
+  expect(after.icon!.y - after.box!.y).toBe(
     emptyMeasurements.icon!.y - emptyMeasurements.box!.y
   );
-  expect(taskMeasurements.heading!.y - taskMeasurements.box!.y).toBe(
+  expect(after.heading!.y - after.box!.y).toBe(
     emptyMeasurements.heading!.y - emptyMeasurements.box!.y
   );
-  expect(taskMeasurements.heading?.height).toBe(
+  expect(after.heading?.height).toBe(
     emptyMeasurements.heading?.height
   );
-  expect(taskMeasurements.content!.y - taskMeasurements.box!.y).toBe(
+  expect(after.content!.y - after.box!.y).toBe(
     emptyMeasurements.content!.y - emptyMeasurements.box!.y
   );
 });
@@ -1545,31 +1440,7 @@ test('Tauri открывает обычный чат, а явный выбор �
     }
   }));
 
-  await page.addInitScript((): void => {
-    sessionStorage.setItem('menu-collapse', 'false');
-    Object.defineProperties(window, {
-      isTauri: { value: true, configurable: true },
-      __TAURI_INTERNALS__: {
-        configurable: true,
-        value: {
-          metadata: {
-            currentWindow: { label: 'main' },
-            currentWebview: { label: 'main' }
-          },
-          invoke: async (command: string): Promise<unknown> => {
-            if (command === 'desktop_workspace_pick') return 'C:/Projects/Example';
-            if (command === 'desktop_workspace_execute') return { file: 'test.txt' };
-            if (command.startsWith('desktop_agent_'))
-              throw new Error('Устаревшая настольная команда: ' + command);
-
-            return 0;
-          },
-          transformCallback: (): number => 0,
-          unregisterCallback: (): void => {}
-        }
-      }
-    });
-  });
+  await mockDesktopAiWorkspace(page);
 
   await page.goto('/ai');
 
@@ -1580,21 +1451,23 @@ test('Tauri открывает обычный чат, а явный выбор �
   const editor = page.locator('.ai-assistant__composer');
   const folder = agents.getByRole('button', { name: 'Выбрать папку проекта' });
 
-  await expect(tabs.getByRole('tab')).toHaveText(['Агенты', 'Чаты', 'Задачи'], {
+  await expect(tabs.getByRole('tab')).toHaveText(['Агенты', 'Чаты'], {
     timeout: 20_000
   });
   await expect(chatsTab).toHaveAttribute('aria-selected', 'true');
+  await expectPlainCreateIcon(page.getByTestId('AI-MenuPanel').filter({ visible: true }));
   await expect(editor).toBeVisible();
   await expect(folder).toHaveCount(0);
   await agentTab.click();
   await expect(agentTab).toHaveAttribute('aria-selected', 'true');
+  await expectPlainCreateIcon(page.getByTestId('AI-MenuPanel').filter({ visible: true }));
   await expect(agents).toBeVisible();
   await expect(folder).toBeVisible();
   await expect(agents.getByText('Быстрый ответ')).toHaveCount(0);
   const permission = agents.getByRole('button', {
-    name: 'Запрашивать разрешение'
+    name: 'Файлы с подтверждением'
   });
-  await expect(permission).toBeVisible();
+  await expect(permission).toHaveCount(0);
 
   const agentEditor = agents.locator('.editor-component');
   const project = agents.getByLabel('Настройки ИИ-ассистента');
@@ -1634,6 +1507,7 @@ test('Tauri открывает обычный чат, а явный выбор �
   await expect(
     project.getByRole('button', { name: 'Сменить папку проекта' })
   ).toContainText('Example');
+  await expect(permission).toBeVisible();
 
   await modelButton.click();
   await pickModel.click();
@@ -1679,10 +1553,10 @@ test('Tauri открывает обычный чат, а явный выбор �
 
   await permission.click();
   await agents
-    .getByRole('menuitemradio', { name: 'Автоматически подтверждать' })
+    .getByRole('menuitemradio', { name: 'Изменять локальные файлы без запроса' })
     .click();
   await expect(
-    agents.getByRole('button', { name: 'Автоматически подтверждать' })
+    agents.getByRole('button', { name: 'Файлы без запроса' })
   ).toBeVisible();
 
   await agentEditor.locator('.attach-file-button:visible').click();
@@ -1710,6 +1584,7 @@ test('Tauri открывает обычный чат, а явный выбор �
   await expect(chatsTab).toHaveAttribute('aria-selected', 'true');
   await expect(editor).toBeVisible();
   await expect(project.locator('.ai-composer-settings__folder')).toHaveCount(0);
+  await expect(agents.getByRole('button', { name: 'Файлы без запроса' })).toHaveCount(0);
 
   await agentTab.click();
   await expect(agents).toBeVisible();
@@ -1734,7 +1609,7 @@ test('в браузере раздел ИИ открывает чаты без �
 
   const tabs = page.getByRole('tablist', { name: 'Разделы ИИ' });
 
-  await expect(tabs.getByRole('tab')).toHaveText(['Чаты', 'Задачи']);
+  await expect(tabs.getByRole('tab')).toHaveText(['Чаты']);
   await expect(tabs.getByRole('tab', { name: 'Чаты' })).toHaveAttribute(
     'aria-selected',
     'true'

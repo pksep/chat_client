@@ -1,4 +1,5 @@
 import type { ResponseModelSelection } from './aiResponseModels';
+import { undeliveredMessages } from './aiAutomations';
 import type { AiSubmissionResult } from './aiSubmission';
 import {
   fetchWithAiAccess,
@@ -7,7 +8,6 @@ import {
 } from '../composables/useChatAccess';
 import { ref, watch, type Ref } from 'vue';
 import { observeAiSubmission, type AiSubmissionObserver } from './aiSubmission';
-import { MastraClient, RequestContext } from '@mastra/client-js';
 import {
   saveMessages as saveChatMessages,
   getChatHistorySnapshot
@@ -39,6 +39,7 @@ import {
 import { showErrorNotification } from '../composables/useNotifications';
 import {
   approvalDecisionFromMessage,
+  isApprovalReply,
   findPendingToolApproval,
   type ApprovalDecision,
   formatApprovalMessage,
@@ -125,7 +126,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
       toggleMessagePin: async () => {},
       deleteMessages: async () => {},
       editMessageAndResend: async () => {},
-      appendExternalMessage: async () => {},
+      appendExternalMessages: async (): Promise<number> => 0,
       isInitializing: ref(false),
       pendingApproval: ref<PendingToolApproval | null>(null),
       lastError: ref<string | null>(null)
@@ -139,6 +140,10 @@ const useMastra = (options?: UseMastraOptions | false) => {
   const baseUrl = options.baseUrl ?? defaultBaseUrl;
 
   const localWorkspace = Boolean(options.localHistoryKey);
+  const normalizedBaseUrl = baseUrl?.replace(/\/+$/, '') ?? '';
+  const apiBaseUrl = normalizedBaseUrl.endsWith('/api')
+    ? normalizedBaseUrl
+    : `${normalizedBaseUrl}/api`;
   const workspaceUrl = baseUrl?.replace(/\/+$/, '').replace(/\/api$/, '') + '/desktop-workspace';
 
   const messages: Ref<Message[]> = ref([]);
@@ -197,11 +202,13 @@ const useMastra = (options?: UseMastraOptions | false) => {
   const taskDecisions = new Set<string>();
   let disposed = false;
   let historyVersion = 0;
+  const manualStop = new DOMException('Ответ остановлен', 'AbortError');
   let activeResponse:
     | {
         messageId: string;
         requestId?: string;
         controller: AbortController;
+        stop: () => void;
       }
     | undefined;
 
@@ -416,8 +423,8 @@ const useMastra = (options?: UseMastraOptions | false) => {
     forceStrictApproval = false,
     explicitRequestId?: string,
     presentation?: AiMessagePresentation
-  ): RequestContext<unknown> => {
-    const requestContext = new RequestContext<Record<string, unknown>>();
+  ): Map<string, unknown> => {
+    const requestContext = new Map<string, unknown>();
     const workspace = options.desktopWorkspace?.();
     if (workspace) requestContext.set('desktopWorkspaceId', workspace.id);
     if (modelChoice.selection)
@@ -465,8 +472,47 @@ const useMastra = (options?: UseMastraOptions | false) => {
         messages.value.findLast(message => message.role === 'user')
       );
     if (requestId) requestContext.set('requestId', requestId);
-    return requestContext as unknown as RequestContext<unknown>;
+
+    return requestContext;
   };
+
+  async function stopServerResponse(
+    threadId: string,
+    requestId: string,
+    generation: number,
+    token: string,
+    resourceId?: string
+  ): Promise<boolean> {
+    const signal = AbortSignal.timeout(4500);
+
+    // Запрос остановки может опередить регистрацию ответа на сервере.
+    for (const delay of [0, 150, 300, 600]) {
+      if (delay) await new Promise<void>(resolve => setTimeout(resolve, delay));
+      const response = await fetchWithAiAccess(
+        `${apiBaseUrl}/agents/${encodeURIComponent(agentId)}/threads/abort`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            threadId,
+            resourceId,
+            requestContext: { threadId, requestId, conversationGeneration: generation }
+          }),
+          signal
+        }
+      );
+
+      if (response.status === 409) continue;
+      if (!response.ok) return false;
+
+      const body: unknown = await response.json();
+      if (body && typeof body === 'object' && 'aborted' in body && body.aborted === true) {
+        return true;
+      }
+    }
+
+    return false;
+  }
 
   const requestToolApproval = async (
     modelChoice: MessageModelChoice,
@@ -477,10 +523,6 @@ const useMastra = (options?: UseMastraOptions | false) => {
     attachments: AiMessageAttachment[] = getActiveAttachments()
   ): Promise<Response> => {
     validateAiAttachments(attachments);
-    const normalizedBaseUrl = baseUrl.replace(/\/+$/, '');
-    const apiBaseUrl = normalizedBaseUrl.endsWith('/api')
-      ? normalizedBaseUrl
-      : `${normalizedBaseUrl}/api`;
     const action =
       decision === 'approve' ? 'approve-tool-call' : 'decline-tool-call';
     const response = await fetchWithAiAccess(
@@ -726,7 +768,9 @@ const useMastra = (options?: UseMastraOptions | false) => {
     }
   };
 
-  const synchronizeConversation = async () => {
+  const synchronizeConversation = async (
+    purpose: 'read' | 'submit' = 'read'
+  ): Promise<boolean> => {
     if (!chatId || disposed) return false;
     await loadHistorySnapshot();
     if (disposed || localWorkspace) return false;
@@ -734,6 +778,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
     let state = await fetchAiConversationState(baseUrl, chatId);
     if (disposed || version !== historyVersion) return false;
     if (
+      purpose === 'submit' &&
       options.initializeServerHistory &&
       !state.deleted &&
       state.protocol !== 1
@@ -840,7 +885,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
     const beforeSyncVersion = historyVersion;
     let historyError: unknown;
     try {
-      const changed = await synchronizeConversation();
+      const changed = await synchronizeConversation('submit');
       if (
         disposed ||
         historyVersion !== beforeSyncVersion + (changed ? 1 : 0)
@@ -892,8 +937,14 @@ const useMastra = (options?: UseMastraOptions | false) => {
       messages.value.findLast(
         message => message.actionTask?.status === 'waiting_approval'
       )?.actionTask;
+    if (!approvalDecisionOverride && (pendingPlan || pendingApproval.value) && isApprovalReply(input)) {
+      showErrorNotification('Для выполнения нажмите «Подтвердить» на карточке действия.');
+
+      return;
+    }
+
     const planDecision =
-      pendingPlan ? approvalDecisionFromMessage(input) : null;
+      pendingPlan && !approvalDecisionOverride ? approvalDecisionFromMessage(input) : null;
     if (pendingPlan && planDecision) {
       submission?.accept();
       await resolveActionTask(
@@ -1037,11 +1088,19 @@ const useMastra = (options?: UseMastraOptions | false) => {
       timestamp: Date.now()
     };
     const streamLifecycle = createMastraStreamLifecycle(abortSignal);
+    let cancelGeneration: (() => Promise<boolean>) | undefined;
+    let stopRequest: Promise<boolean> | undefined;
     const run = {
       messageId: assistantMessage.id!,
       requestId: assistantMessage.requestId,
       historyVersion,
-      controller: streamLifecycle.controller
+      controller: streamLifecycle.controller,
+      stop(): void {
+        if (streamLifecycle.controller.signal.aborted) return;
+
+        stopRequest = cancelGeneration?.().catch(() => false);
+        streamLifecycle.controller.abort(manualStop);
+      }
     };
     activeResponse = run;
     const responseIndex = () =>
@@ -1141,33 +1200,44 @@ const useMastra = (options?: UseMastraOptions | false) => {
       const token = getAuthToken() || getStoredChatAccessToken();
       if (!token) throw new Error('Требуется авторизация');
 
-      const client = new MastraClient({
-        baseUrl,
-        headers: {
-          Authorization: `Bearer ${token}`
-        },
-        abortSignal: run.controller.signal
-      });
-      const agent = client.getAgent(agentId);
-      if (!agent)
-        throw new Error(
-          'ИИ не настроен для работы. Обратитесь к администратору.'
-        );
-
       const streamMessages = async (
         input: typeof requestMessages,
         parameters: { memory: typeof memory; requestContext: ReturnType<typeof createRequestContext> }
       ): Promise<Response> => {
-        if (!localWorkspace) return agent.stream(input, parameters);
-        const response = await fetchWithAiAccess(workspaceUrl + '/stream', {
-          method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        if (!localWorkspace) {
+          const requestId = parameters.requestContext.get('requestId');
+          const threadId = memory.thread;
+          const generation = conversationGeneration ?? 0;
+
+          if (threadId && typeof requestId === 'string') {
+            cancelGeneration = (): Promise<boolean> =>
+              stopServerResponse(threadId, requestId, generation, token, memoryResourceId);
+          }
+        }
+
+        // Читаем один поток до конца или до отмены, без второго читателя SDK.
+        const url = localWorkspace
+          ? `${workspaceUrl}/stream`
+          : `${apiBaseUrl}/agents/${encodeURIComponent(agentId)}/stream`;
+        const response = await fetchWithAiAccess(url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          },
           signal: run.controller.signal,
-          body: JSON.stringify({ messages: input, requestContext: Object.fromEntries(parameters.requestContext.entries()) })
+          body: JSON.stringify({
+            messages: input,
+            ...(!localWorkspace ? { memory: parameters.memory } : {}),
+            requestContext: Object.fromEntries(parameters.requestContext)
+          })
         });
+
         if (!response.ok) {
           const body = await response.json().catch(() => null);
-          throw new Error(getAiErrorMessage(body?.userMessage ?? body?.message ?? body?.error ?? 'Не удалось отправить сообщение агенту.'));
+          throw new Error(getAiErrorMessage({ status: response.status, body }));
         }
+
         return response;
       };
 
@@ -1452,6 +1522,8 @@ const useMastra = (options?: UseMastraOptions | false) => {
         flushUiUpdates();
       }
 
+      run.controller.signal.throwIfAborted();
+
       if (!stoppedForApproval && lastToolError && !hasAnswerAfterToolError)
         throw new Error(
           getAiErrorMessage(lastToolError, AI_TOOL_RESULT_UNCONFIRMED)
@@ -1470,6 +1542,28 @@ const useMastra = (options?: UseMastraOptions | false) => {
       }
     } catch (error: unknown) {
       if (!isCurrentResponse()) return;
+
+      if (submissionSaved && run.controller.signal.reason === manualStop) {
+        flushUiUpdates();
+        const stopped = await stopRequest;
+        if (!isCurrentResponse()) return;
+
+        if (stopped === false) {
+          lastError.value = 'Вывод остановлен. Сервер не подтвердил остановку ответа.';
+        }
+
+        const index = responseIndex();
+        const message = messages.value[index];
+
+        if (message && !message.content.trim() && !message.actionTask &&
+            !message.projectFiles?.length && !message.outputAttachments?.length) {
+          messages.value = messages.value.filter(item => item.id !== run.messageId);
+          unsavedMessageIds.delete(run.messageId);
+        }
+
+        return;
+      }
+
       const errorMessage = getAiErrorMessage(error);
 
       lastError.value = errorMessage;
@@ -1508,7 +1602,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
         messages.value = newMessages;
         finalMessage = newMessages[assistantMessageIndex];
       }
-      const responseText = lastError.value
+      const responseText = lastError.value || run.controller.signal.reason === manualStop
         ? null
         : finalMessage?.content ?? null;
       if (streamReceived) {
@@ -1902,14 +1996,21 @@ const useMastra = (options?: UseMastraOptions | false) => {
   };
 
   /** Добавляет результат фоновой автоматизации один раз и сохраняет его в истории. */
-  const appendExternalMessage = async (message: Message): Promise<void> => {
-    if (disposed || !chatId || !message.sourceId) return;
+  const appendExternalMessages = async (
+    incoming: Message[],
+    current: () => boolean
+  ): Promise<number> => {
+    if (disposed || !chatId || !incoming.length) return 0;
     await initializationPromise;
     await loadHistorySnapshot();
-    if (disposed) return;
-    if (messages.value.some(item => item.sourceId === message.sourceId)) return;
-    messages.value = [...messages.value, message];
+    if (disposed || !current()) return 0;
+    const newMessages = undeliveredMessages(messages.value, incoming);
+    if (!newMessages.length) return 0;
+
+    messages.value = [...messages.value, ...newMessages];
     await saveMessages(chatId, messages.value);
+
+    return newMessages.length;
   };
 
   return {
@@ -1925,12 +2026,12 @@ const useMastra = (options?: UseMastraOptions | false) => {
     clearMessages,
     deleteConversation,
     dispose,
-    stopResponse: (): void => activeResponse?.controller.abort(),
+    stopResponse: (): void => activeResponse?.stop(),
     waitForHistory: (): Promise<void> => initializationPromise,
     toggleMessagePin,
     deleteMessages,
     editMessageAndResend,
-    appendExternalMessage,
+    appendExternalMessages,
     isInitializing,
     pendingApproval,
     lastError

@@ -32,6 +32,8 @@ export interface IMessageSearchResult {
   topicId: string;
   message: IMessage;
   topic?: ITopic | null;
+  linkedType?: TopicType;
+  getLinkedContext?: () => IMessage[] | undefined;
   previewText: string;
   pinComments?: PinComment[];
   createdAt?: string | Date;
@@ -359,7 +361,11 @@ export const consumePendingSearchNavigation = (
   return result;
 };
 
-export const getPendingSearchNavigation = () => pendingSearchNavigation.value;
+export const getPendingSearchNavigation = (): IMessageSearchResult | null => {
+  const result = pendingSearchNavigation.value;
+
+  return result?.getLinkedContext && !result.getLinkedContext() ? null : result;
+};
 
 export const navigateToSearchResult = (result: IMessageSearchResult): void => {
   setPendingSearchNavigation(result);
@@ -371,7 +377,7 @@ export const navigateToSearchResult = (result: IMessageSearchResult): void => {
     return;
   }
 
-  if (topic?.type === TopicType.Group) {
+  if ((topic?.type ?? result.linkedType) === TopicType.Group) {
     navigateToGroup(result.topicId);
     return;
   }

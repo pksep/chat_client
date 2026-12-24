@@ -7,7 +7,7 @@
       'ai-assistant',
       {
         'ai-assistant--has-pinned-message':
-          activeView !== 'tasks' && !!currentPinnedMessage
+          !!currentPinnedMessage
       }
     ]"
     data-testid="AI-Assistant"
@@ -17,7 +17,7 @@
     @dragend.capture="handleEmojiDragEnd"
   >
     <PinnedMessageBanner
-      v-if="activeView !== 'tasks' && currentPinnedMessage"
+      v-if="currentPinnedMessage"
       class="ai-assistant__pinned-messages"
       :preview-text="currentPinnedMessagePreview"
       :preview-key="currentPinnedMessage.id"
@@ -87,32 +87,6 @@
         </div>
       </div>
 
-      <div v-else-if="activeView === 'tasks'" class="ai-assistant__tasks">
-        <span class="ai-assistant__tasks-icon">
-          <AiAvatar />
-        </span>
-        <h1>Автоматизированные задачи</h1>
-        <div class="ai-assistant__automation-list">
-          <button type="button" @click="handleAutomationClick('daily')">
-            <span>＋</span>
-            <span>
-              <strong>Ежедневная сводка по задачам в 8:00</strong>
-              <small
-                >Активные, просроченные и запланированные на сегодня
-                задачи</small
-              >
-            </span>
-          </button>
-          <button type="button" @click="handleAutomationClick('weekly')">
-            <span>＋</span>
-            <span>
-              <strong>Еженедельный обзор задач в пятницу</strong>
-              <small>Краткий итог по задачам доступных проектов</small>
-            </span>
-          </button>
-        </div>
-      </div>
-
       <div
         v-else
         class="ai-assistant__conversation"
@@ -120,7 +94,14 @@
           'ai-assistant__conversation--agent': activeView === 'agents'
         }"
       >
-        <template v-for="(message, index) in visibleMessages" :key="message.id">
+        <template
+          v-for="(message, index) in visibleMessages"
+          :key="
+            message.role === 'assistant' && message.requestId
+              ? `${activeSessionId}:${message.requestId}:${index}`
+              : message.id
+          "
+        >
           <time
             v-if="isNewConversationDay(message, visibleMessages[index - 1])"
             class="ai-assistant__date"
@@ -192,9 +173,24 @@
                 "
               />
               <AiAnswerMarkdown
-                :content="message.text"
+                :content="
+                  visibleActionTasks.get(message.id)?.summary
+                    ? ''
+                    : message.text
+                "
                 :files="message.projectFiles"
+                :reveal="message.actionTask ? undefined : answerReveal(message)"
+                :streaming="!!streamingAnswerId && !!answerReveal(message)"
+                @layout="onAnswerLayout(message.id)"
                 :data-testid="`AI-Assistant-Message-${message.id}-MessageText`"
+              />
+              <AiProductionSurface
+                v-if="message.productionActivity && message.nativeId && !message.actionTask"
+                :message-id="message.nativeId"
+                :activity="message.productionActivity"
+                :selection="isSelectionMode"
+                @draft="applyAgentShortcut"
+                @layout="onAnswerLayout(message.id)"
               />
               <small v-if="message.receivedTokens" class="ai-assistant__progress-detail">
                 Получено токенов: {{ message.receivedTokens.toLocaleString('ru-RU') }}
@@ -202,6 +198,9 @@
               <AIActionPipeline
                 v-if="visibleActionTasks.has(message.id)"
                 :task="visibleActionTasks.get(message.id)!"
+                :class="{
+                  'ai-assistant__arrival': answerReveal(message) === 'gradual'
+                }"
               />
               <div
                 v-for="file in message.projectFiles"
@@ -322,9 +321,7 @@
     </div>
 
     <div
-      v-if="
-        activeView !== 'tasks' && !!activeSession && isShowScrollToBottomButton
-      "
+      v-if="!!activeSession && isShowScrollToBottomButton"
       class="chat__message-bubble__scroll-indicators ai-assistant__scroll-indicators"
     >
       <button
@@ -356,7 +353,6 @@
       :class="[
         'chat__input emoji-font-host ai-assistant__composer',
         {
-          'ai-assistant__composer--tasks': activeView === 'tasks',
           'ai-assistant__composer--can-stop': canStopAgent,
           'ai-assistant__composer--thinking': isThinking
         }
@@ -463,7 +459,7 @@
             #[placement.slot]
           >
             <div
-              v-if="placement.permission"
+              v-if="placement.permission && activeView === 'agents' && activeAgentChat?.project?.workspaceId"
               :key="`${placement.slot}-permission`"
               :class="[
                 'ai-assistant__permission-control',
@@ -492,7 +488,7 @@
                 v-if="isPermissionMenuOpen"
                 class="ai-assistant__permission-menu"
                 role="menu"
-                aria-label="Режим подтверждения действий"
+                aria-label="Изменения в локальной папке"
               >
                 <button
                   type="button"
@@ -501,7 +497,7 @@
                   @click="selectPermission('automatic')"
                 >
                   <PermissionCheckCircleIcon />
-                  <span>Автоматически подтверждать</span>
+                  <span>Изменять локальные файлы без запроса</span>
                 </button>
                 <button
                   type="button"
@@ -510,7 +506,7 @@
                   @click="selectPermission('ask')"
                 >
                   <PermissionHandIcon />
-                  <span>Запрашивать разрешение</span>
+                  <span>Подтверждать изменения файлов</span>
                 </button>
               </div>
             </div>
@@ -559,7 +555,7 @@
         </ContentEditor>
       </div>
       <TauriFileDropzone
-        v-if="route.type === RouteTypes.AI && activeView !== 'tasks'"
+        v-if="route.type === RouteTypes.AI"
         :target="composerHost"
         :context-key="composerKey"
         test-id="AI-TauriDropzone"
@@ -605,6 +601,7 @@ import {
 } from '../../composables/useBackButton';
 import {
   computed,
+  defineAsyncComponent,
   nextTick,
   onBeforeUnmount,
   onMounted,
@@ -680,6 +677,14 @@ import {
 } from '../../services/useChat';
 import { getConfig } from '../../services/useConfig';
 import { stripHtml } from '../../utils/stripHtml';
+import { sanitizeMessageHtml } from '../../utils/sanitizeMessageHtml';
+import {
+  aiDraftKey,
+  clearAiDraft,
+  moveAiDraft,
+  readAiDraft,
+  writeAiDraft
+} from '../../utils/ai-composer-drafts';
 import { copyMessageSelection } from '../../utils/copyMessageSelection';
 import type { IMedia, ITopic } from '../interfaces/interfaces';
 import type { AiAssistantSession } from '../../composables/useAiAssistant';
@@ -718,6 +723,8 @@ const composerControlPlacements = [
   }
 ] as const;
 
+const AiProductionSurface = defineAsyncComponent(() => import('./AiProductionSurface.vue'));
+
 // Ответы ИИ хранятся как текст, а общий компонент сообщений принимает HTML.
 const getMessageHtml = (text: string): string =>
   text
@@ -752,7 +759,9 @@ const {
   setAgentModel,
   setAssistantEffort,
   sendAgentMessage,
-  stopAgentResponse: stopDesktopAgentResponse,
+  canStopResponse: canStopAgent,
+  streamingAnswerId,
+  stopAgentResponse: stopGeneration,
   activeSessionId,
   activeSession,
   pendingMessageNavigation,
@@ -769,7 +778,6 @@ const {
   selectSession,
   sendMessage,
   sendSuggestedPrompt,
-  startNewTask,
   updateApproval,
   toggleMessagePin,
   deleteMessages,
@@ -777,6 +785,54 @@ const {
   setViewedSession,
   clearAll
 } = useAiAssistant();
+
+const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+
+type AnswerReveal = 'gradual' | 'instant';
+
+const freshAnswer = ref<{ id: string; reveal: AnswerReveal }>();
+
+// Только начатый здесь ответ сохраняет выделение при поступлении новых частей.
+watch(
+  streamingAnswerId,
+  id => {
+    if (id) {
+      freshAnswer.value = {
+        id,
+        reveal: reducedMotion.value ? 'instant' : 'gradual'
+      };
+    }
+  },
+  { flush: 'sync' }
+);
+
+watch(
+  [activeSessionId, reducedMotion],
+  ([id, reduced], [previous]) => {
+    if (id !== previous) freshAnswer.value = undefined;
+    else if (reduced && freshAnswer.value) freshAnswer.value.reveal = 'instant';
+  },
+  { flush: 'sync' }
+);
+
+function stopAgentResponse(): void {
+  if (freshAnswer.value) freshAnswer.value.reveal = 'instant';
+  stopGeneration();
+}
+
+function answerReveal(message: AiAssistantMessage): AnswerReveal | undefined {
+  const answer = freshAnswer.value;
+
+  if (
+    !answer ||
+    (message.requestId ?? message.nativeId) !== answer.id ||
+    message.id !== visibleMessages.value.at(-1)?.id ||
+    conversationError.value
+  )
+    return;
+
+  return answer.reveal;
+}
 
 const agentShortcuts = [
   {
@@ -798,12 +854,11 @@ const agentShortcuts = [
 
 const showEmptyConversation = computed<boolean>(
   () =>
-    activeView.value !== 'tasks' &&
-    (!activeSession.value ||
+    !activeSession.value ||
       (activeView.value === 'agents' &&
         visibleMessages.value.length === 0 &&
         !isThinking.value &&
-        !conversationError.value))
+        !conversationError.value)
 );
 
 const applyAgentShortcut = (prompt: string): void => {
@@ -889,9 +944,6 @@ const agentProjectSetting = computed(() => {
     directory: activeSession.value?.project?.directory ?? ''
   };
 });
-const canStopAgent = computed<boolean>(
-  () => activeView.value === 'agents' && !!activeAgentChat.value?.running
-);
 const agentElapsedMs = ref(0);
 function formatAgentDuration(durationMs: number): string {
   const seconds = Math.max(1, Math.floor(durationMs / 1_000));
@@ -946,10 +998,6 @@ function openAgentDirectory(): void {
   void chooseAgentDirectory().catch(reportComposerSettingsError);
 }
 
-function stopAgentResponse(): void {
-  stopDesktopAgentResponse();
-}
-
 // Каждый план показан в своём сообщении один раз, в последней сохранённой версии.
 // Незавершённые поручения остаются управляемыми, старые итоги — в истории чата.
 const visibleActionTasks = computed(() => {
@@ -973,7 +1021,6 @@ const visibleActionTasks = computed(() => {
 const route = useUrlWatcher();
 const { activeTarget: activeSearchTarget } = useAiMessageSearch();
 const { pendingAiForwardDraft } = useAiForwardDraft();
-const draft = ref('');
 const assistantRoot = ref<HTMLElement | null>(null);
 const contentEditorRef = ref<InstanceType<typeof ContentEditor> | null>(null);
 const composerHost = ref<HTMLElement | null>(null);
@@ -1051,19 +1098,36 @@ const replyMessage = ref<(Pick<AiAssistantMessage, 'role' | 'text'> & { source?:
   null
 );
 const editingMessage = ref<AiAssistantMessage | null>(null);
+
 type ComposerDraft = {
-  html: string;
+  editText: string;
   reply: typeof replyMessage.value;
   editing: typeof editingMessage.value;
   files: File[];
   mediaFiles: File[];
 };
+
 const composerKey = computed(() =>
-  activeView.value === 'tasks'
-    ? 'new-task'
-    : activeSessionId.value ??
+  aiDraftKey(
+    currentHistoryScope(),
+    activeSessionId.value ??
       (activeView.value === 'agents' ? 'new-agent' : 'new-chat')
+  )
 );
+
+const editText = ref('');
+const storedDraft = computed(() =>
+  readAiDraft(composerKey.value, sanitizeMessageHtml)
+);
+const draft = computed<string>({
+  get: () =>
+    editingMessage.value ? editText.value : storedDraft.value?.html ?? '',
+  set: (html: string): void => {
+    if (editingMessage.value) editText.value = html;
+    else writeAiDraft(composerKey.value, html);
+  }
+});
+
 const appendToDraft = (text: string): void => {
   const html = `<p>${getMessageHtml(text)}</p>`;
   draft.value = stripHtml(draft.value).trim() ? draft.value + html : html;
@@ -1253,8 +1317,8 @@ const canDeleteSelectedMessages = computed(
 );
 const permissionLabel = computed(() =>
   permissionMode.value === 'ask'
-    ? 'Запрашивать разрешение'
-    : 'Автоматически подтверждать'
+    ? 'Файлы с подтверждением'
+    : 'Файлы без запроса'
 );
 
 function outgoingCaption(message: AiAssistantMessage): string {
@@ -1291,7 +1355,7 @@ function continuesOutgoingGroup(
 }
 
 /** Возвращает фокус, не меняя выделение пользователя в уже активном редакторе. */
-const focusComposer = (): void => {
+const focusComposer = (keepMessageSelection = false): void => {
   if (!isAssistantMounted) return;
 
   void nextTick(() => {
@@ -1311,6 +1375,13 @@ const focusComposer = (): void => {
       ) {
         return;
       }
+
+      if (
+        keepMessageSelection &&
+        scrollRef.value &&
+        getSelectedMessageText(scrollRef.value)
+      )
+        return;
 
       const editor = contentEditorRef.value?.editor;
       if (editor) {
@@ -1525,6 +1596,12 @@ const scrollToBottom = async (smooth = false): Promise<void> => {
   });
   isShowScrollToBottomButton.value = false;
   isNearBottom.value = true;
+};
+
+const onAnswerLayout = (messageId: string): void => {
+  if (isNearBottom.value && visibleMessages.value.at(-1)?.id === messageId && !activeSearchTarget.value) {
+    void scrollToBottom();
+  }
 };
 
 const handleScrollToBottom = (): void => {
@@ -1763,9 +1840,9 @@ const startMessageEdit = (message: AiAssistantMessage): void => {
 
 /** Отменяет редактирование AI-сообщения. */
 const cancelMessageEdit = (): void => {
+  editText.value = '';
   editingMessage.value = null;
   replyMessage.value = null;
-  draft.value = '';
   focusComposer();
 };
 
@@ -1867,7 +1944,6 @@ const handleForwardAiSession = (session: AiAssistantSession): void => {
 
   editingMessage.value = null;
   replyMessage.value = null;
-  draft.value = '';
   openAiForwardDraft(session, forwardMessages.value);
   closeForwardModal();
   clearMessageSelection();
@@ -1979,6 +2055,7 @@ const validateAttachmentSelection = (event: Event): void => {
 const handleSend = async (
   payload?: IContentEditorSendPayload
 ): Promise<void> => {
+  const submittedVersion = storedDraft.value;
   const submittedDraft = draft.value;
   const submittedHtml =
     payload?.content ??
@@ -2004,7 +2081,7 @@ const handleSend = async (
   const attempt = { key: composerKey.value };
   const keepFiles = () => {
     const saved = composerDrafts.get(attempt.key) ?? {
-      html: submittedHtml,
+      editText: editedMessage ? submittedHtml : '',
       reply: submittedReply,
       editing: editedMessage,
       files: [],
@@ -2032,6 +2109,7 @@ const handleSend = async (
     if (isAssistantMounted && composerKey.value === attempt.key) {
       const editor = contentEditorRef.value?.editor;
       if (
+        (editedMessage || storedDraft.value === submittedVersion) &&
         (draft.value === submittedDraft || draft.value === submittedHtml) &&
         (!editor || editor.getHTML() === submittedHtml) &&
         replyMessage.value === submittedReply &&
@@ -2046,13 +2124,18 @@ const handleSend = async (
       void scrollToBottom();
     } else {
       const saved = composerDrafts.get(attempt.key);
+
+      if (!editedMessage) clearAiDraft(attempt.key, submittedVersion);
+
       if (
         saved &&
-        (saved.html === submittedDraft || saved.html === submittedHtml) &&
+        (!editedMessage ||
+          saved.editText === submittedDraft ||
+          saved.editText === submittedHtml) &&
         saved.reply === submittedReply &&
         saved.editing === editedMessage
       ) {
-        saved.html = '';
+        saved.editText = '';
         saved.reply = null;
         saved.editing = null;
       }
@@ -2167,23 +2250,13 @@ const handleSend = async (
   } finally {
     releaseBusy();
     if (!accepted) await keepFiles();
-    if (composerKey.value === attempt.key) focusComposer();
+    // Сотрудник мог выделить текст, пока ответ ещё поступал.
+    if (composerKey.value === attempt.key) focusComposer(true);
   }
 };
 
 const handleSuggestion = (prompt: 'summary' | 'tasks'): void => {
   sendSuggestedPrompt(prompt);
-  void scrollToBottom();
-  focusComposer();
-};
-
-const handleAutomationClick = (kind: 'daily' | 'weekly'): void => {
-  startNewTask();
-  void sendMessage(
-    kind === 'daily'
-      ? 'Настрой ежедневную сводку по активным, просроченным и запланированным на сегодня задачам доски в 8:00'
-      : 'Настрой еженедельный обзор задач доступных проектов доски по пятницам в 18:00'
-  );
   void scrollToBottom();
   focusComposer();
 };
@@ -2258,7 +2331,6 @@ const syncViewedSession = (): void => {
   const viewingConversation =
     isAssistantMounted &&
     route.value.type === RouteTypes.AI &&
-    activeView.value !== 'tasks' &&
     getIsAppWindowActive();
   setViewedSession(viewingConversation ? activeSessionId.value : null);
 };
@@ -2276,29 +2348,30 @@ watch(
   { flush: 'sync' }
 );
 
-watch([activeSessionId, activeView], ([sessionId, view]) => {
+watch([activeSessionId, activeView], ([sessionId]) => {
   if (route.value.type !== RouteTypes.AI || isResolvingChatLink.value) return;
-  navigateToAI(view !== 'tasks' ? sessionId : null);
+  navigateToAI(sessionId);
 });
 
 watch(
   composerKey,
   (key, previousKey) => {
     if (selectingSubmissionSession?.key === previousKey) {
+      moveAiDraft(previousKey, key);
       composerSubmissions.delete(previousKey);
       selectingSubmissionSession.key = key;
       composerSubmissions.set(key, selectingSubmissionSession);
     } else {
       const previous = composerDrafts.get(previousKey);
       composerDrafts.set(previousKey, {
-        html: draft.value,
+        editText: editingMessage.value ? editText.value : '',
         reply: replyMessage.value,
         editing: editingMessage.value,
         files: previous?.files ?? [],
         mediaFiles: previous?.mediaFiles ?? []
       });
       const saved = composerDrafts.get(key);
-      draft.value = saved?.html ?? '';
+      editText.value = saved?.editText ?? '';
       replyMessage.value = saved?.reply ?? null;
       editingMessage.value = saved?.editing ?? null;
       void restoreComposerFiles(key);

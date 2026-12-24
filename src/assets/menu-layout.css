@@ -59,12 +59,6 @@
     minmax(0, 1fr);
 }
 
-:is(.menu:not(.menu--collapse), .mobile-list-container) .ai-menu-panel__new {
-  width: 22px;
-  height: 22px;
-  margin-left: 0;
-}
-
 @media screen and (width > 768px) {
   .menu:not(.menu--collapse) .menu__start:has(> .calls-page) {
     grid-template-rows: minmax(0, 1fr);

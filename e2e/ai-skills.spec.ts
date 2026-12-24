@@ -1,0 +1,335 @@
+import { randomUUID } from 'node:crypto';
+import { expect, mockDesktopAiWorkspace, test, type Page, type Request } from './fixtures/ai-history';
+
+test.use({ dismissDesktopInstall: true, aiUserId: 'local-ui-test-user' });
+test.setTimeout(90_000);
+
+test.beforeEach(async ({ page, isMobile }): Promise<void> => {
+  if (isMobile) await page.setViewportSize({ width: 360, height: 640 });
+
+  await page.addInitScript(() => {
+    const url = 'http://127.0.0.1:65530';
+    const config = {
+      CHAT_API_DOMAIN: url,
+      CHAT_WS_DOMAIN: 'ws://127.0.0.1:65530',
+      CHAT_MASTRA_URL: 'http://127.0.0.1:4111',
+      CHAT_ERP_URL: 'http://127.0.0.1:5000'
+    };
+    Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
+    localStorage.setItem('chat_runtime_organizations', JSON.stringify([{ url, config }]));
+    localStorage.setItem('chat_runtime_last_organization', url);
+    localStorage.setItem('chat_auth_session', JSON.stringify({
+      token: 'local-ui-test', user: { id: 'local-ui-test-user', name: 'Тест' }
+    }));
+  });
+
+  await page.route('**/chat-folders', route => route.fulfill({ json: [] }));
+  await page.route('**/automations', route => route.fulfill({ json: { automations: [] } }));
+});
+
+const save = {
+  title: 'Проверка заказа',
+  trigger: 'Проверь заказ',
+  instruction: 'Показывай ПЗ родителя и готовность деталей.',
+  services: ['sep'],
+  access: 'read',
+  expectedVersion: 0
+};
+
+const removal = { title: save.title, expectedVersion: 1 };
+
+const send = async (page: Page, text: string): Promise<void> => {
+  const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
+  const input = editor.locator('[contenteditable="true"]');
+  await expect(input).toBeVisible({ timeout: 45_000 });
+  await input.click();
+  await page.keyboard.insertText(text);
+  const button = editor.locator('button.toolbar-button.right:visible, .toolbar-button.right:visible button');
+  await expect(button).toBeEnabled({ timeout: 30_000 });
+  await button.click();
+};
+
+function answer(text: string): string {
+  const content = { type: 'text-delta', payload: { text } };
+
+  return `data: ${JSON.stringify(content)}\n\ndata: {"type":"finish"}\n\n`;
+}
+
+function requestApproval(toolName: string, args: object, key: string): string {
+  const event = {
+    type: 'tool-call-approval',
+    runId: 'run-' + key,
+    payload: { toolCallId: 'call-' + key, toolName, args }
+  };
+
+  return `data: ${JSON.stringify(event)}\n\n`;
+}
+
+const expectChatMenu = async (page: Page): Promise<void> => {
+  await expect(page.getByRole('tab', { name: 'Чаты', exact: true })).toHaveAttribute(
+    'aria-selected', 'true', { timeout: 60_000 }
+  );
+  await expect(page.getByRole('tab', { name: /Задачи|Навыки/ })).toHaveCount(0);
+};
+
+type ChatStep = string | { tool: string; args: object; key: string };
+
+type SkillTranscript = {
+  receive: (request: Request, step: ChatStep) => string;
+  decide: (request: Request, key: string, text: string) => string;
+};
+
+async function mockSkillTranscript(page: Page): Promise<SkillTranscript> {
+  const records: object[] = [];
+  let requestId = '';
+
+  const message = (role: 'user' | 'assistant', content: string, pendingToolApprovals: object[] = []): object => ({
+    id: randomUUID(), role, requestId, timestamp: Date.now(), content,
+    attachments: [], outputAttachments: [], pendingToolApprovals
+  });
+
+  await page.route('**/conversations/**', route => {
+    const isMessages = new URL(route.request().url()).pathname.endsWith('/messages');
+
+    return route.fulfill({
+      json: isMessages
+        ? { protocol: 1, generation: 0, messages: records, tasks: [], incompleteMessages: [], nextCursor: null }
+        : { generation: 0, deleted: false, protocol: 1 }
+    });
+  });
+
+  return {
+    receive(request, step): string {
+      const input = request.postDataJSON();
+      requestId = input.requestContext.requestId;
+      records.push(message('user', input.messages.at(-1).content));
+      if (typeof step === 'string') {
+        records.push(message('assistant', step));
+
+        return answer(step);
+      }
+      records.push(message('assistant', '', [{
+        runId: 'run-' + step.key, toolCallId: 'call-' + step.key, toolName: step.tool, args: step.args
+      }]));
+
+      return requestApproval(step.tool, step.args, step.key);
+    },
+    decide(request, key, text): string {
+      expect(request.postDataJSON()).toMatchObject({
+        runId: 'run-' + key, toolCallId: 'call-' + key, requestContext: { requestId }
+      });
+      records.splice(-1, 1, message('assistant', text));
+
+      return answer(text);
+    }
+  };
+}
+
+test('из разговора получается навык только после подтверждения в чате', async ({ page }): Promise<void> => {
+  let writes = 0;
+  let editorCalls = 0;
+  const inputs: string[] = [];
+  const offer = 'Хотите сохранить это как навык?';
+  const success = 'Навык сохранён.';
+  const transcript = await mockSkillTranscript(page);
+
+  await page.route('**/skills**', route => {
+    editorCalls++;
+
+    return route.fulfill({ status: 404 });
+  });
+  await page.route('**/api/agents/generalAgent/stream*', async route => {
+    inputs.push(route.request().postData() ?? '');
+    const step = inputs.length === 1 ? offer : { tool: 'skill_save', args: save, key: 'save' };
+
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: transcript.receive(route.request(), step)
+    });
+  });
+  await page.route('**/api/agents/generalAgent/approve-tool-call**', async route => {
+    writes++;
+    await route.fulfill({
+      contentType: 'text/event-stream', body: transcript.decide(route.request(), 'save', success)
+    });
+  });
+
+  await page.goto('/ai');
+  await send(page, 'Когда я прошу проверить заказ, показывай ПЗ родителя и готовность деталей.');
+  const replies = page.locator('.ai-assistant__message--assistant .message-content__html');
+  const confirm = page.getByRole('button', { name: 'Подтвердить', exact: true });
+  await expect(replies.filter({ hasText: offer })).toBeVisible({ timeout: 30_000 });
+  await expect(confirm).toHaveCount(0);
+  await send(page, 'Да');
+  const question = replies.filter({ hasText: 'Сохранить навык «Проверка заказа»?' });
+  await expect(question).toBeVisible({ timeout: 30_000 });
+  await expect(question).toContainText('Фраза запуска «Проверь заказ»');
+  await expect(question).toContainText(save.instruction);
+  await expect(question).toContainText('Только чтение');
+  expect(inputs).toHaveLength(2);
+  expect(inputs[1]).toContain('Да');
+  expect(writes).toBe(0);
+  await page.reload();
+  await expect(question).toBeVisible({ timeout: 30_000 });
+  expect(writes).toBe(0);
+  await confirm.click();
+  await expect(replies.filter({ hasText: success })).toBeVisible({ timeout: 30_000 });
+  await expect(confirm).toHaveCount(0);
+  expect(writes).toBe(1);
+  expect(editorCalls).toBe(0);
+});
+
+test('выбор из списка, отказ и повторное удаление навыка в том же разговоре', async ({ page }): Promise<void> => {
+  const transcript = await mockSkillTranscript(page);
+  const results: ChatStep[] = [
+    '1. «Проверка заказа»\n\nКакой навык удалить?',
+    { tool: 'skill_delete', args: removal, key: 'cancel' },
+    { tool: 'skill_delete', args: removal, key: 'remove' }
+  ];
+  const decisions: string[] = [];
+  await page.route('**/api/agents/generalAgent/stream*', route => route.fulfill({
+    contentType: 'text/event-stream', body: transcript.receive(route.request(), results.shift() ?? 'Лишний запрос')
+  }));
+  for (const [action, key, text] of [
+    ['decline', 'cancel', 'Удаление отменено.'],
+    ['approve', 'remove', 'Навык удалён.']
+  ]) {
+    await page.route(`**/api/agents/generalAgent/${action}-tool-call**`, async route => {
+      decisions.push(action);
+      await route.fulfill({
+        contentType: 'text/event-stream', body: transcript.decide(route.request(), key, text)
+      });
+    });
+  }
+
+  await page.goto('/ai');
+  const replies = page.locator('.ai-assistant__message--assistant .message-content__html');
+  const question = replies.filter({ hasText: 'Удалить навык «Проверка заказа», версия 1?' });
+  const confirm = page.getByRole('button', { name: 'Подтвердить', exact: true });
+  await send(page, 'Покажи список навыков и удали там какой-то навык');
+  await expect(replies.filter({ hasText: 'Какой навык удалить?' })).toBeVisible({ timeout: 30_000 });
+  await expect(confirm).toHaveCount(0);
+  await send(page, 'Первый');
+  await expect(question).toBeVisible({ timeout: 30_000 });
+  await expect(question).toContainText('Все версии и история запусков');
+  await expect(question).toContainText('Переписка останется');
+  expect(decisions).toEqual([]);
+  await expect(confirm).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Отклонить', exact: true }).click();
+  await expect.poll(() => decisions).toEqual(['decline']);
+  await expect(confirm).toHaveCount(0);
+  await expect(replies.filter({ hasText: 'Удаление отменено.' })).toBeVisible({ timeout: 30_000 });
+  await send(page, 'Удали навык «Проверка заказа»');
+  await expect(confirm).toBeVisible({ timeout: 30_000 });
+  expect(decisions).toEqual(['decline']);
+  await confirm.click();
+  await expect(replies.filter({ hasText: 'Навык удалён.' })).toBeVisible({ timeout: 30_000 });
+  await expect(confirm).toHaveCount(0);
+  expect(decisions).toEqual(['decline', 'approve']);
+  expect(results).toHaveLength(0);
+});
+
+test('в диалоге агента навык тоже требует отдельного решения пользователя', async ({ page, isMobile }): Promise<void> => {
+  test.skip(isMobile, 'Локальные папки доступны в настольном Tauri');
+  await mockDesktopAiWorkspace(page);
+
+  let saves = 0;
+  let workspaceId = '';
+  await page.route('**/desktop-workspace/stream', route => {
+    workspaceId = route.request().postDataJSON().requestContext.desktopWorkspaceId;
+    expect(workspaceId).toMatch(/^[a-f0-9-]{36}$/);
+
+    return route.fulfill({
+      contentType: 'text/event-stream', body: requestApproval('skill_save', save, 'workspace')
+    });
+  });
+  await page.route('**/desktop-workspace/approve-tool-call', route => {
+    saves++;
+    expect(route.request().postDataJSON()).toMatchObject({
+      runId: 'run-workspace', toolCallId: 'call-workspace', requestContext: { desktopWorkspaceId: workspaceId }
+    });
+
+    return route.fulfill({ contentType: 'text/event-stream', body: answer('Навык сохранён в чате агента.') });
+  });
+
+  await page.goto('/ai');
+  await page.getByRole('tab', { name: 'Агенты' }).click({ timeout: 45_000 });
+  await page.getByRole('button', { name: 'Выбрать папку проекта' }).click();
+  await expect(page.getByRole('button', { name: 'Сменить папку проекта' })).toContainText('Example');
+  await send(page, 'Сохрани навык проверки заказа и ПЗ родителя');
+  const replies = page.locator('.ai-assistant__message--assistant .message-content__html');
+  await expect(replies.filter({ hasText: 'Сохранить навык «Проверка заказа»?' })).toBeVisible({ timeout: 30_000 });
+  expect(saves).toBe(0);
+  await page.getByRole('button', { name: 'Подтвердить', exact: true }).click();
+  await expect(replies.filter({ hasText: 'Навык сохранён в чате агента.' })).toBeVisible({ timeout: 30_000 });
+  expect(saves).toBe(1);
+});
+
+test('наблюдение возвращает изменения за время отсутствия один раз и в правильном порядке', async ({
+  page, isMobile
+}): Promise<void> => {
+  const first = {
+    runId: 'watch-1', completedAt: Date.now() - 3000, text: 'Не хватает одной детали', outcome: 'success'
+  };
+  const last = {
+    runId: 'watch-2', completedAt: Date.now() - 1000, text: 'Поступление закрыло дефицит', outcome: 'success'
+  };
+  const automation = {
+    id: 'watch', title: 'Проверка ПЗ 819', task: 'Следить за дефицитом', sessionId: randomUUID(),
+    timezone: 'Europe/Moscow', schedule: 'Ежедневно', status: 'active',
+    lastRunAt: last.completedAt, nextRunAt: Date.now() + 60_000, lastResult: last, watchResults: [first, last]
+  };
+  let polls = 0;
+  await page.route('**/automations', route => {
+    polls++;
+
+    return route.fulfill({ json: { automations: [automation] } });
+  });
+
+  await page.goto('/ai');
+  if (isMobile) {
+    await page.getByTestId('ChatContainer-ChatContainer-Header-Header-BackButton').click({ timeout: 60_000 });
+  }
+  await expectChatMenu(page);
+  await page.getByRole('button', { name: /Проверка ПЗ 819/ }).first().click();
+  const messages = page.locator('.ai-assistant__message .message-content__html');
+  await expect(messages).toHaveText([first.text, last.text], { timeout: 30_000 });
+  const initial = polls;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => polls).toBeGreaterThan(initial);
+  await page.reload();
+  await expect(messages).toHaveText([first.text, last.text], { timeout: 30_000 });
+});
+
+test('в чаты попадают только прежние диалоги текущего пользователя', async ({
+  page, isMobile
+}): Promise<void> => {
+  await page.addInitScript(() => {
+    const url = 'http://127.0.0.1:65530';
+    const sessions = ['local-ui-test-user', 'another-user'].map((owner, index) => ({
+      id: owner,
+      historyScope: JSON.stringify([url, owner]),
+      kind: 'task',
+      title: index ? 'Чужой контроль' : 'Мой контроль',
+      description: 'Проверка',
+      time: '10:00',
+      messages: []
+    }));
+
+    localStorage.setItem('sep:chat:ai-assistant:v1', JSON.stringify({
+      sessions,
+      tasks: sessions.map(item => ({
+        id: item.id, sessionId: item.id, title: item.title, description: 'Проверка', schedule: 'Ежедневно', enabled: true
+      }))
+    }));
+  });
+  await page.route('**/automations', route => route.fulfill({ status: 503 }));
+
+  await page.goto('/ai');
+  if (isMobile) {
+    await page.getByTestId('ChatContainer-ChatContainer-Header-Header-BackButton').click({ timeout: 60_000 });
+  }
+  await expectChatMenu(page);
+  await expect(page.getByRole('button', { name: /Мой контроль/ }).first()).toBeVisible();
+  await expect(page.getByText('Чужой контроль')).toHaveCount(0);
+});

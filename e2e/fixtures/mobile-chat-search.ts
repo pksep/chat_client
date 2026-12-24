@@ -18,6 +18,9 @@ if (params.has('native-platform')) {
 const isAi = params.get('kind') === 'ai';
 const hasPinnedMessage = !params.has('no-pinned');
 const topicId = 'mobile-search-fixture';
+const userId = 'mobile-search-user';
+const apiDomain = '/e2e/ios-api';
+
 document.documentElement.classList.add(
   `theme-${params.get('theme') || 'light'}`
 );
@@ -38,6 +41,7 @@ storage.set(
     sessions: [
       {
         id: topicId,
+        historyScope: JSON.stringify([apiDomain, userId]),
         title: 'Проверка поиска',
         description: '',
         time: '10:00',
@@ -56,6 +60,7 @@ const [
   { default: AIAssistant },
   { default: PinnedMessageBanner },
   { authedUser },
+  { setConfig },
   { setTopics },
   { saveMessagesToLocal },
   { initRoute },
@@ -69,6 +74,7 @@ const [
   import('../../src/components/AI/AIAssistant.vue'),
   import('../../src/components/Messages/PinnedMessageBanner.vue'),
   import('../../src/composables/useAuth'),
+  import('../../src/services/useConfig'),
   import('../../src/composables/useTopics'),
   import('../../src/services/useMessages'),
   import('../../src/composables/navigation/useUrlRouting'),
@@ -85,16 +91,17 @@ wallpaper?.selectWallpaper('wallpaper1');
 const { default: ChatContainer } = fullShell
   ? await import('../../src/components/ChatContainer.vue')
   : { default: null };
+
+setConfig({ CHAT_API_DOMAIN: apiDomain });
+
 if (fullShell) {
-  const { setConfig } = await import('../../src/services/useConfig');
   const { initializeChat } = await import('../../src/services/useChat');
   const { ChatSDK } = await import('../../src/services/useChatSDK');
-  setConfig({ CHAT_API_DOMAIN: '/e2e/ios-api' } as any);
   ChatSDK.prototype.connect = () => new Promise<void>(() => {});
   await initializeChat({
-    userId: 'mobile-search-user',
+    userId,
     token: 'ios-test',
-    apiUrl: `${location.origin}/e2e/ios-api`,
+    apiUrl: `${location.origin}${apiDomain}`,
     wsUrl: 'ws://127.0.0.1:65530'
   });
   const { getChatSDK } = await import('../../src/services/useChat');
@@ -102,7 +109,7 @@ if (fullShell) {
   const { currentGroup } = await import('../../src/composables/useGroup');
   (window as any).iosPwaFixture = { sdk: getChatSDK(), topics, currentGroup };
 }
-authedUser.value = { id: 'mobile-search-user', initials: 'Тест' } as IUser;
+authedUser.value = { id: userId, initials: 'Тест' } as IUser;
 setTopics([
   {
     id: topicId,
@@ -128,8 +135,8 @@ const historyMessages = Array.from(
   (_, index) => ({
     id: `message-${index}`,
     topicId,
-    senderUserId: 'mobile-search-user',
-    senderUser: { id: 'mobile-search-user', initials: 'Тест' },
+    senderUserId: userId,
+    senderUser: { id: userId, initials: 'Тест' },
     text: `Сообщение ${index + 1}: проверка поиска и сохранения прокрутки`,
     createdAt: new Date(2026, 9, 5, 10, index).toISOString(),
     media: [],

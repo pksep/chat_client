@@ -122,6 +122,7 @@ test('папки и разделы ИИ располагаются в одной
   const search = panel.locator('.menu-section-search');
   const filters = panel.locator('.chats-toolbar__filters');
   const project = panel.getByRole('button', { name: 'Проект', exact: true });
+  await expect(filters.getByRole('tab')).toHaveText(['Чаты']);
   await expect(project).toBeVisible();
   const searchBox = (await search.boundingBox())!;
   const filtersBox = (await filters.boundingBox())!;
@@ -170,14 +171,14 @@ for (const theme of ['theme-light', 'theme-dark']) {
             .join('')
         })
       );
+      await page.addInitScript(saved => {
+        localStorage.setItem('erp-theme-color-scheme', saved);
+      }, theme);
       await page.goto(`/ai/${SESSION_ID}`);
       const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
       await expect(editor).toBeVisible({ timeout: 60_000 });
       await expect(page.locator('#startup-shell')).toHaveCount(0, { timeout: 30_000 });
-      await page.locator('.chat-container').evaluate((element, className) => {
-        element.classList.remove('theme-light', 'theme-dark');
-        element.classList.add(className);
-      }, theme);
+      await expect(page.locator('html')).toHaveClass(new RegExp(theme));
       const microphone = editor.locator('.ai-assistant__dictation-button:visible');
       await expect(microphone).toHaveCount(1);
       await editor.locator('[contenteditable="true"]').click();
@@ -191,27 +192,11 @@ for (const theme of ['theme-light', 'theme-dark']) {
           editor.locator('.right-buttons > .smile-button')
         ).toBeHidden();
         await expect(editor.locator('.toolbar')).toBeHidden();
-        const controls = editor.locator(
-          '.right-buttons .ai-assistant__permission-trigger'
-        );
-        await expect(controls).toHaveCount(1);
-        const clip = editor.locator('.attach-file-button:visible');
-        for (const control of await controls.all()) {
-          await expect(control).toHaveCSS('width', '30px');
-          await expect(control).toHaveCSS('height', '30px');
-          await expect(control).toHaveCSS('padding', '0px');
-          await expect(control.locator('svg')).toHaveCSS('width', '30px');
-          await expect(control.locator('svg')).toHaveCSS('height', '30px');
-          await expect(control).toHaveCSS(
-            'color',
-            theme === 'theme-light'
-              ? 'rgb(119, 166, 255)'
-              : 'rgb(156, 190, 255)'
-          );
-          const clipBox = await clip.boundingBox();
-          const controlBox = await control.boundingBox();
-          expect(controlBox!.y).toBeCloseTo(clipBox!.y, 1);
-        }
+        const attachment = editor.locator('.attach-file-button:visible');
+        const send = editor.locator('.toolbar-button.right:visible');
+        const clipBox = await attachment.boundingBox();
+        const buttonBox = await send.boundingBox();
+        expect(clipBox!.x + clipBox!.width).toBeLessThanOrEqual(buttonBox!.x);
       }
       const inputBox = await editor.locator('.editor-content').boundingBox();
       const sendBox = await editor
@@ -260,36 +245,9 @@ for (const theme of ['theme-light', 'theme-dark']) {
       const response = page.locator(
         '.ai-composer-settings__trigger:visible'
       );
-      const permission = editor.locator(
-        '.ai-assistant__permission-trigger:visible'
-      );
-      await permission.click();
-      const permissionMenu = editor
-        .getByRole('menu', { name: 'Режим подтверждения действий' })
-        .filter({ visible: true });
-      await expect(permissionMenu).toBeVisible();
-      const permissionBox = await permissionMenu.boundingBox();
-      expect(permissionBox!.x).toBeGreaterThanOrEqual(0);
-      expect(permissionBox!.x + permissionBox!.width).toBeLessThanOrEqual(
-        width
-      );
-      await permissionMenu
-        .getByRole('menuitemradio', { name: 'Автоматически подтверждать' })
-        .click();
-      await expect(permission).toHaveAttribute(
-        'aria-label',
-        'Автоматически подтверждать'
-      );
-      await expect(
-        permission.locator('.permission-check-circle-icon')
-      ).toBeVisible();
-      await permission.click();
-      await permissionMenu
-        .getByRole('menuitemradio', { name: 'Запрашивать разрешение' })
-        .click();
-      await expect(permission.locator('.permission-hand-icon')).toBeVisible();
+      await expect(editor.locator('.ai-assistant__permission-trigger')).toHaveCount(0);
+      await expect(page.getByRole('menuitemradio', { name: 'Автоматически подтверждать' })).toHaveCount(0);
       await response.click();
-      await expect(permissionMenu).toBeHidden();
       const responseMenu = page
         .getByRole('dialog', { name: 'Модель и уровень рассуждения', exact: true })
         .filter({ visible: true });
@@ -375,9 +333,18 @@ for (const theme of ['theme-light', 'theme-dark']) {
         await expect(reply.locator('.message-emoji__symbol--referenced')).toBeVisible();
 
         await page.setViewportSize({ width, height: 480 });
-        await editor
-          .locator('[contenteditable="true"]')
-          .fill('Многострочный черновик\n'.repeat(15));
+        const field = editor.locator('[contenteditable="true"]');
+        const textColor = await page
+          .locator('.ai-assistant__answer')
+          .last()
+          .evaluate(element => getComputedStyle(element).color);
+
+        await field.fill('Многострочный черновик\n'.repeat(15));
+        expect(
+          (await field.innerText()).match(/Многострочный черновик/gu)
+        ).toHaveLength(15);
+        await expect(field.locator('p').first()).toHaveCSS('color', textColor);
+
         const historyBox = await page
           .locator('.ai-assistant__scroll')
           .boundingBox();
@@ -387,7 +354,7 @@ for (const theme of ['theme-light', 'theme-dark']) {
         await page.screenshot({
           path: testInfo.outputPath('short-viewport-draft.png')
         });
-        await editor.locator('[contenteditable="true"]').fill('');
+        await field.fill('');
         await page.setViewportSize({ width, height: 844 });
       }
 

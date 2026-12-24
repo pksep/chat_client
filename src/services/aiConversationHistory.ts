@@ -175,7 +175,10 @@ export async function fetchAiConversationTranscript(
     const response = await fetchWithAiAccess(
       `${endpoint(baseUrl, chatId)}/messages?${params}`,
       {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json; profile=sep-production-v1'
+        },
         cache: 'no-store',
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout
       }
