@@ -4,6 +4,8 @@ import {
   buildPublicGroupCallInviteUrl,
   buildDesktopGroupCallInviteUrl,
   buildAndroidGroupCallInviteUrl,
+  getCurrentGroupCallInvite,
+  isCurrentGroupCallInvite,
   parseDesktopGroupCallInviteUrl,
   parseGroupCallInviteUrl
 } from '../src/utils/groupCallInviteUrl';
@@ -115,6 +117,61 @@ describe('group call invite URL', () => {
       inviteToken: 'signed-invite',
       roomId: 'livekit-room'
     });
+  });
+
+  test('restores a validated invitation from the macOS webview', () => {
+    const originalWindow = Object.getOwnPropertyDescriptor(
+      globalThis,
+      'window'
+    );
+    const originalTauri = Object.getOwnPropertyDescriptor(
+      globalThis,
+      'isTauri'
+    );
+    const currentUrl = new URL(
+      `tauri://localhost/dialogs/topic?${inviteQuery}`
+    );
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: { location: currentUrl }
+    });
+    Object.defineProperty(globalThis, 'isTauri', {
+      configurable: true,
+      value: true
+    });
+
+    try {
+      const invite = parseGroupCallInviteUrl(
+        `https://chat.pksep.ru/?${inviteQuery}`
+      )!;
+      expect(invite).toEqual({
+        roomId: 'livekit-room',
+        inviteToken: 'signed-invite',
+        organization: null
+      });
+      expect(getCurrentGroupCallInvite()).toEqual(invite);
+      expect(isCurrentGroupCallInvite(invite)).toBe(true);
+      expect(parseGroupCallInviteUrl(currentUrl.href)).toBeNull();
+
+      currentUrl.searchParams.append('callInvite', 'another-invite');
+      expect(getCurrentGroupCallInvite()).toBeNull();
+      expect(isCurrentGroupCallInvite(invite)).toBe(false);
+
+      currentUrl.search = inviteQuery;
+      currentUrl.hostname = 'other.example.invalid';
+      expect(getCurrentGroupCallInvite()).toBeNull();
+
+      currentUrl.hostname = 'localhost';
+      Object.defineProperty(globalThis, 'isTauri', { value: false });
+      expect(getCurrentGroupCallInvite()).toBeNull();
+    } finally {
+      if (originalWindow)
+        Object.defineProperty(globalThis, 'window', originalWindow);
+      else Reflect.deleteProperty(globalThis, 'window');
+      if (originalTauri)
+        Object.defineProperty(globalThis, 'isTauri', originalTauri);
+      else Reflect.deleteProperty(globalThis, 'isTauri');
+    }
   });
 
   test('accepts the trusted production link for an explicit in-chat click', () => {

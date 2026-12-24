@@ -56,7 +56,10 @@ import { callPresenceNotification } from '../utils/call-presence-notification';
 import {
   buildPublicGroupCallInviteUrl,
   clearGroupCallInviteFromUrl,
-  parseGroupCallInviteUrl
+  getCurrentGroupCallInvite,
+  isCurrentGroupCallInvite,
+  parseGroupCallInviteUrl,
+  type GroupCallInviteParams
 } from '../utils/groupCallInviteUrl';
 import { isTauri as isTauriRuntime } from '@tauri-apps/api/core';
 import {
@@ -2481,23 +2484,6 @@ const restoreGroupCallEntryIfStillActive = (
       };
     })();
   }, 3000);
-};
-
-const getInviteParamsFromUrl = () => {
-  if (typeof window === 'undefined') return null;
-
-  const invite = parseGroupCallInviteUrl(window.location.href, {
-    allowTrustedNativeOrigin: Capacitor.isNativePlatform() || isTauriRuntime()
-  });
-
-  if (!invite) {
-    return null;
-  }
-
-  return {
-    roomId: invite.roomId,
-    inviteToken: invite.inviteToken
-  };
 };
 
 const buildInviteUrl = (invite: {
@@ -6200,27 +6186,19 @@ export const joinPendingGroupCall = async (
   }
 };
 
-export const hydrateInvitedGroupCallFromUrl = async (options?: {
-  preview?: GroupCallInvitePreview;
-}): Promise<boolean> => {
+const hydrateInvitedGroupCall = async (
+  invite: GroupCallInviteParams,
+  existingPreview?: GroupCallInvitePreview
+): Promise<boolean> => {
   if (pendingDesktopCallInvite.value) return false;
   const sdk = getChatSDK();
-  const inviteParams = getInviteParamsFromUrl();
-
-  if (!sdk || !inviteParams) return false;
-
-  const organization = new URL(window.location.href).searchParams.get(
-    'organization'
-  );
+  if (!sdk || !isCurrentGroupCallInvite(invite)) return false;
 
   const preview =
-    options?.preview?.roomId === inviteParams.roomId
-      ? options.preview
+    existingPreview?.roomId === invite.roomId
+      ? existingPreview
       : await sdk
-          .getGroupCallInvitePreview(
-            inviteParams.roomId,
-            inviteParams.inviteToken
-          )
+          .getGroupCallInvitePreview(invite.roomId, invite.inviteToken)
           .catch((error: unknown) =>
             error instanceof CallInvitePreviewError
               ? error
@@ -6228,14 +6206,10 @@ export const hydrateInvitedGroupCallFromUrl = async (options?: {
           );
 
   // Ответ старого приглашения не должен открывать звонок или стирать новую ссылку.
-  const currentInvite = getInviteParamsFromUrl();
   if (
     pendingDesktopCallInvite.value ||
     getChatSDK() !== sdk ||
-    currentInvite?.roomId !== inviteParams.roomId ||
-    currentInvite?.inviteToken !== inviteParams.inviteToken ||
-    new URL(window.location.href).searchParams.get('organization') !==
-      organization
+    !isCurrentGroupCallInvite(invite)
   )
     return false;
 
@@ -6244,26 +6218,16 @@ export const hydrateInvitedGroupCallFromUrl = async (options?: {
       preview instanceof CallInvitePreviewError ? preview.reason : 'invalid';
     if (reason !== 'unavailable') {
       removeInvitedGroupCallEntry();
-      clearGroupCallInviteFromUrl();
+      clearGroupCallInviteFromUrl(invite);
     }
-    notifyGroupCallInviteFailure(reason, () => {
-      const current = getInviteParamsFromUrl();
-      if (
-        current?.roomId !== inviteParams.roomId ||
-        current.inviteToken !== inviteParams.inviteToken ||
-        new URL(window.location.href).searchParams.get('organization') !==
-          organization
-      )
-        return Promise.resolve();
-      return hydrateInvitedGroupCallFromUrl();
-    });
+    notifyGroupCallInviteFailure(reason, () => hydrateInvitedGroupCall(invite));
     return false;
   }
 
   invitedGroupCall.value = {
     roomId: preview.roomId,
     topicId: preview.topicId,
-    inviteToken: inviteParams.inviteToken,
+    inviteToken: invite.inviteToken,
     title: GROUP_CALL_INVITE_TITLE,
     avatarUrl: preview.avatarUrl || null,
     startTime: preview.startTime ?? null,
@@ -6273,13 +6237,18 @@ export const hydrateInvitedGroupCallFromUrl = async (options?: {
     isJoinAvailable: true
   };
 
-  if (isTauriRuntime()) clearGroupCallInviteFromUrl();
+  if (isTauriRuntime()) clearGroupCallInviteFromUrl(invite);
 
   if (!open.value) {
     await joinInvitedGroupCall();
   }
 
   return true;
+};
+
+export const hydrateInvitedGroupCallFromUrl = async (): Promise<boolean> => {
+  const invite = getCurrentGroupCallInvite();
+  return invite ? hydrateInvitedGroupCall(invite) : false;
 };
 
 export const openGroupCallInviteUrl = async (
@@ -6318,7 +6287,7 @@ export const openGroupCallInviteUrl = async (
   }
 
   window.history.replaceState(window.history.state, '', currentUrl);
-  return hydrateInvitedGroupCallFromUrl(options);
+  return hydrateInvitedGroupCall(invite, options?.preview);
 };
 
 const joinInvitedGroupCallInternal = async (

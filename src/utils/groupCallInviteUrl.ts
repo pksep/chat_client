@@ -5,19 +5,44 @@ const CALL_ROOM_PARAM = 'callRoom';
 export const CALL_BROWSER_CHOICE_PARAM = 'callClient';
 const TRUSTED_CALL_INVITE_ORIGINS = new Set(['https://chat.pksep.ru']);
 
-interface GroupCallInviteParams {
+export interface GroupCallInviteParams {
   inviteToken: string;
   organization: string | null;
   roomId: string;
 }
 
+const readInviteParams = (
+  params: URLSearchParams
+): GroupCallInviteParams | null => {
+  if (
+    params.getAll(CALL_ROOM_PARAM).length !== 1 ||
+    params.getAll(CALL_INVITE_PARAM).length !== 1 ||
+    params.getAll('organization').length > 1
+  )
+    return null;
+
+  const roomId = params.get(CALL_ROOM_PARAM);
+  const inviteToken = params.get(CALL_INVITE_PARAM);
+  if (!roomId || !inviteToken) return null;
+
+  return {
+    roomId,
+    inviteToken,
+    organization: params.get('organization') || null
+  };
+};
+
 export const isCurrentGroupCallInvite = (
   invite: GroupCallInviteParams,
   url = new URL(window.location.href)
-): boolean =>
-  url.searchParams.get(CALL_ROOM_PARAM) === invite.roomId &&
-  url.searchParams.get(CALL_INVITE_PARAM) === invite.inviteToken &&
-  url.searchParams.get('organization') === invite.organization;
+): boolean => {
+  const current = readInviteParams(url.searchParams);
+  return (
+    current?.roomId === invite.roomId &&
+    current.inviteToken === invite.inviteToken &&
+    current.organization === invite.organization
+  );
+};
 
 export const clearGroupCallInviteFromUrl = (
   expected?: GroupCallInviteParams
@@ -138,29 +163,22 @@ export const parseGroupCallInviteUrl = (
   }
 ): GroupCallInviteParams | null => {
   try {
+    const currentOrigin = resolveCurrentOrigin(options?.currentOrigin);
     const url =
       value instanceof URL
-        ? new URL(value.toString())
+        ? value
         : new URL(
             value,
-            resolveCurrentOrigin(options?.currentOrigin) || 'http://localhost'
+            currentOrigin && currentOrigin !== 'null'
+              ? currentOrigin
+              : 'http://localhost'
           );
 
     if (!['http:', 'https:'].includes(url.protocol)) {
       return null;
     }
 
-    if (
-      url.username ||
-      url.password ||
-      url.searchParams.getAll(CALL_ROOM_PARAM).length !== 1 ||
-      url.searchParams.getAll(CALL_INVITE_PARAM).length !== 1 ||
-      url.searchParams.getAll('organization').length > 1
-    ) {
-      return null;
-    }
-
-    const currentOrigin = resolveCurrentOrigin(options?.currentOrigin);
+    if (url.username || url.password) return null;
 
     const allowTrustedOrigin =
       options?.allowTrustedOrigin ??
@@ -173,21 +191,27 @@ export const parseGroupCallInviteUrl = (
       return null;
     }
 
-    const inviteToken = url.searchParams.get(CALL_INVITE_PARAM);
-    const roomId = url.searchParams.get(CALL_ROOM_PARAM);
-
-    if (!inviteToken || !roomId) {
-      return null;
-    }
-
-    return {
-      inviteToken,
-      organization: url.searchParams.get('organization'),
-      roomId
-    };
+    return readInviteParams(url.searchParams);
   } catch {
     return null;
   }
+};
+
+export const getCurrentGroupCallInvite = (): GroupCallInviteParams | null => {
+  if (typeof window === 'undefined') return null;
+  const url = new URL(window.location.href);
+
+  // В Tauri на macOS приглашение восстанавливается из адреса самого вебвью.
+  if (
+    isTauri() &&
+    url.protocol === 'tauri:' &&
+    url.host === 'localhost' &&
+    !url.username &&
+    !url.password
+  )
+    return readInviteParams(url.searchParams);
+
+  return parseGroupCallInviteUrl(url);
 };
 
 export const isGroupCallInviteUrl = (

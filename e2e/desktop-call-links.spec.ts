@@ -304,24 +304,44 @@ test('Tauri открывает конкретную переписку из об
   expect(new URL(page.url()).searchParams.has('token')).toBe(false);
 });
 
-test('приглашение Tauri сразу открывает состояние модалки и начинает подключение к нужной комнате', async ({
+test('Tauri восстанавливает приглашение из адреса вебвью macOS и подключается один раз', async ({
   page
 }) => {
-  await page.goto('/e2e/fixtures/call-download.html');
+  await page.goto(
+    '/e2e/fixtures/call-download.html?callRoom=direct-room&callInvite=direct-token'
+  );
   await page.evaluate(async () => {
     const win = window as any;
     win.isTauri = true;
+    win.invitePreviews = 0;
+    win.nativeCallJoins = [];
+
+    // Playwright открывает HTTP-страницу, а приложение на macOS видит tauri://localhost.
+    const BrowserUrl = URL;
+    const replaceState = history.replaceState.bind(history);
+    window.URL = class extends BrowserUrl {
+      constructor(value: string | URL, base?: string | URL) {
+        super(
+          value === location.href
+            ? `tauri://localhost${location.pathname}${location.search}${location.hash}`
+            : value,
+          base
+        );
+      }
+    };
+    history.replaceState = (state, unused, url) => {
+      if (url?.toString().startsWith('tauri://localhost/')) {
+        const { pathname, search, hash } = new BrowserUrl(url);
+        return replaceState(state, unused, pathname + search + hash);
+      }
+      return replaceState(state, unused, url);
+    };
+
     const { mockIPC, mockWindows } = await import(
       '/node_modules/@tauri-apps/api/mocks.js'
     );
     mockWindows('main');
-    mockIPC(
-      command =>
-        command === 'desktop_get_open_urls'
-          ? ['sepchat://invite?callRoom=direct-room&callInvite=direct-token']
-          : null,
-      { shouldMockEvents: true }
-    );
+    mockIPC(() => null, { shouldMockEvents: true });
     const { ChatSDK } = await (
       await import('/e2e/fixtures/call-link-modules.ts')
     ).loadChatSDK();
@@ -337,11 +357,10 @@ test('приглашение Tauri сразу открывает состоян�
     });
     const sdk = getChatSDK() as any;
     sdk.isConnected = () => true;
-    sdk.getGroupCallInvitePreview = async () => ({
-      roomId: 'direct-room',
-      topicId: 'direct-topic',
-      members: []
-    });
+    sdk.getGroupCallInvitePreview = async (roomId: string) => {
+      win.invitePreviews += 1;
+      return { roomId, topicId: 'direct-topic', members: [] };
+    };
     sdk.getLiveKitCallStatus = async () => ({
       active: true,
       roomId: 'direct-room',
@@ -349,7 +368,7 @@ test('приглашение Tauri сразу открывает состоян�
       groupMode: true
     });
     sdk.sendWebSocketEventWithAck = (_event: unknown, payload: unknown) => {
-      win.nativeCallJoin = payload;
+      win.nativeCallJoins.push(payload);
       // Запрос удерживается до подтверждения: настоящие звонки и устройства не используются.
       return new Promise(() => {});
     };
@@ -373,9 +392,13 @@ test('приглашение Tauri сразу открывает состоян�
   expect(
     await page.evaluate(() => (window as any).nativeCallState.roomId.value)
   ).toBe('direct-room');
-  expect(
-    await page.evaluate(() => (window as any).nativeCallJoin)
-  ).toMatchObject({ roomId: 'direct-room', inviteToken: 'direct-token' });
+  expect(await page.evaluate(() => (window as any).nativeCallJoins)).toEqual([
+    expect.objectContaining({
+      roomId: 'direct-room',
+      inviteToken: 'direct-token'
+    })
+  ]);
+  expect(await page.evaluate(() => (window as any).invitePreviews)).toBe(1);
   expect(new URL(page.url()).searchParams.has('callInvite')).toBe(false);
 });
 

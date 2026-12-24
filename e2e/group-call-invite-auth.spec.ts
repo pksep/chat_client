@@ -171,6 +171,10 @@ test('не открывает авторизацию при клике по prod
     '<a href="https://chat.pksep.ru/?callRoom=in-chat-room&amp;callInvite=in-chat-signed-invite" target="_blank">Войти в звонок</a>';
 
   try {
+    await page.addLocatorHandler(
+      page.getByRole('button', { name: 'Закрыть окно установки' }),
+      button => button.click()
+    );
     await page.addInitScript(
       ({ organization, config, user }) => {
         localStorage.setItem(
