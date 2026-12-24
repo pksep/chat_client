@@ -184,6 +184,12 @@
       :data-testid="`${props.dataTestid}-Menu`"
     />
 
+    <MenuYearReview
+      v-if="activeSection === 'chats' && authUserId && !isCollapse && !isShareSelectionActive"
+      :key="yearReviewAccount"
+      :account="yearReviewAccount"
+    />
+
     <MenuBottomNav
       :is-collapse="isCollapse"
       :data-testid="`${props.dataTestid}-Menu-BottomNav`"
@@ -225,6 +231,8 @@ import { useChatsToolbarState } from '../composables/useChatsToolbarState';
 import { useChatMenu } from '../composables/useChatMenu';
 import MenuBottomNav from './Menu/MenuBottomNav.vue';
 import MenuUpdateButton from './Menu/MenuUpdateButton.vue';
+import MenuYearReview from './Menu/MenuYearReview.vue';
+import { getConfig } from '../services/useConfig';
 import { getAuthUser } from '../composables/useAuth';
 import { useShareSelection } from '../composables/useShareSelection';
 import { getShareSelectionSummaryLabel } from '../utils/shareSelectionSummary';
@@ -305,6 +313,9 @@ const isMessageSearchPending = ref(false);
 let messageSearchDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let messageSearchRequestToken = 0;
 const authUserId = computed(() => getAuthUser()?.id || '');
+const yearReviewAccount = computed(() =>
+  JSON.stringify([getConfig().CHAT_API_DOMAIN ?? '', authUserId.value])
+);
 const {
   folders: chatFolders,
   activeFolderId,

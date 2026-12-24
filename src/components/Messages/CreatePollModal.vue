@@ -64,14 +64,22 @@
         Добавить вариант ответа
       </button>
       <fieldset class="poll-create__settings" :disabled="sending">
-        <label
-          ><input v-model="anonymous" type="checkbox" /> Анонимное
-          голосование</label
-        >
-        <label
-          ><input v-model="multiple" type="checkbox" /> Можно выбрать несколько
-          ответов</label
-        >
+        <label :for="`${clientId}-anonymous`">
+          <input
+            :id="`${clientId}-anonymous`"
+            v-model="anonymous"
+            type="checkbox"
+          />
+          <span>Анонимное голосование</span>
+        </label>
+        <label :for="`${clientId}-multiple`">
+          <input
+            :id="`${clientId}-multiple`"
+            v-model="multiple"
+            type="checkbox"
+          />
+          <span>Можно выбрать несколько ответов</span>
+        </label>
       </fieldset>
       <p v-if="duplicate" class="poll-error" role="status">
         Варианты ответа должны отличаться
