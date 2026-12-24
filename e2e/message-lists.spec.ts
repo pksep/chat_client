@@ -131,3 +131,27 @@ test('редактор не добавляет пустые строки вок�
   await expect(editor(page).locator('ul')).toHaveCount(4);
   await page.screenshot({ path: test.info().outputPath('editor-lists.png') });
 });
+
+test('старое сообщение с отдельными li отображается как список с отступом', async ({
+  page
+}) => {
+  const [message] = makeMessages('performance-0', 1);
+  const text =
+    '<p>Заголовок</p><li><p><span>Первый пункт</span></p></li>\n' +
+    '<li><p><span>Второй пункт</span></p></li><p>Заключение</p>';
+  await page.evaluate(
+    row => (window as any).topicPerformance.seed('performance-0', [row]),
+    { ...message, text }
+  );
+  const content = page.locator('.message-content__html');
+  const items = content.locator(':scope > ul > li');
+  await expect(items).toHaveText(['Первый пункт', 'Второй пункт']);
+  const title = await content.locator(':scope > p').first().boundingBox();
+  const firstItem = await items.first().boundingBox();
+  expect(firstItem!.x - title!.x).toBeGreaterThan(10);
+  expect(
+    await items
+      .first()
+      .evaluate(item => getComputedStyle(item).listStylePosition)
+  ).toBe('outside');
+});

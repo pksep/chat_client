@@ -1,3 +1,5 @@
+import { restoreMessageLists } from './message-list-markup';
+
 const preservedPasteElements = new Set([
   'UL',
   'OL',
@@ -55,6 +57,7 @@ export const trimEditorPasteHtml = (html: string): string => {
   template.innerHTML = html;
   trimPasteEdge(template.content, 'firstChild');
   trimPasteEdge(template.content, 'lastChild');
+  restoreMessageLists(template.content);
   return template.innerHTML;
 };
 

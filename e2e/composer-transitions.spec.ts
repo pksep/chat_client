@@ -128,6 +128,33 @@ test('пустая строка после заголовка видна в со
   expect(errors).toEqual([]);
 });
 
+test('жёсткий перенос в конце абзаца сохраняет пустую строку из редактора', async ({
+  page
+}) => {
+  const { editor, existing, startEdit } = await openEditableMessage(
+    page,
+    '<p><strong>Заголовок</strong><br /></p><p>Описание.</p>' +
+      '<p><br /><strong>Второй заголовок</strong><br /></p><p>Другое описание.</p>'
+  );
+  await startEdit();
+  await expect(editor).toContainText('Другое описание.');
+
+  const lines = (selector: ReturnType<Page['locator']>) =>
+    selector.evaluateAll(paragraphs =>
+      paragraphs.map(paragraph => {
+        const style = getComputedStyle(paragraph);
+        return Math.round(
+          paragraph.getBoundingClientRect().height /
+            parseFloat(style.lineHeight)
+        );
+      })
+    );
+  const messageParagraphs = existing.locator('.message-content__html > p');
+  const editorParagraphs = editor.locator(':scope > p');
+  expect((await lines(editorParagraphs)).slice(0, 3)).toEqual([2, 1, 3]);
+  expect((await lines(messageParagraphs)).slice(0, 3)).toEqual([2, 1, 3]);
+});
+
 test('смена топика сохраняет редактор и кнопки, разделяя черновики и отмену ввода', async ({
   page
 }) => {
