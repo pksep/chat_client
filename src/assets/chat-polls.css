@@ -1,3 +1,36 @@
+.poll-modal,
+.chat-poll {
+  --poll-accent: var(--action-primary-bg, #77a6ff);
+  --poll-secondary-surface: var(--surface-input-secondary);
+  --poll-secondary-label: var(--text-link, #477bff);
+  --poll-disabled-label: var(--text-secondary);
+  --poll-track: color-mix(
+    in srgb,
+    var(--poll-accent) 14%,
+    var(--surface-overlay)
+  );
+}
+
+:where([data-theme='dark'], .theme-dark) :is(.poll-modal, .chat-poll) {
+  --poll-danger: var(--status-error, #ff6868);
+  --poll-secondary-surface: var(--action-secondary-bg);
+  --poll-secondary-label: var(--text-brand);
+  --poll-disabled-label: var(--text-input-disabled);
+  --poll-track: var(--border-table);
+}
+
+:where([data-theme='dark'], .theme-dark)
+  .message[data-is-me-sender='true']
+  .message__article--poll {
+  --message-background-color: var(--border-table);
+}
+
+:where([data-theme='dark'], .theme-dark)
+  .message[data-is-me-sender='true']
+  .chat-poll {
+  --poll-track: var(--action-secondary-hover-bg);
+}
+
 .poll-modal {
   width: min(500px, calc(100vw - 32px));
   max-width: none;
@@ -97,9 +130,16 @@
 .poll-create__field input::placeholder {
   color: var(--text-disabled);
 }
+:where([data-theme='dark'], .theme-dark) .poll-create__field input {
+  color: color-mix(
+    in srgb,
+    var(--text-primary) 80%,
+    var(--surface-input-secondary)
+  );
+}
 .poll-create__field input:focus-visible {
   outline: none;
-  border-color: var(--action-primary-bg, #77a6ff);
+  border-color: var(--poll-accent);
 }
 .poll-create__input-wrap {
   position: relative;
@@ -115,7 +155,7 @@
   width: 44px;
   border: 0;
   background: transparent;
-  color: var(--text-danger, #ff4d55);
+  color: var(--poll-danger, #ff4d55);
   cursor: pointer;
 }
 .poll-create__add {
@@ -148,13 +188,13 @@
   place-items: center;
   appearance: none;
   box-sizing: border-box;
-  border: 1px solid var(--action-primary-bg, #77a6ff);
+  border: 1px solid var(--poll-accent);
   border-radius: 4px;
   background: var(--surface-overlay);
 }
 .poll-create__settings input:checked,
 .chat-poll__choice input[type='checkbox']:checked {
-  background: var(--action-primary-bg, #77a6ff);
+  background: var(--poll-accent);
 }
 .poll-create__settings input:checked::before,
 .chat-poll__choice input[type='checkbox']:checked::before {
@@ -171,23 +211,23 @@
   padding: 6px 12px;
   border: 0;
   border-radius: 5px;
-  background: var(--action-primary-bg, #77a6ff);
-  color: white;
+  background: var(--poll-accent);
+  color: var(--text-on-brand, #fff);
   font: inherit;
   cursor: pointer;
 }
 .poll-button--secondary {
-  background: var(--surface-input-secondary);
-  color: var(--text-link, #477bff);
+  background: var(--poll-secondary-surface);
+  color: var(--poll-secondary-label);
 }
 .poll-button:disabled {
   background: var(--surface-disabled, #f1f1f1);
-  color: var(--text-secondary);
+  color: var(--poll-disabled-label);
   cursor: default;
 }
 .poll-error {
   margin: 0;
-  color: var(--text-danger, #d43b45);
+  color: var(--poll-danger, #d43b45);
   font-size: 13px;
 }
 .poll-error button {
@@ -262,8 +302,8 @@
 }
 .chat-poll__choice input {
   flex: none;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   margin: 1px 0 0;
 }
 .chat-poll__choice input[type='radio'] {
@@ -273,7 +313,7 @@
   content: '';
   width: 8px;
   height: 8px;
-  background: var(--action-primary-bg, #77a6ff);
+  background: var(--poll-accent);
   border-radius: 50%;
 }
 .chat-poll--results .chat-poll__choice {
@@ -295,16 +335,12 @@
   margin-top: 2px;
   overflow: hidden;
   border-radius: 2px;
-  background: color-mix(
-    in srgb,
-    var(--action-primary-bg, #77a6ff) 14%,
-    var(--surface-overlay)
-  );
+  background: var(--poll-track);
 }
 .chat-poll__track > div {
   height: 100%;
   border-radius: inherit;
-  background: var(--action-primary-bg, #77a6ff);
+  background: var(--poll-accent);
 }
 .chat-poll__option:has(.chat-poll__choice--selected) .chat-poll__track > div {
   background: var(--text-link, #477bff);
@@ -364,9 +400,9 @@
 }
 .poll-voters__question span {
   border-radius: 10px;
-  background: var(--action-primary-bg, #77a6ff);
+  background: var(--poll-accent);
   padding: 0 6px;
-  color: white;
+  color: var(--text-on-brand, #fff);
 }
 .poll-voters__list {
   list-style: none;
@@ -379,6 +415,10 @@
   gap: 10px;
   min-height: 52px;
   border-top: 1px solid var(--border-table);
+}
+
+:where([data-theme='dark'], .theme-dark) .poll-voters__list li {
+  border-color: color-mix(in srgb, var(--border-table) 28%, transparent);
 }
 .poll-voters__list .avatar-yui-kit.chat-poll__avatar {
   --size-avatar: 12px;
