@@ -177,7 +177,11 @@
   align-items: center;
   gap: 10px;
 }
+.poll-create__settings:not(:disabled) :is(label, input) {
+  cursor: pointer;
+}
 .poll-create__settings input {
+  flex: none;
   inline-size: 20px;
   block-size: 20px;
   margin: 0;
@@ -305,6 +309,7 @@
   width: 20px;
   height: 20px;
   margin: 1px 0 0;
+  cursor: inherit;
 }
 .chat-poll__choice input[type='radio'] {
   border-radius: 50%;
@@ -381,9 +386,17 @@
   margin: 0;
   text-align: center;
   color: var(--text-secondary);
+  line-height: 20px;
 }
 .poll-modal--confirm {
   width: min(490px, calc(100vw - 32px));
+  overflow: auto;
+}
+.poll-modal--confirm .poll-modal__surface {
+  max-height: none;
+}
+.poll-modal--confirm .poll-modal__body {
+  overflow: visible;
 }
 .poll-modal--confirm .poll-modal__header,
 .poll-modal--confirm .poll-modal__footer {

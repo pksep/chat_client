@@ -1,7 +1,7 @@
 import { User, Topic } from '@pksep/zod-shared-chat';
 import { Reqi } from '@pksep/reqi';
 import { readJson } from './read-json';
-import { CHAT_CONTENT_REQUEST_TIMEOUT_MS } from '../../utils/network-timeout';
+import { CHAT_CONTENT_REQUEST_TIMEOUT_MS, withNetworkTimeout } from '../../utils/network-timeout';
 import { SearchParams, PaginatedResponse } from './types';
 import type { UserStatusValue } from '../../utils/userStatus';
 import type {
@@ -16,6 +16,7 @@ export interface ChatUserInterface extends CustomBackgroundApi {
   createUser(userData: Partial<User>): Promise<User>;
   getUserProfile(userId: string): Promise<User>;
   getUserProfileDetails(userId: string): Promise<UserProfileDetails>;
+  getYearReview(year: number): Promise<YearReview>;
   updateUserAbout(
     about: string | null
   ): Promise<User & { about: string | null }>;
@@ -30,8 +31,27 @@ export interface UserProfileDetails {
   responseMinutes: number | null;
 }
 
+interface YearReviewContact {
+  id?: string;
+  name: string;
+  avatar: string | null;
+}
+
+export interface YearReview {
+  year: number;
+  timeZone: 'Europe/Moscow';
+  messageCount: number;
+  reaction: string | null;
+  frequentContact: YearReviewContact | null;
+  busiestChat: YearReviewContact | null;
+  longestStreakDays: number;
+  busiestHour: number | null;
+  hourlyActivity: Array<{ hour: number; messageCount: number }>;
+}
+
 export class ChatUser implements ChatUserInterface {
   private reqi: Reqi;
+  private legacyYearReview = true;
 
   constructor(reqi: Reqi) {
     this.reqi = reqi;
@@ -134,6 +154,28 @@ export class ChatUser implements ChatUserInterface {
     if (typeof details?.archived !== 'boolean')
       throw new Error('Не удалось загрузить данные профиля');
     return details;
+  }
+
+  async getYearReview(year: number): Promise<YearReview> {
+    return withNetworkTimeout(async signal => {
+      const currentPath = '/users/me/year-review';
+      const legacyPath = `${currentPath}/2026`;
+      const get = (path: string) => this.reqi.get(path, { parsed: false, request: { signal } });
+      let legacy = year === 2026 && this.legacyYearReview;
+      let response = await get(legacy ? legacyPath : currentPath);
+      if (year === 2026 && response.status === 404) {
+        legacy = !legacy;
+        response = await get(legacy ? legacyPath : currentPath);
+      }
+
+      if (!response.ok) throw new Error('Не удалось загрузить итоги года');
+      const review = await response.json() as YearReview;
+      if (review?.year !== year || !Array.isArray(review.hourlyActivity)) {
+        throw new Error('Не удалось загрузить итоги года');
+      }
+      this.legacyYearReview = legacy;
+      return review;
+    }, CHAT_CONTENT_REQUEST_TIMEOUT_MS);
   }
 
   async updateUserAbout(

@@ -1637,6 +1637,10 @@ export class ChatSDK {
     return this.user.getUserProfileDetails(userId);
   }
 
+  getYearReview(year: number) {
+    return this.user.getYearReview(year);
+  }
+
   updateUserAbout(about: string | null) {
     return this.user.updateUserAbout(about);
   }
