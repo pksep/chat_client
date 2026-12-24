@@ -1119,7 +1119,11 @@ div.message-content__html li {
   min-block-size: 1lh;
 }
 
-.message-content--text .message-content__html > :last-child:not(ul, ol) {
+.message-content__html p[data-trailing-hard-break]::after {
+  content: '\200b';
+}
+
+.message-content--text .message-content__html > :last-child:not(ul, ol, [data-trailing-hard-break]) {
   display: inline;
   margin: 0;
 }

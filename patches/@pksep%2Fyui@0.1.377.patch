@@ -1,7 +1,58 @@
+diff --git a/dist/components/ContentEditor/ContentEditor.vue.d.ts b/dist/components/ContentEditor/ContentEditor.vue.d.ts
+index 30a3317..ba8e883 100644
+--- a/dist/components/ContentEditor/ContentEditor.vue.d.ts
++++ b/dist/components/ContentEditor/ContentEditor.vue.d.ts
+@@ -10,6 +10,9 @@ declare const __VLS_component: import('vue').DefineComponent<import('vue').Extra
+     attachmentDraftKey: {
+         type: import('vue').PropType<string>;
+     };
++    attachmentCaptionBusy: {
++        type: import('vue').PropType<boolean>;
++    };
+     layout: {
+         type: import('vue').PropType<"auto" | "desktop">;
+     };
+@@ -132,6 +135,7 @@ declare const __VLS_component: import('vue').DefineComponent<import('vue').Extra
+     emitAttachFiles: (files: FileList | File[], onlyMedia?: boolean) => Promise<void>;
+     queueAttachFiles: (files: FileList | File[], onlyMedia: boolean) => Promise<void>;
+     preloadEmojiPicker: () => boolean;
++    attachmentCaptionOpen: import('vue').ComputedRef<boolean>;
+ }, {}, {}, {}, import('vue').ComponentOptionsMixin, import('vue').ComponentOptionsMixin, {
+     "unmount-sticker": (stickerId: string) => void;
+     "unmount-send": (params: import('..').IContentEditorSendPayload) => void;
+@@ -146,6 +150,9 @@ declare const __VLS_component: import('vue').DefineComponent<import('vue').Extra
+     attachmentDraftKey: {
+         type: import('vue').PropType<string>;
+     };
++    attachmentCaptionBusy: {
++        type: import('vue').PropType<boolean>;
++    };
+     layout: {
+         type: import('vue').PropType<"auto" | "desktop">;
+     };
+diff --git a/dist/components/ContentEditor/interfaces/content-editor.d.ts b/dist/components/ContentEditor/interfaces/content-editor.d.ts
+index 24358e1..34bd6cb 100644
+--- a/dist/components/ContentEditor/interfaces/content-editor.d.ts
++++ b/dist/components/ContentEditor/interfaces/content-editor.d.ts
+@@ -19,11 +19,13 @@ export interface IContentEditorSlots {
+     'mobile-trailing-action'?: () => unknown;
+     'desktop-left-action'?: () => unknown;
+     'desktop-right-action'?: () => unknown;
++    'attachment-right-action'?: () => unknown;
+ }
+ export interface IContentEditorProps {
+     stickers?: readonly IStickerPickerItem[];
+     /** Разделяет несохранённые вложения разных черновиков в одном экземпляре редактора. */
+     attachmentDraftKey?: string;
++    attachmentCaptionBusy?: boolean;
+     /** Keeps the full toolbar in narrow embedded surfaces. Default: responsive. */
+     layout?: 'auto' | 'desktop';
+     /** Hides attachment dialogs while an embedding surface is collapsed. Keeps files. */
 diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
+index 821b5a5..9a8725b 100644
 --- a/dist/sep-yui.mjs
 +++ b/dist/sep-yui.mjs
-@@ -10924,7 +10924,7 @@
+@@ -10931,7 +10931,7 @@ const BAg = ["data-testid"], YAg = ["data-testid"], yAg = ["open", "data-testid"
      dataTestid: { default: "Tooltip" }
    },
    setup(e) {
@@ -10,7 +61,7 @@ diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
        isShow: !1
      }), l = $(
        () => g.isCanShow && (g.isShow || A.isShow)
-@@ -10976,18 +10976,18 @@
+@@ -10983,18 +10983,18 @@ const BAg = ["data-testid"], YAg = ["data-testid"], yAg = ["open", "data-testid"
            "--tooltip-height": "0",
            "--hint-visibility": "visible"
          };
@@ -32,7 +83,7 @@ diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
        });
      }, h = () => {
        requestAnimationFrame(() => {
-@@ -11048,7 +11048,7 @@
+@@ -11055,7 +11055,7 @@ const BAg = ["data-testid"], YAg = ["data-testid"], yAg = ["open", "data-testid"
          u();
        }
      })), V), M = () => {
@@ -41,22 +92,22 @@ diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
      }, F = () => {
        Y && (window.removeEventListener("scroll", u, !0), window.removeEventListener("resize", u), Y = !1);
      }, x = () => {
-@@ -81772,7 +81772,7 @@
- }, oII = ["src"], aII = { class: "slider-modal__bottom" }, dII = { class: "slider-modal__nav-block" }, cII = ["disabled"], mII = ["src", "alt"], rII = {
+@@ -81779,7 +81779,7 @@ const PgI = (e) => {
+ }, aII = ["src"], dII = { class: "slider-modal__bottom" }, cII = { class: "slider-modal__nav-block" }, mII = ["disabled"], rII = ["src", "alt"], ZII = {
    key: 3,
    class: "slider-modal__slide-extension"
--}, ZII = ["src"], uII = ["disabled"], bII = { class: "slider-modal__nav-block" }, hII = { class: "slider-modal__sub-nav" }, GII = ["disabled"], WII = ["disabled"], wII = ["disabled"], pII = { class: "slider-modal__sub-nav" }, BII = ["disabled"], YII = ["aria-label", "disabled"], yII = ["disabled"], M9 = 80, YF = 20, VII = 80, NII = 20, XII = 3, f9 = 6, RII = 200, HII = /* @__PURE__ */ Xg({
-+}, ZII = ["src"], uII = ["disabled"], bII = { class: "slider-modal__nav-block" }, hII = { class: "slider-modal__sub-nav" }, GII = ["disabled"], WII = ["disabled"], wII = ["disabled"], pII = { class: "slider-modal__sub-nav" }, BII = ["disabled", "aria-disabled", "aria-busy"], YII = ["aria-label", "disabled", "aria-disabled", "aria-busy"], yII = ["disabled"], M9 = 80, YF = 20, VII = 80, NII = 20, XII = 3, f9 = 6, RII = 200, HII = /* @__PURE__ */ Xg({
+-}, uII = ["src"], bII = ["disabled"], hII = { class: "slider-modal__nav-block" }, GII = { class: "slider-modal__sub-nav" }, WII = ["disabled"], wII = ["disabled"], pII = ["disabled"], BII = { class: "slider-modal__sub-nav" }, YII = ["disabled"], yII = ["aria-label", "disabled"], VII = ["disabled"], M9 = 80, YF = 20, NII = 80, XII = 20, RII = 3, f9 = 6, HII = 200, MII = /* @__PURE__ */ Xg({
++}, uII = ["src"], bII = ["disabled"], hII = { class: "slider-modal__nav-block" }, GII = { class: "slider-modal__sub-nav" }, WII = ["disabled"], wII = ["disabled"], pII = ["disabled"], BII = { class: "slider-modal__sub-nav" }, YII = ["disabled", "aria-disabled", "aria-busy"], yII = ["aria-label", "disabled", "aria-disabled", "aria-busy"], VII = ["disabled"], M9 = 80, YF = 20, NII = 80, XII = 20, RII = 3, f9 = 6, HII = 200, MII = /* @__PURE__ */ Xg({
    name: "SliderModal",
    __name: "SliderModal",
    props: {
-@@ -82177,14 +82177,19 @@
+@@ -82184,14 +82184,19 @@ const PgI = (e) => {
          style: wg,
          imageStyle: Og
        });
 -    }, Xl = () => {
 -      var gg;
--      (gg = i.file) != null && gg.path && fgI(
+-      (gg = i.file) != null && gg.path && SgI(
 -        i.file.path,
 -        i.file.name,
 -        i.file.file,
@@ -67,7 +118,7 @@ diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
 +      chatDownloadPending.value = true;
 +      const feedback = window.__CHAT_NATIVE_FILE__?.beginDownload?.();
 +      try {
-+        await fgI(i.file.path, i.file.name, i.file.file, i.file.downloadPath);
++        await SgI(i.file.path, i.file.name, i.file.file, i.file.downloadPath);
 +        feedback?.success();
 +      } catch (error) {
 +        feedback?.error(error);
@@ -78,7 +129,7 @@ diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
      }, Bn = (gg, wg = !1) => {
        var Eg;
        const Og = gg.target;
-@@ -82487,12 +82492,23 @@
+@@ -82494,12 +82499,23 @@ const PgI = (e) => {
          const XI = OI(i.file);
          return XI && typeof document.execCommand == "function" && Cd(XI) ? !0 : (console.error("Clipboard write failed", Eg), !1);
        }
@@ -108,7 +159,7 @@ diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
      }, ys = (gg) => {
        var Eg;
        if (!((gg.ctrlKey || gg.metaKey) && (gg.code === "KeyC" || gg.key.toLowerCase() === "c")) || TZ(gg.target)) return;
-@@ -82848,6 +82864,9 @@
+@@ -82855,6 +82871,9 @@ const PgI = (e) => {
                      P("button", {
                        class: "slider-modal__side-button",
                        disabled: Qg.value,
@@ -118,7 +169,7 @@ diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
                        onClick: Xl
                      }, [
                        dg(Lg, {
-@@ -82861,6 +82880,8 @@
+@@ -82868,6 +82887,8 @@ const PgI = (e) => {
                        class: "slider-modal__side-button",
                        "aria-label": Se.value,
                        disabled: jC.value,
@@ -127,7 +178,7 @@ diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
                        onClick: td
                      }, [
                        dg(Lg, {
-@@ -121686,6 +121707,7 @@
+@@ -121693,6 +121714,7 @@ const xo = (e) => {
    props: /* @__PURE__ */ Lt({
      stickers: {},
      attachmentDraftKey: {},
@@ -135,7 +186,7 @@ diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
      layout: {},
      suspended: { type: Boolean },
      attachmentMode: {},
-@@ -122297,6 +122319,7 @@
+@@ -122306,6 +122328,7 @@ const xo = (e) => {
          T.files.map((_) => Pt(_))
        ), eA(T.files, T.onlyMedia);
      }, td = () => {
@@ -143,7 +194,7 @@ diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
        eI != null && eI.value && (o("unmount-send", {
          content: eI.value.getHTML(),
          files: W.value.length ? yn(W.value) : void 0,
-@@ -122670,7 +122693,8 @@
+@@ -122679,7 +122702,8 @@ const xo = (e) => {
        editor: eI,
        emitAttachFiles: Ht,
        queueAttachFiles: eA,
@@ -153,7 +204,7 @@ diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
      }), (T, _) => (k(), O(nI, null, [
        P("div", {
          ref_key: "mainMentionAnchorRef",
-@@ -123173,8 +123197,11 @@
+@@ -123182,8 +123206,11 @@ const xo = (e) => {
                        _: 1
                      }, 8, ["type", "size"])) : Yg("", !0)
                    ]),
@@ -166,51 +217,3 @@ diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
                      class: "toolbar-button right",
                      size: j(DI).small,
                      onClick: td
-diff --git a/dist/components/ContentEditor/ContentEditor.vue.d.ts b/dist/components/ContentEditor/ContentEditor.vue.d.ts
---- a/dist/components/ContentEditor/ContentEditor.vue.d.ts
-+++ b/dist/components/ContentEditor/ContentEditor.vue.d.ts
-@@ -10,6 +10,9 @@
-     attachmentDraftKey: {
-         type: import('vue').PropType<string>;
-     };
-+    attachmentCaptionBusy: {
-+        type: import('vue').PropType<boolean>;
-+    };
-     layout: {
-         type: import('vue').PropType<"auto" | "desktop">;
-     };
-@@ -129,6 +132,7 @@
-     emitAttachFiles: (files: FileList | File[], onlyMedia?: boolean) => Promise<void>;
-     queueAttachFiles: (files: FileList | File[], onlyMedia: boolean) => Promise<void>;
-     preloadEmojiPicker: () => boolean;
-+    attachmentCaptionOpen: import('vue').ComputedRef<boolean>;
- }, {}, {}, {}, import('vue').ComponentOptionsMixin, import('vue').ComponentOptionsMixin, {
-     "unmount-sticker": (stickerId: string) => void;
-     "unmount-send": (params: import('..').IContentEditorSendPayload) => void;
-@@ -142,6 +146,9 @@
-     };
-     attachmentDraftKey: {
-         type: import('vue').PropType<string>;
-+    };
-+    attachmentCaptionBusy: {
-+        type: import('vue').PropType<boolean>;
-     };
-     layout: {
-         type: import('vue').PropType<"auto" | "desktop">;
-diff --git a/dist/components/ContentEditor/interfaces/content-editor.d.ts b/dist/components/ContentEditor/interfaces/content-editor.d.ts
---- a/dist/components/ContentEditor/interfaces/content-editor.d.ts
-+++ b/dist/components/ContentEditor/interfaces/content-editor.d.ts
-@@ -18,11 +18,13 @@
-     'mobile-trailing-action'?: () => unknown;
-     'desktop-left-action'?: () => unknown;
-     'desktop-right-action'?: () => unknown;
-+    'attachment-right-action'?: () => unknown;
- }
- export interface IContentEditorProps {
-     stickers?: readonly IStickerPickerItem[];
-     /** Разделяет несохранённые вложения разных черновиков в одном экземпляре редактора. */
-     attachmentDraftKey?: string;
-+    attachmentCaptionBusy?: boolean;
-     /** Keeps the full toolbar in narrow embedded surfaces. Default: responsive. */
-     layout?: 'auto' | 'desktop';
-     /** Hides attachment dialogs while an embedding surface is collapsed. Keeps files. */

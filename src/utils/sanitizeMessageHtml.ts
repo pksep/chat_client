@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify';
 import { restoreMessageLinkLabel } from './message-links';
+import { restoreMessageLists } from './message-list-markup';
 
 const MESSAGE_ALLOWED_TAGS = [
   'p',
@@ -255,6 +256,20 @@ export const sanitizeMessageHtml = (
   const template = document.createElement('template');
   template.innerHTML = String(sanitized);
   normalizeSafeAttributes(template, format === 'ai-markdown');
+  restoreMessageLists(template.content);
+
+  if (format !== 'ai-markdown') {
+    // В редакторе последний жёсткий перенос создаёт пустую строку перед следующим абзацем.
+    for (const paragraph of template.content.querySelectorAll('p:has(br)')) {
+      const breaks = paragraph.querySelectorAll('br');
+      if (breaks.length === 1 && !paragraph.textContent?.trim()) continue;
+      const afterBreak = document.createRange();
+      afterBreak.setStartAfter(breaks[breaks.length - 1]);
+      afterBreak.setEnd(paragraph, paragraph.childNodes.length);
+      if (!afterBreak.toString().trim())
+        paragraph.setAttribute('data-trailing-hard-break', '');
+    }
+  }
 
   if (
     format === 'ai-markdown' &&

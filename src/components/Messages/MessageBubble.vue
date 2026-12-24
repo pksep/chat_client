@@ -52,6 +52,9 @@
         :message-status="hasExternalChannel ? undefined : props.messageStatus"
         @navigate-message="handleNavigateMessage"
       >
+        <template v-if="poll && props.topicId && props.messageId" #poll>
+          <ChatPollCard :key="props.messageId" :topic-id="props.topicId" :message-id="props.messageId" :message-poll="poll" :outgoing="!!props.isMeSender" :read-only="props.isSelectionMode" />
+        </template>
         <template #quick-reply>
           <MessageQuickReply
             v-if="canQuickReply"
@@ -175,6 +178,8 @@ import { IMedia } from '../interfaces/interfaces';
 import MessageContextMenu from './MessageContextMenu.vue';
 import { pinnedMessagesViewTopicId } from '../../services/pinned-messages-view';
 import MessageBubbleText from './MessageBubbleText.vue';
+import ChatPollCard from './ChatPollCard.vue';
+import { readChatPoll } from '../../services/useChatSDK/polls';
 import MessageQuickReply from './MessageQuickReply.vue';
 import MessageBubbleSticker from './MessageBubbleSticker.vue';
 import { getMessageSticker } from '../../utils/stickers';
@@ -222,6 +227,7 @@ const props = withDefaults(defineProps<IMessageBubbleProps>(), {
   dataTestid: () => 'MessageBubble',
   media: () => []
 });
+const poll = computed(() => readChatPoll(props.messageEx));
 const linkPreview = computed(() =>
   getMessageLinkPreview(props.messageEx, props.message)
 );
