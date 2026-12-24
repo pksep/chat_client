@@ -1,3 +1,20 @@
+# [1.72.0](https://github.com/pksep/chat_client/compare/v1.71.2...v1.72.0) (2026-12-24)
+
+
+### Bug Fixes
+
+* **calls:** restore macOS call invitations (CHAT-587) [skip ci] ([4382c18](https://github.com/pksep/chat_client/commit/4382c18713bde83adb030f00f1b9a3ddab6ffe9e))
+* **chat:** match dark poll colors to Figma (CHAT-586) ([3a59a33](https://github.com/pksep/chat_client/commit/3a59a3385abf223a046899eb08f32f91e17ef492))
+* **chat:** match the poll dialog close control to Figma (CHAT-586) ([a6e5136](https://github.com/pksep/chat_client/commit/a6e51369aab7edb332796feb6752e8d25b77d835))
+* **chat:** render saved hard breaks and repair list markers (CHAT-586) ([597f881](https://github.com/pksep/chat_client/commit/597f8818f0b3566a2cec7ee632e274195bb20049))
+* **chat:** show poll creation only in group chats (CHAT-586) ([9e36335](https://github.com/pksep/chat_client/commit/9e36335ae587be611649a279fe63d52e102ee11d))
+
+
+### Features
+
+* **chat:** add polls to the chat client (CHAT-586) ([24213ae](https://github.com/pksep/chat_client/commit/24213ae8da25b48569c3abc6ec40f5ed99c93d40))
+* **desktop:** show the chat year review (CHAT-588) ([bdf7fda](https://github.com/pksep/chat_client/commit/bdf7fda33df475eed9268f61b5db1b1e49389991))
+
 ## [1.71.2](https://github.com/pksep/chat_client/compare/v1.71.1...v1.71.2) (2026-12-23)
 
 
