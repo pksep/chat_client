@@ -40,6 +40,7 @@
         ref="contentEditorRef"
         :attachment-draft-key="composerDraftKey"
         :active-attach-file="props.allowAttachFile"
+        :attachment-actions="pollMenu"
         :active-select-user="allowMentionUsers"
         :active-select-slash="isBotChat && botCommands.length > 0"
         :mention-items="users"
@@ -231,10 +232,12 @@
         @close="closeDraftMediaViewer"
       />
     </Teleport>
+    <CreatePollModal v-if="pollOpen && props.topicId" :topic-id="props.topicId" @close="pollOpen = false" />
   </div>
 </template>
 
 <script lang="ts" setup>
+import CreatePollModal from './CreatePollModal.vue';
 import {
   computed,
   nextTick,
@@ -331,6 +334,7 @@ interface Props {
   forwardMessages: IMessage[];
   allowEmptySend?: boolean;
   allowAttachFile?: boolean;
+  allowPoll?: boolean;
   allowSelectUser?: boolean;
   enableLinkPreview?: boolean;
   customActionTitle?: string;
@@ -360,6 +364,29 @@ const props = withDefaults(defineProps<Props>(), {
 });
 const managerTopicId = computed(() => props.topicId);
 useManagerRouteSubscription(managerTopicId);
+const { byTopic: managerInquiriesByTopic } = useManagerInquiries();
+
+const pollOpen = ref(false);
+const pollMenu = computed(() => {
+  const canCreate =
+    props.allowPoll &&
+    !props.editMessage &&
+    !props.forwardMessages.length &&
+    !managerInquiriesByTopic.value.has(managerTopicId.value || '');
+  return canCreate
+    ? [
+        {
+          value: 'Опрос',
+          iconName: IconNameEnum.poll,
+          function: () => { pollOpen.value = true; }
+        }
+      ]
+    : [];
+});
+watch(
+  () => props.topicId,
+  () => { pollOpen.value = false; }
+);
 
 const TYPING_IDLE_TIMEOUT_MS = 2500;
 const TYPING_PING_INTERVAL_MS = 2000;
@@ -388,7 +415,7 @@ const canUseStickers = computed(
   () =>
     !props.editMessage &&
     route.value.type !== RouteTypes.AI &&
-    !useManagerInquiries().byTopic.value.has(props.topicId || route.value.id)
+    !managerInquiriesByTopic.value.has(props.topicId || route.value.id)
 );
 
 const replyActionTitle = computed(() => {

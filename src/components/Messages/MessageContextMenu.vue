@@ -191,6 +191,7 @@
           v-if="
             props.isMeSender &&
             !!props.message &&
+            !readChatPoll(props.messageEx) &&
             !getMessageSticker(props.messageEx, props.media)
           "
           :type="ButtonTypeEnum.popover"
@@ -373,6 +374,7 @@
 </template>
 
 <script setup lang="ts">
+import { readChatPoll } from '../../services/useChatSDK/polls';
 import { usePinComments } from '../../services/usePinComments';
 import {
   BackButtonPriority,

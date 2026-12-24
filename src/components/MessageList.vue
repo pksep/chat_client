@@ -373,6 +373,7 @@
     :suspended="props.suspended"
     :inert="props.suspended || undefined"
     :topic-id="activeTopic?.id"
+    :allow-poll="activeTopic?.type === TopicType.DM || activeTopic?.type === TopicType.Group"
     enable-link-preview
     v-model="composerInputText"
     ref="messageListInputRef"
