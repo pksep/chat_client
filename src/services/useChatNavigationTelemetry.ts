@@ -81,11 +81,14 @@ const getRouteSnapshot = (): ChatRouteSnapshot => {
     };
   }
 
+  const url = new URL(window.location.href);
+  if (url.searchParams.has('callInvite')) url.searchParams.delete('callInvite');
+
   return {
     type: route?.type || null,
     id: route?.id || null,
-    href: window.location.href,
-    pathname: window.location.pathname
+    href: url.href,
+    pathname: url.pathname
   };
 };
 
