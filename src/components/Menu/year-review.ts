@@ -12,14 +12,24 @@ interface CachedYearReview {
 const cacheDurationMs = 60 * 60 * 1000;
 const yearReviewCache = new Map<string, CachedYearReview>();
 const activeRequests = new Map<string, Promise<YearReview | null>>();
-const calendarYear = new Intl.DateTimeFormat('en', {
+const moscowDate = new Intl.DateTimeFormat('en', {
   year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
   timeZone: 'Europe/Moscow'
 });
-export const getMoscowYear = (date: Date) => Number(calendarYear.format(date));
+
+export function getYearReviewSeason(date: Date): number | null {
+  const parts = moscowDate.formatToParts(date);
+  const month = Number(parts.find(part => part.type === 'month')?.value);
+  const day = Number(parts.find(part => part.type === 'day')?.value);
+  return month === 12 && day >= 10
+    ? Number(parts.find(part => part.type === 'year')?.value)
+    : null;
+}
 
 const cacheKey = (account: string, year: number) =>
-  `chat:year-review:${year}:${account}`;
+  `chat:year-review:v2:${year}:${account}`;
 
 async function useReviewStore<T>(
   mode: IDBTransactionMode,
@@ -40,6 +50,9 @@ function freshSummary(
   year: number
 ): YearReview | null {
   if (cached?.summary?.year !== year) return null;
+  if (cached.summary.periodEnd === `${year}-12-10`) return cached.summary;
+
+  // Пока развёрнут прежний сервер, его расчёт используется только временно.
   const elapsed = Date.now() - cached.cachedAt;
   return elapsed >= 0 && elapsed < cacheDurationMs ? cached.summary : null;
 }

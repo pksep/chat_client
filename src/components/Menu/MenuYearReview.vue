@@ -1,20 +1,22 @@
 <template>
-  <button
-    type="button"
-    class="year-review-launch"
-    :aria-label="`Мой ${year}`"
-    aria-haspopup="dialog"
-    @click.stop="openReview"
-  >
-    <YearReviewBadge>Мой<br />{{ year }}</YearReviewBadge>
-  </button>
-  <YearReviewDialog
-    :open="open"
-    :year="year"
-    :summary="summary"
-    :loading="loading"
-    @close="open = false"
-  />
+  <template v-if="year !== null">
+    <button
+      type="button"
+      class="year-review-launch"
+      :aria-label="`Мой ${year}`"
+      aria-haspopup="dialog"
+      @click.stop="openReview"
+    >
+      <YearReviewBadge>Мой<br />{{ year }}</YearReviewBadge>
+    </button>
+    <YearReviewDialog
+      :open="open"
+      :year="year"
+      :summary="summary"
+      :loading="loading"
+      @close="open = false"
+    />
+  </template>
 </template>
 
 <script setup lang="ts">
@@ -24,7 +26,7 @@ import YearReviewDialog from './YearReviewDialog.vue';
 import YearReviewBadge from './YearReviewBadge.vue';
 import {
   getCachedYearReview,
-  getMoscowYear,
+  getYearReviewSeason,
   refreshYearReview
 } from './year-review';
 import type { YearReview } from '../../services/useChatSDK/user';
@@ -32,7 +34,7 @@ import { getChatSDK } from '../../services/useChat';
 
 const props = defineProps<{ account: string }>();
 const now = useNow({ interval: 60_000 });
-const year = computed(() => getMoscowYear(now.value));
+const year = computed(() => getYearReviewSeason(now.value));
 const open = ref(false);
 const loading = ref(false);
 const summary = ref<YearReview | null>(null);
@@ -41,12 +43,11 @@ onScopeDispose(() => {
   active = false;
 });
 
-async function loadReview() {
-  const requestedYear = year.value;
+async function loadReview(requestedYear: number) {
   summary.value = getCachedYearReview(props.account, requestedYear);
   const sdk = getChatSDK();
   if (!sdk) return;
-  loading.value = true;
+  loading.value = !summary.value;
   try {
     const result = await refreshYearReview(
       props.account,
@@ -64,12 +65,16 @@ async function loadReview() {
 }
 
 function openReview() {
+  const requestedYear = getYearReviewSeason(new Date());
+  if (requestedYear === null || requestedYear !== year.value) return;
   open.value = true;
-  void loadReview();
+  void loadReview(requestedYear);
 }
 
 watch(year, () => {
-  if (open.value) void loadReview();
+  open.value = false;
+  loading.value = false;
+  summary.value = null;
 });
 </script>
 
