@@ -213,8 +213,9 @@
       </ContentEditor>
     </div>
     <ContextMenu
-      :visible="!!composerMenuPosition"
-      :position="composerMenuPosition"
+      :visible="!!composerMenu"
+      :position="composerMenu?.position"
+      force-flip-y
       :show-native-menu-tip="false"
       :data-testid="`${props.dataTestid}-ComposerPaste`"
       @unmount-close="closeComposerMenu"
@@ -223,9 +224,9 @@
         :type="ButtonTypeEnum.ghost"
         :size="SizesEnum.small"
         @mousedown.prevent
-        @click="pasteIntoComposer"
+        @click="composerMenu?.paste()"
       >
-        Вставить
+        <PasteIcon /> Вставить
       </Button>
     </ContextMenu>
     <ChatStickerPicker
@@ -282,6 +283,7 @@ import type { SliderMediaItem } from '../../utils/live-slider-item';
 import EditIcon from '../UI/EditIcon.vue';
 import AiDictationButton from '../AI/AiDictationButton.vue';
 import ForwardIcon from '../UI/ForwardIcon.vue';
+import PasteIcon from '../UI/PasteIcon.vue';
 import SkeletonBlock from '../UI/SkeletonBlock.vue';
 import ContextMenu from '../ContactList/ContextMenu.vue';
 import MessageDraftLinkPreview from './MessageDraftLinkPreview.vue';
@@ -1005,12 +1007,19 @@ const readClipboardText = async (): Promise<string> => {
   return trimEditorPasteText((await navigator.clipboard?.readText?.()) || '');
 };
 
-const composerMenuPosition = ref<{ x: number; y: number }>();
+const composerMenu = shallowRef<{
+  position: { x: number; y: number };
+  paste: () => void;
+}>();
+let pendingClipboardRead: AbortController | undefined;
+
 const closeComposerMenu = () => {
-  composerMenuPosition.value = undefined;
+  pendingClipboardRead?.abort();
+  pendingClipboardRead = undefined;
+  composerMenu.value = undefined;
 };
 
-const openComposerMenu = (event: MouseEvent) => {
+const openComposerMenu = async (event: MouseEvent) => {
   const editor = contentEditorRef.value?.editor;
   if (
     event.defaultPrevented ||
@@ -1025,36 +1034,50 @@ const openComposerMenu = (event: MouseEvent) => {
 
   event.preventDefault();
   event.stopPropagation();
-  composerMenuPosition.value = { x: event.clientX, y: event.clientY };
+  closeComposerMenu();
+
+  const request = new AbortController();
+  pendingClipboardRead = request;
+  const options = { capture: true, signal: request.signal };
+  document.addEventListener('pointerdown', closeComposerMenu, options);
+  document.addEventListener('keydown', closeComposerMenu, options);
+  const draft = composerDraftKey.value;
+  const { doc, selection } = editor.state;
+  const isCurrent = () =>
+    !props.suspended &&
+    draft === composerDraftKey.value &&
+    editor === contentEditorRef.value?.editor &&
+    editor.isEditable &&
+    editor.state.doc === doc &&
+    editor.state.selection.eq(selection);
+
+  try {
+    const text = await readClipboardText();
+    if (request.signal.aborted || !text || !isCurrent()) return;
+
+    const top = inputContainerRef.value?.getBoundingClientRect().top;
+    composerMenu.value = {
+      position: { x: event.clientX, y: (top ?? event.clientY) - 6 },
+      paste: () => {
+        closeComposerMenu();
+        if (!isCurrent()) return;
+        editor.view.focus();
+        editor.view.pasteHTML(clipboardParagraphs(text));
+      }
+    };
+  } catch {
+    if (!request.signal.aborted) {
+      showErrorNotification('Не удалось прочитать буфер обмена');
+    }
+  } finally {
+    request.abort();
+    if (pendingClipboardRead === request) pendingClipboardRead = undefined;
+  }
 };
 
 watch([composerDraftKey, () => props.suspended], closeComposerMenu);
 
-const pasteIntoComposer = async () => {
-  const editor = contentEditorRef.value?.editor;
-  closeComposerMenu();
-  if (!editor?.isEditable || props.suspended) return;
-
-  const draft = composerDraftKey.value;
-  const { doc, selection } = editor.state;
-  let text: string;
-  try {
-    text = await readClipboardText();
-  } catch {
-    showErrorNotification('Не удалось прочитать буфер обмена');
-    return;
-  }
-  if (
-    !text ||
-    props.suspended ||
-    draft !== composerDraftKey.value ||
-    editor !== contentEditorRef.value?.editor ||
-    !editor.isEditable ||
-    editor.state.doc !== doc ||
-    !editor.state.selection.eq(selection)
-  )
-    return;
-
+const clipboardParagraphs = (text: string) => {
   // Отдельный абзац для каждой строки сохраняет пустые строки при вставке.
   const container = document.createElement('div');
   for (const line of text.split('\n')) {
@@ -1062,8 +1085,7 @@ const pasteIntoComposer = async () => {
     paragraph.textContent = line;
     container.append(paragraph);
   }
-  editor.view.focus();
-  editor.view.pasteHTML(container.innerHTML);
+  return container.innerHTML;
 };
 
 const reportInputHeight = (): void => {
@@ -1258,6 +1280,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  closeComposerMenu();
   desktopInstallBlockers.delete(blockUpdateForAttachments);
   keyboardMediaDisposed = true;
   inputResizeObserver?.disconnect();

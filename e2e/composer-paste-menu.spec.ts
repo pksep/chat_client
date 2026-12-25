@@ -13,7 +13,9 @@ test('контекстное меню композера вставляет те
   await openFixture(page, { topicCount: 1 });
   await openTopic(page, 0);
 
-  const editor = page.locator('.chat__input .ProseMirror[contenteditable=true]');
+  const editor = page.locator(
+    '.chat__input .ProseMirror[contenteditable=true]'
+  );
   await editor.fill('Заменяемый текст');
   await editor.evaluate(element => {
     const selection = window.getSelection()!;
@@ -23,7 +25,20 @@ test('контекстное меню композера вставляет те
 
   const menu = page.locator('.chat__input .context-menu');
   await expect(menu.getByRole('button')).toHaveCount(1);
-  await menu.getByRole('button', { name: 'Вставить', exact: true }).click();
+  await expect
+    .poll(() =>
+      menu.evaluate(element => {
+        const input = element.closest('.chat__input')!;
+        return (
+          element.getBoundingClientRect().bottom <=
+          input.getBoundingClientRect().top
+        );
+      })
+    )
+    .toBe(true);
+  const paste = menu.getByRole('button', { name: 'Вставить', exact: true });
+  await expect(paste.locator('svg[aria-hidden="true"]')).toBeVisible();
+  await paste.click();
   await expect(menu).toBeHidden();
   await expect(editor.locator('p')).toHaveText([
     'Первая строка',
@@ -31,4 +46,76 @@ test('контекстное меню композера вставляет те
     '<вторая строка>'
   ]);
   await expect(editor).toBeFocused();
+});
+
+test('при пустом буфере или одних пробелах меню не появляется', async ({
+  page
+}) => {
+  await page.addInitScript(() => {
+    const values = ['', ' \n\t\u200b ', 'текст'];
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        readText: async () => {
+          const value = values.shift();
+          document.body.dataset.readsLeft = String(values.length);
+          return value;
+        }
+      }
+    });
+  });
+  await openFixture(page, { topicCount: 1 });
+  await openTopic(page, 0);
+  const editor = page.locator(
+    '.chat__input .ProseMirror[contenteditable=true]'
+  );
+  const menu = page.locator('.chat__input .context-menu');
+  await editor.fill('Черновик');
+  for (const remaining of [2, 1]) {
+    await editor.click({ button: 'right' });
+    await expect(page.locator('body')).toHaveAttribute(
+      'data-reads-left',
+      String(remaining)
+    );
+    await expect(menu).toHaveCount(0);
+  }
+  await expect(editor).toHaveText('Черновик');
+  await editor.click({ button: 'right' });
+  await expect(menu).toBeVisible();
+});
+
+test('после смены чата запоздалый ответ буфера не открывает меню', async ({
+  page
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        readText: () =>
+          new Promise(resolve => {
+            window.addEventListener(
+              'finish-clipboard-read',
+              () => resolve('текст'),
+              { once: true }
+            );
+            document.body.dataset.readPending = 'true';
+          })
+      }
+    });
+  });
+  await openFixture(page, { topicCount: 2 });
+  await openTopic(page, 0);
+  const editor = page.locator(
+    '.chat__input .ProseMirror[contenteditable=true]'
+  );
+  await editor.click({ button: 'right' });
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-read-pending',
+    'true'
+  );
+  await openTopic(page, 1);
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('finish-clipboard-read'))
+  );
+  await expect(page.locator('.chat__input .context-menu')).toHaveCount(0);
 });
