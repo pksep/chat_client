@@ -42,13 +42,14 @@
             {{ unconfirmedLabel }}
           </span>
           <a
-            v-if="showCardLink(task, step, index)"
+            v-if="cardLinks.has(index)"
             class="ai-action-pipeline__link"
             :href="step.erpCardUrl"
             target="_blank"
             rel="noopener noreferrer"
             @click.stop="openErpCard"
-          >Открыть в СЭП</a>
+            >Открыть в СЭП</a
+          >
         </span>
       </li>
     </ol>
@@ -66,21 +67,34 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import { Badges, BadgesTypeEnum } from '@pksep/yui';
 import type { AiActionTask } from '../../services/aiActionTasks';
 import { openErpCard } from '../../services/aiErpCard';
+import { erpCardIdentity } from '../../services/aiActionTaskContract';
 
-defineProps<{
+const props = defineProps<{
   task: AiActionTask;
 }>();
 
 type Step = AiActionTask['steps'][number];
 
-const showCardLink = (task: AiActionTask, step: Step, index: number): boolean =>
-  step.status === 'completed' && Boolean(step.erpCardUrl) &&
-  !task.steps.slice(0, index).some(item =>
-    item.status === 'completed' && item.erpCardUrl === step.erpCardUrl
-  );
+const cardLinks = computed((): Set<number> => {
+  const seen = new Set<string>();
+  const links = new Set<number>();
+
+  props.task.steps.forEach((step, index) => {
+    if (step.status !== 'completed' || !step.erpCardUrl) return;
+
+    const card = erpCardIdentity(step.erpCardUrl);
+    if (!card || seen.has(card)) return;
+
+    seen.add(card);
+    links.add(index);
+  });
+
+  return links;
+});
 
 const statusLabels: Record<Step['status'], string> = {
   pending: 'Ожидает выполнения',

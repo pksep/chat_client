@@ -399,6 +399,7 @@
           ref="contentEditorRef"
           v-model="draft"
           :attachment-draft-key="composerKey"
+          :suspended="route.type !== RouteTypes.AI"
           :active-attach-file="true"
           :active-send="!!activeForwardDraft"
           :disable-send-on-enter="sendUnavailable"
@@ -604,6 +605,7 @@ import {
   defineAsyncComponent,
   nextTick,
   onBeforeUnmount,
+  onDeactivated,
   onMounted,
   ref,
   watch
@@ -1138,7 +1140,7 @@ const {
   label: dictationButtonLabel,
   toggle: toggleDictation
 } = useComposerDictation({
-  context: () => [activeView.value, composerKey.value],
+  context: () => [route.value.type, activeView.value, composerKey.value],
   mode: () => responseMode.value,
   onText: text => {
     appendToDraft(text);
@@ -2421,6 +2423,19 @@ onMounted(() => {
   document.addEventListener('change', handleComposerFileChange, true);
   document.addEventListener('paste', handleImagePaste, true);
   focusComposer();
+});
+
+onDeactivated((): void => {
+  // Не оставляем всплывающие окна поверх обычного чата. Файлы остаются в редакторе.
+  if (forwardModalOpen.value) closeForwardModal();
+  closeMessageContextMenu();
+  closePinnedMessageUnpinModal();
+  composerSettingsRef.value?.close();
+  isPermissionMenuOpen.value = false;
+  clearMessageSelection();
+  pendingDeleteMessageIds.value = [];
+  clearMessageHighlight();
+  setViewedSession(null);
 });
 
 onBeforeUnmount(() => {

@@ -823,7 +823,7 @@ test('итог под списком обновляется один раз и �
             message: 'Укажите имя файла.',
             retryable: false
           }
-        : { ...step, status: 'completed', erpCardUrl: url }
+        : { ...step, status: 'completed', erpCardUrl: index === 0 ? url : url + '/' }
     );
 
     await route.fulfill({ json: { task: plan } });
@@ -843,6 +843,7 @@ test('итог под списком обновляется один раз и �
     page.locator('.ai-assistant__answer').getByText(/Выполнено 2 из 3/)
   ).toHaveCount(1);
   await page.reload();
+  await expect(page.locator('#startup-shell')).toHaveCount(0, { timeout: 30_000 });
   await expect(summary).toHaveText(failure);
   await expect(summary).toHaveAttribute('aria-live', 'polite');
   expect(
@@ -850,9 +851,7 @@ test('итог под списком обновляется один раз и �
       element => element.scrollWidth <= element.clientWidth + 1
     )
   ).toBe(true);
-  await expect(page.locator('#startup-shell')).toHaveCount(0, {
-    timeout: 30_000
-  });
+
   await timeline.screenshot({ path: info.outputPath('partial.png') });
 
   plan.version++;
@@ -866,14 +865,13 @@ test('итог под списком обновляется один раз и �
     message: undefined
   };
   await page.reload();
+  await expect(page.locator('#startup-shell')).toHaveCount(0, { timeout: 30_000 });
   await expect(summary).toHaveText(success);
   await expect(page.locator('.ai-assistant__answer')).not.toContainText(
     'Укажите имя файла'
   );
   await expect(timeline.getByText('Открыть в СЭП')).toHaveCount(1);
-  await expect(page.locator('#startup-shell')).toHaveCount(0, {
-    timeout: 30_000
-  });
+
   await timeline.screenshot({ path: info.outputPath('complete.png') });
 });
 

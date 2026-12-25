@@ -76,18 +76,37 @@ mock.module('../src/composables/useNotifications', () => ({
   showErrorNotification: () => undefined
 }));
 
+let serverProtocol: 0 | 1 = 0;
+let answerCard = false;
+
 mock.module('../src/services/aiConversationHistory', () => ({
   fetchAiConversationState: async () => ({
     deleted: false,
     generation: 0,
-    protocol: 0
+    protocol: serverProtocol
   }),
   initializeAiConversation: async () => ({
     deleted: false,
     generation: 0,
     protocol: 0
   }),
-  fetchAiConversationTranscript: async () => ({ messages: [] }),
+  fetchAiConversationTranscript: async () => ({
+    protocol: 1,
+    generation: 0,
+    messages: answerCard && streamContext ? [{
+      id: 'card',
+      role: 'assistant',
+      requestId: streamContext.requestId,
+      timestamp: 1,
+      content: '',
+      pendingToolApprovals: [],
+      outputAttachments: [],
+      attachments: [],
+      activity: { messageId: 'production-card' }
+    }] : [],
+    tasks: [],
+    incompleteMessages: []
+  }),
   setAiConversationMessagePin: async () => undefined,
   mutateAiConversation: async () => undefined,
   resetAiConversation: async () => undefined
@@ -176,6 +195,8 @@ const shortenStreamTimeout = (milliseconds: number) => {
 };
 
 beforeEach(() => {
+  serverProtocol = 0;
+  answerCard = false;
   savedHistories.length = 0;
   streamSignal = undefined;
   streamContext = undefined;
@@ -189,6 +210,118 @@ afterEach(() => {
 });
 
 describe('useMastra stream lifecycle', () => {
+  test('при отказе записи повторяет только фоновый результат и сохраняет параллельное сообщение', async (): Promise<void> => {
+    const runtime = useMastra({ agentId: 'test-agent', chatId: 'chat' });
+    runtimes.push(runtime);
+    await runtime.waitForHistory();
+    const incoming = [{ role: 'assistant' as const, sourceId: 'automation:1:run1', content: 'Готово' }];
+
+    saveChatMessages.mockImplementationOnce(async () => {
+      runtime.messages.value.push({ role: 'user', content: 'Следующий вопрос' });
+      throw new Error('Диск заполнен');
+    });
+
+    await expect(runtime.appendExternalMessages(incoming, () => true)).rejects.toThrow('Диск заполнен');
+    expect(runtime.messages.value.map(message => message.content)).toEqual(['Следующий вопрос']);
+    expect(await runtime.appendExternalMessages(incoming, () => true)).toBe(1);
+    expect(await runtime.appendExternalMessages(incoming, () => true)).toBe(0);
+    expect(savedHistories.at(-1)?.map(message => message.content)).toEqual(['Следующий вопрос', 'Готово']);
+  });
+
+  test('получает из истории карточку без текста вместо ошибки пустого ответа', async (): Promise<void> => {
+    serverProtocol = 1;
+    answerCard = true;
+    const stream = createControlledStream();
+    streamFactory = () => stream.response;
+    const runtime = createRuntime();
+    const sending = runtime.sendMessage('Покажи задание 819.2');
+    await waitFor(() => Boolean(streamContext));
+    stream.push({ type: 'finish' });
+    stream.close();
+
+    await sending;
+    await waitFor(() => runtime.messages.value.some(message => message.id === 'card'));
+    expect(runtime.lastError.value).toBeNull();
+    expect(runtime.messages.value.at(-1)?.productionActivity).toEqual({ messageId: 'production-card' });
+  });
+
+  for (const decision of ['approve', 'decline'] as const) {
+    test(`останавливает ответ сервера после ${decision} по исходному запросу`, async (): Promise<void> => {
+      const stream = createControlledStream();
+      const request = spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(stream.response)
+        .mockResolvedValueOnce(Response.json({ aborted: true }));
+      const onApprovalStopped = mock((_text: string): void => {});
+      const runtime = useMastra({ agentId: 'test-agent', chatId: 'chat', onApprovalStopped });
+      runtimes.push(runtime);
+      await runtime.waitForHistory();
+      const pendingToolApproval = { runId: 'run', toolCallId: 'tool', toolName: 'create', args: {} };
+      runtime.messages.value.push({
+        id: 'approval',
+        requestId: 'original',
+        role: 'assistant',
+        content: 'Сохранить?',
+        pendingToolApproval
+      });
+      runtime.pendingApproval.value = pendingToolApproval;
+
+      try {
+        const response = runtime.resolveToolApproval(decision);
+        await waitFor(() => request.mock.calls.length === 1);
+        stream.push({ type: 'text-delta', payload: { text: 'Ответ' } });
+        await waitFor(() => runtime.messages.value.at(-1)?.content === 'Ответ');
+        runtime.stopResponse();
+        runtime.stopResponse();
+        await response;
+
+        expect(request).toHaveBeenCalledTimes(2);
+        expect(String(request.mock.calls[1][0])).toEndWith('/agents/test-agent/threads/abort');
+        for (const [, options] of request.mock.calls) {
+          expect(JSON.parse(String(options?.body)).requestContext).toMatchObject({
+            threadId: 'chat', requestId: 'original', conversationGeneration: 0
+          });
+        }
+        expect(runtime.pendingApproval.value).toBeNull();
+        expect(runtime.lastError.value).toBeNull();
+        if (decision === 'approve') expect(onApprovalStopped).toHaveBeenCalledWith(expect.stringContaining('не отменяет'));
+        else expect(onApprovalStopped).not.toHaveBeenCalled();
+      } finally {
+        request.mockRestore();
+      }
+    });
+  }
+
+  test('при остановке до ответа на подтверждение не предлагает повторить запись', async (): Promise<void> => {
+    const request = spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(async (_url, init) => new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const runtime = useMastra({ agentId: 'test-agent', chatId: 'chat' });
+    runtimes.push(runtime);
+    await runtime.waitForHistory();
+    const pendingToolApproval = { runId: 'run', toolCallId: 'tool', toolName: 'create', args: {} };
+    runtime.messages.value.push({
+      id: 'approval', requestId: 'original', role: 'assistant', content: 'Сохранить?', pendingToolApproval
+    });
+    runtime.pendingApproval.value = pendingToolApproval;
+
+    try {
+      const response = runtime.resolveToolApproval('approve');
+      await waitFor(() => request.mock.calls.length === 1);
+      runtime.stopResponse();
+      await response;
+
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(runtime.pendingApproval.value).toBeNull();
+      expect(runtime.messages.value.some(item => item.pendingToolApproval)).toBe(false);
+      expect(runtime.lastError.value).toContain('Сервер не подтвердил');
+      expect(runtime.lastError.value).toContain('не отменяет');
+    } finally {
+      request.mockRestore();
+    }
+  });
+
   test('кнопка подтверждения отправляет решение и возвращает текст результата', async (): Promise<void> => {
     const stream = createControlledStream();
     const request = spyOn(globalThis, 'fetch').mockResolvedValue(
