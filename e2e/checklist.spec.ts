@@ -131,7 +131,7 @@ test('чек-лист создаётся из скрепки, обновляет
   ).not.toBeChecked();
 });
 
-test('входящий список показывает обновления с сервера и ограничивает участников', async ({
+test('входящий список сохраняет свежие обновления и ограничивает участников', async ({
   page
 }) => {
   await openFixture(page, { count: 2 });
@@ -141,7 +141,10 @@ test('входящий список показывает обновления с
     ex: { checklist: { ...initial, allowCheck: false, allowAdd: false } }
   };
   await expect(page.getByText('Сообщение 1 в performance-0')).toBeVisible();
-  await page.evaluate(row => (window as any).topicPerformance.seed(row.topicId, [row]), message);
+  await page.evaluate(
+    row => (window as any).topicPerformance.seed(row.topicId, [row]),
+    message
+  );
   const card = page.getByTestId('ChatChecklist');
   await expect(card.getByRole('checkbox').first()).toBeDisabled();
   await expect(
@@ -173,4 +176,18 @@ test('входящий список показывает обновления с
     'aria-valuenow',
     '2'
   );
+  const version = await page.evaluate(async row => {
+    (window as any).topicPerformance.emitChatEvent({
+      type: 'changeMessage',
+      payload: { type: 'CHANGE', topicId: row.topicId, data: row }
+    });
+    const messagesPath = '/src/services/useMessages.ts';
+    const listsPath = '/src/services/useChatSDK/checklists.ts';
+    const { getClientMessageById } = await import(/* @vite-ignore */ messagesPath);
+    const { readChatChecklist } = await import(/* @vite-ignore */ listsPath);
+    return readChatChecklist(getClientMessageById(row.topicId, row.id)?.ex)
+      ?.version;
+  }, message);
+  expect(version).toBe(1);
+  await expect(card.getByRole('checkbox').first()).toBeChecked();
 });

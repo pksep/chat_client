@@ -11,6 +11,7 @@ import {
   IMessageRead
 } from '../components/interfaces/interfaces';
 import { MessageStatus, Reaction } from './useChatSDK/types';
+import { readChatChecklist } from './useChatSDK/checklists';
 import {
   decrementServerUnreadCount,
   getSelectedTopic,
@@ -2473,10 +2474,22 @@ export const editMessageFromLocal = (
   topicId: string,
   message: IMessage
 ): void => {
-  recordInitialHistoryChange(topicId, message);
-  const existingMessages = getFullMessagesByTopicId(topicId);
+  const existing = getFullMessagesByTopicId(topicId).find(
+    value => value.id === message.id
+  );
   const pinned = getPinnedMessagesByTopicId(topicId);
   const pinnedOriginal = pinned.find(value => value.id === message.id);
+  const incomingChecklist = readChatChecklist(message.ex);
+  const currentChecklist =
+    incomingChecklist && readChatChecklist((existing ?? pinnedOriginal)?.ex);
+  if (
+    incomingChecklist &&
+    currentChecklist &&
+    incomingChecklist.version < currentChecklist.version
+  )
+    return;
+
+  recordInitialHistoryChange(topicId, message);
   if (
     pinnedOriginal &&
     (!('isPin' in message) || message.isPin === pinnedOriginal.isPin)
@@ -2540,7 +2553,7 @@ export const editMessageFromLocal = (
     };
   };
 
-  if (!existingMessages.some(msg => msg.id === message.id)) {
+  if (!existing) {
     return;
   }
 

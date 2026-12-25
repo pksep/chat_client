@@ -38,9 +38,7 @@
             type="checkbox"
             :checked="item.completed"
             :disabled="!canCheck || busy"
-            @change="
-              check(item.id, ($event.target as HTMLInputElement).checked)
-            "
+            @change="check(item.id, $event.target as HTMLInputElement)"
           />
           <span>{{ item.text }}</span>
         </label>
@@ -106,6 +104,11 @@ import { computed, nextTick, ref, shallowRef } from 'vue';
 import { showErrorNotification } from '../../composables/useNotifications';
 import { getChatSDK } from '../../services/useChat';
 import {
+  editMessageFromLocal,
+  getClientMessageById
+} from '../../services/useMessages';
+import { parseMessageEx } from '../../utils/messageReplyQuote';
+import {
   type ChatChecklist,
   MAX_CHECKLIST_ITEMS,
   MAX_CHECKLIST_TEXT
@@ -169,22 +172,36 @@ const cancelAdd = () => {
   retryItem = undefined;
 };
 
-const check = async (id: string, value: boolean) => {
+const saveChecklist = (updated: ChatChecklist) => {
+  saved.value = updated;
+  const message = getClientMessageById(props.topicId, props.messageId);
+  if (!message) return;
+  editMessageFromLocal(props.topicId, {
+    ...message,
+    ex: JSON.stringify({ ...parseMessageEx(message.ex), checklist: updated })
+  });
+};
+
+const check = async (id: string, input: HTMLInputElement) => {
   if (!canCheck.value || busy.value) return;
   const sdk = getChatSDK();
   if (!sdk) {
+    input.checked =
+      checklist.value.items.find(item => item.id === id)?.completed ?? false;
     showErrorNotification('Нет подключения к чату');
     return;
   }
+  const value = input.checked;
   busy.value = true;
   pending.value = { id, completed: value };
   try {
-    saved.value = await sdk.checklists.check(
+    const updated = await sdk.checklists.check(
       props.topicId,
       props.messageId,
       id,
       value
     );
+    if (getChatSDK() === sdk) saveChecklist(updated);
   } catch (failure) {
     showErrorNotification(
       failure instanceof Error ? failure.message : 'Не удалось отметить задачу'
@@ -208,11 +225,13 @@ const add = async () => {
   retryItem = item;
   busy.value = true;
   try {
-    saved.value = await sdk.checklists.add(
+    const updated = await sdk.checklists.add(
       props.topicId,
       props.messageId,
       item
     );
+    if (getChatSDK() !== sdk) return;
+    saveChecklist(updated);
     adding.value = false;
     draft.value = '';
     retryItem = undefined;
