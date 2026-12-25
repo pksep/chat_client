@@ -124,8 +124,16 @@ async function readCopy(page: Page) {
   });
 }
 
-async function paste(page: Page, focused: boolean) {
+async function paste(page: Page, focused: boolean | 'menu') {
   const editor = page.locator('.ProseMirror[contenteditable="true"]');
+  if (focused === 'menu') {
+    await editor.click({ button: 'right' });
+    await page
+      .locator('.chat__input .context-menu')
+      .getByRole('button', { name: 'Вставить', exact: true })
+      .click({ timeout: 5000 });
+    return;
+  }
   if (!focused) {
     await page.getByTestId('open-performance-0').focus();
     await page.keyboard.press('Control+V');
@@ -161,8 +169,14 @@ async function sentMessages(page: Page, topicId = 'performance-0') {
   );
 }
 
-for (const focused of [true, false]) {
-  test(`копирование анимированного стикера сохраняет оригинал, вставка ${focused ? 'с фокусом' : 'без фокуса'} отправляет один стикер`, async ({
+for (const focused of [true, false, 'menu'] as const) {
+  const method =
+    focused === 'menu'
+      ? 'меню «Вставить»'
+      : focused
+        ? 'Ctrl+V с фокусом'
+        : 'Ctrl+V без фокуса';
+  test(`копирование анимированного стикера сохраняет оригинал, ${method} отправляет один стикер`, async ({
     page
   }) => {
     const state = await setup(page);
@@ -221,7 +235,7 @@ for (const focused of [true, false]) {
     ['VIDEO', 'видео', 'second.webm', 'video/webm'],
     ['FILE', 'файл', 'second.txt', 'text/plain']
   ]) {
-    test(`правый клик копирует только второе ${label}, Ctrl+V ${focused ? 'с фокусом' : 'без фокуса'} открывает вложение перед отправкой оригинальных байтов`, async ({
+    test(`правый клик копирует только второе ${label}, ${method} открывает вложение перед отправкой оригинальных байтов`, async ({
       page
     }) => {
       const state = await setup(page);
@@ -326,7 +340,7 @@ for (const focused of [true, false]) {
     });
   }
 
-  test(`закрытие модалки после Ctrl+V ${focused ? 'с фокусом' : 'без фокуса'} сохраняет черновик и не отправляет файл`, async ({
+  test(`закрытие модалки после ${method} сохраняет черновик и не отправляет файл`, async ({
     page
   }) => {
     const state = await setup(page);
@@ -633,6 +647,41 @@ test('вставка в другое поле и смена чата во вре
   await expect(page.locator('dialog.attach-modal-container')).toHaveCount(0);
   expect(await sentMessages(page)).toHaveLength(0);
   expect(await sentMessages(page, 'performance-1')).toHaveLength(0);
+});
+
+test('картинка без текста из системного буфера даёт одинаковое превью через Ctrl+V и «Вставить»', async ({
+  page
+}, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium-desktop');
+  await setup(page, true);
+  await page.evaluate(async bytes => {
+    const blob = new Blob([new Uint8Array(bytes)], { type: 'image/png' });
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+  }, Array.from(png));
+  const editor = page.locator('.chat__input-editor .ProseMirror').first();
+  await editor.fill('Подпись');
+  const previews: number[][] = [];
+  for (const method of ['shortcut', 'menu']) {
+    if (method === 'shortcut') await editor.press('Control+V');
+    else await paste(page, 'menu');
+    const dialog = page.locator('dialog.attach-modal-container[open]');
+    const image = dialog.locator('.attach-modal__media-tile img');
+    await expect(image).toHaveCount(1);
+    await expect(dialog.locator('.ProseMirror')).toHaveText('Подпись');
+    previews.push(
+      await image.evaluate(async (element: HTMLImageElement) =>
+        Array.from(
+          new Uint8Array(await (await fetch(element.src)).arrayBuffer())
+        )
+      )
+    );
+    await dialog.locator('.attach-modal__close').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(editor).toHaveText('Подпись');
+  }
+  expect(previews[0].length).toBeGreaterThan(0);
+  expect(previews[1]).toEqual(previews[0]);
+  expect(await sentMessages(page)).toHaveLength(0);
 });
 
 for (const focused of [true, false]) {

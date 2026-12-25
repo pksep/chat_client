@@ -300,7 +300,10 @@ import {
 } from '../../utils/editor-paste';
 import ChatStickerPicker from './ChatStickerPicker.vue';
 import { bindKeyboardMedia } from '../../services/useKeyboardMedia';
-import { bindChatClipboardPaste } from '../../services/useChatClipboard';
+import {
+  bindChatClipboardPaste,
+  readComposerClipboard
+} from '../../services/useChatClipboard';
 import { useManagerInquiries } from '../../composables/useManagerInquiries';
 import type { IMessage } from '../interfaces/interfaces';
 import { currentGroup } from '../../composables/useGroup';
@@ -1052,8 +1055,11 @@ const openComposerMenu = async (event: MouseEvent) => {
     editor.state.doc === doc;
 
   try {
-    const text = await readClipboardText();
-    if (request.signal.aborted || !text || !isCurrent()) return;
+    const clipboard = await readComposerClipboard(readClipboardText);
+    if (request.signal.aborted || !isCurrent()) return;
+    const text = 'text' in clipboard ? trimEditorPasteText(clipboard.text) : '';
+    if ('text' in clipboard && !text) return;
+    if ('files' in clipboard && !props.allowAttachFile) return;
 
     const top = inputContainerRef.value?.getBoundingClientRect().top;
     composerMenu.value = {
@@ -1062,7 +1068,23 @@ const openComposerMenu = async (event: MouseEvent) => {
         closeComposerMenu();
         if (!isCurrent()) return;
         editor.view.focus();
-        editor.view.pasteHTML(clipboardParagraphs(text));
+        if ('content' in clipboard) {
+          chatClipboard?.pasteAttachment(clipboard.content, clipboard.original);
+        } else if ('files' in clipboard) {
+          if (!props.allowAttachFile) return;
+          const transfer = new DataTransfer();
+          for (const file of clipboard.files) transfer.items.add(file);
+          editor.view.dom.dispatchEvent(
+            new ClipboardEvent('paste', {
+              bubbles: true,
+              cancelable: true,
+              composed: true,
+              clipboardData: transfer
+            })
+          );
+        } else {
+          editor.view.pasteHTML(clipboardParagraphs(text));
+        }
       }
     };
   } catch {

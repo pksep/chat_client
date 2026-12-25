@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { openFixture, openTopic } from './fixtures/topic-performance-page';
+import { stickerPreviewBytes } from './fixtures/sticker-catalog';
 
 test('контекстное меню композера вставляет текст вместо выделения', async ({
   page
@@ -82,6 +83,49 @@ test('при пустом буфере или одних пробелах мен
   await expect(editor).toHaveText('Черновик');
   await editor.click({ button: 'right' });
   await expect(menu).toBeVisible();
+});
+
+test('картинка без текста и файл с подписью открываются как вложения', async ({
+  page
+}) => {
+  await openFixture(page, { topicCount: 1 });
+  await openTopic(page, 0);
+  await page.evaluate(bytes => {
+    const image = new Blob([new Uint8Array(bytes)], { type: 'image/png' });
+    const file = new File(['%PDF-test'], 'Документ.pdf', {
+      type: 'application/pdf'
+    });
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        read: async () => [
+          { types: ['image/png'], getType: async () => image },
+          {
+            types: ['text/plain', 'application/pdf'],
+            getType: async (type: string) =>
+              type === 'text/plain' ? new Blob([file.name]) : file
+          }
+        ],
+        readText: async () => file.name
+      }
+    });
+  }, Array.from(stickerPreviewBytes));
+  const editor = page.locator('.chat__input-editor .ProseMirror').first();
+  await editor.fill('Черновик');
+  await editor.click({ button: 'right' });
+  const dialog = page.locator('dialog.attach-modal-container[open]');
+  const menu = page.locator('.chat__input .context-menu');
+  await expect(menu).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await menu.getByRole('button', { name: 'Вставить' }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('.attach-modal__media-tile img')).toHaveCount(1);
+  await expect(dialog.locator('.attach-modal__attachment-name')).toHaveText(
+    'Документ.pdf'
+  );
+  await expect(dialog.locator('.ProseMirror')).toHaveText('Черновик');
+  await dialog.locator('.attach-modal__close').click();
+  await expect(editor).toHaveText('Черновик');
 });
 
 function delayClipboardRead() {

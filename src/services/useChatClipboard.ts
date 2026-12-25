@@ -1,4 +1,5 @@
 import { Clipboard } from '@capacitor/clipboard';
+import { Capacitor } from '@capacitor/core';
 import { MediaType } from '@pksep/zod-shared-chat';
 import { showErrorNotification } from '../composables/useNotifications';
 import { loadChatClipboardMedia } from './chat-clipboard-media';
@@ -14,9 +15,11 @@ import {
 } from '../utils/chat-clipboard';
 import type { CopiedSticker } from '../utils/stickers';
 
+type CopiedAttachment = { content: ChatClipboardContent; original?: Blob };
+
 const readClipboardAttachment = async (
   items: ClipboardItem[]
-): Promise<{ content: ChatClipboardContent; original?: Blob } | null> => {
+): Promise<CopiedAttachment | null> => {
   for (const item of items) {
     let content: ChatClipboardContent | null = null;
     if (item.types.includes(CHAT_CLIPBOARD_CONTENT_TYPE))
@@ -41,6 +44,49 @@ const readClipboardAttachment = async (
   }
   return null;
 };
+
+// Один ClipboardItem может содержать несколько представлений одного файла.
+const readClipboardFile = async (item: ClipboardItem): Promise<File | null> => {
+  const type = item.types.find(
+    type =>
+      /^(image|video|audio|application)\//.test(type) &&
+      type !== 'application/rtf'
+  );
+  if (!type) return null;
+  const blob = await item.getType(type);
+  if (blob instanceof File) return blob;
+  if (!blob.size) return null;
+  const [kind, subtype] = type.split('/');
+  const extension = subtype.split('+')[0];
+  const name = kind === 'application' ? 'file' : kind;
+  return new File([blob], `${name}.${extension}`, { type });
+};
+
+export async function readComposerClipboard(
+  readText: () => Promise<string>
+): Promise<CopiedAttachment | { files: File[] } | { text: string }> {
+  if (!Capacitor.isNativePlatform() && navigator.clipboard?.read) {
+    const items = await navigator.clipboard.read();
+    // У фото из чата есть и оригинал, и PNG-превью, и текст с именем файла.
+    const copied = await readClipboardAttachment(items);
+    if (copied) return copied;
+
+    const files = (await Promise.all(items.map(readClipboardFile))).filter(
+      (file): file is File => !!file
+    );
+    if (files.length) return { files };
+    const plain = items.find(item => item.types.includes('text/plain'));
+    if (plain) {
+      const blob = await plain.getType('text/plain');
+      if (blob instanceof File) return { files: [blob] };
+      return { text: await blob.text() };
+    }
+    if (items.length) return { text: '' };
+  }
+  const text = await readText();
+  const content = readNativeChatClipboardContent(text);
+  return content ? { content } : { text };
+}
 
 const readNativeClipboardAttachment =
   async (): Promise<ChatClipboardContent | null> => {
@@ -86,7 +132,7 @@ export const bindChatClipboardPaste = (options: {
   onSticker: (sticker: CopiedSticker) => void;
   onKeyboardSticker: (file: File) => void;
   onMedia: (payload: { file: File; isMedia: boolean }) => void;
-}): { dispose: () => void; pasteFromClipboard: () => Promise<boolean> } => {
+}) => {
   const requests = new Set<AbortController>();
   let disposed = false;
   const sendContent = (content: ChatClipboardContent, copiedBlob?: Blob) => {
@@ -210,5 +256,5 @@ export const bindChatClipboardPaste = (options: {
     for (const request of requests) request.abort();
     requests.clear();
   };
-  return { dispose, pasteFromClipboard };
+  return { dispose, pasteFromClipboard, pasteAttachment: sendContent };
 };
