@@ -1,3 +1,15 @@
+# [1.73.0](https://github.com/pksep/chat_client/compare/v1.72.1...v1.73.0) (2026-12-25)
+
+
+### Bug Fixes
+
+* завершать ответ СЭПи при последнем событии и проверять восстановление диалога ([da96b6c](https://github.com/pksep/chat_client/commit/da96b6cce75afe1e0c7c213507e5685a8c933fcc))
+
+
+### Features
+
+* сохранять диалог с СЭПи и показывать результат действий в СЭП ([15b255b](https://github.com/pksep/chat_client/commit/15b255b5ff5f54034b8ff23bcf9eb4b85d1d3a82))
+
 ## [1.72.1](https://github.com/pksep/chat_client/compare/v1.72.0...v1.72.1) (2026-12-25)
 
 
