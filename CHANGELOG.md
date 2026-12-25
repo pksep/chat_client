@@ -1,3 +1,10 @@
+## [1.72.1](https://github.com/pksep/chat_client/compare/v1.72.0...v1.72.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **desktop:** show the annual review during its December season (CHAT-588) [skip ci] ([0cb7141](https://github.com/pksep/chat_client/commit/0cb7141c0ea2d2ac489f416676c447ae8b012632))
+
 # [1.72.0](https://github.com/pksep/chat_client/compare/v1.71.2...v1.72.0) (2026-12-24)
 
 
