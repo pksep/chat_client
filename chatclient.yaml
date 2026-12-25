@@ -4,10 +4,10 @@
   deleted: 8
   error: undefined method '[]' for nil
   inserted: 8
-  seconds: 417.655323546
+  seconds: 334.859227638
   version: 0.60.0
   what: judges-summary
-  when: 2026-12-24 23:21:51.211739778 Z
+  when: 2026-12-25 03:27:26.237285771 Z
 - _id: 1
   _job: 22088240971
   _time: 2026-02-17 06:25:36.183556345 Z
@@ -32983,6 +32983,7 @@
   issue: 535
   repository: 1053332035
   review: 2026-12-09 12:14:08.000000000 Z
+  review_comments: 5
   succeeded_builds: 0
   suggestions: 5
   what: pull-was-merged
@@ -33007,6 +33008,7 @@
   is_human: 1
   issue: 536
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 6
   suggestions: 0
   what: pull-was-merged
@@ -33031,6 +33033,7 @@
   is_human: 1
   issue: 537
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 0
   suggestions: 0
   what: pull-was-merged
@@ -33055,6 +33058,7 @@
   is_human: 1
   issue: 538
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 6
   suggestions: 0
   what: pull-was-merged
@@ -33079,6 +33083,7 @@
   is_human: 1
   issue: 539
   repository: 1053332035
+  review_comments: 0
   succeeded_builds: 6
   suggestions: 0
   what: pull-was-merged
@@ -33120,3 +33125,19 @@
   repository: 1053332035
   what: iterate
   where: github
+- _id: 1920
+  _job: 51716168290
+  _time: 2026-12-25 03:22:05.930894875 Z
+  _version: 0.19.6/0.60.0/0.17.11
+  total_active_contributors: 4
+  total_commits: 2622
+  total_contributors: 7
+  total_files: 6084
+  total_forks: 0
+  total_issues: 0
+  total_pulls: 542
+  total_releases: 168
+  total_repositories: 1
+  total_stars: 0
+  what: dimensions-of-terrain
+  when: 2026-12-25 03:22:05.939160538 Z
