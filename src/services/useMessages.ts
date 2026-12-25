@@ -2061,14 +2061,22 @@ export const fetchPinnedMessagesForTopic = async (
 export const fetchAroundMessage = async (
   messageId: string,
   topicId: string = route.value.id,
-  opts?: { updateVisible?: boolean; forceNetwork?: boolean }
+  opts?: {
+    updateVisible?: boolean;
+    forceNetwork?: boolean;
+    getLinkedContext?: () => IMessage[] | undefined;
+  }
 ): Promise<IMessage[]> => {
   try {
     if (!messageId) return;
 
     await ensureShadowLoadedRangesLoaded(topicId);
 
-    if (isShadowSyncEnabled() && !opts?.forceNetwork) {
+    if (
+      isShadowSyncEnabled() &&
+      !opts?.forceNetwork &&
+      !opts?.getLinkedContext
+    ) {
       const shadowContextResolution = await resolveShadowTopicContext(
         topicId,
         messageId,
@@ -2115,7 +2123,9 @@ export const fetchAroundMessage = async (
 
     if (!sdk) return;
 
-    const messages = await sdk.getAroundMessage(messageId);
+    const messages =
+      opts?.getLinkedContext?.() ?? (await sdk.getAroundMessage(messageId));
+
     void recordShadowChatEvent({
       topicId,
       type: 'bootstrap_history',

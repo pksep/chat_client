@@ -11,7 +11,7 @@
         :data-testid="`AI-FolderChoice-${aiFolderItemKey(item)}`"
         @click="emit('select', item)"
       >
-        <ChatFolderIcon :name="item.kind === 'tasks' ? 'lightbulb' : 'robot'" />
+        <ChatFolderIcon :name="item.kind === 'agents' ? 'briefcase' : 'robot'" />
         <span class="chat-folder-choice-list__copy"
           ><strong>{{ item.title }}</strong
           ><small>{{ item.description }}</small></span
@@ -27,7 +27,7 @@
     </div>
     <MenuEmptyState
       v-if="!items.length"
-      text="Здесь пока нет чатов и задач"
+      text="Здесь пока нет чатов"
       hide-icon
     />
   </div>

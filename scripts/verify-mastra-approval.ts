@@ -1,9 +1,26 @@
 import {
   approvalDecisionFromMessage,
   findPendingToolApproval,
-  formatApprovalMessage
+  formatApprovalMessage,
+  isApprovalReply
 } from '../src/services/mastraApproval';
 import { getMastraToolError } from '../src/services/mastraEventStream';
+
+for (const [command, warning] of [
+  ['archive', 'Связи с карточками будут удалены.'],
+  ['restore', 'К карточкам его нужно будет прикрепить заново.']
+]) {
+  const prompt = formatApprovalMessage({
+    runId: 'document-test',
+    toolCallId: 'document-test',
+    toolName: 'erp_actions_erp_file_' + command,
+    args: { documentName: 'Чертёж.pdf' }
+  });
+
+  if (!prompt.includes('Чертёж.pdf') || !prompt.includes(warning)) {
+    throw new Error('В подтверждении неверно указано последствие для связей файла.');
+  }
+}
 
 const assertEqual = (actual: string, expected: string): void => {
   if (actual !== expected) {
@@ -123,8 +140,8 @@ for (const confirmation of [
   'ок',
   'окей'
 ]) {
-  if (approvalDecisionFromMessage(confirmation) !== 'approve') {
-    throw new Error(`Не распознано подтверждение: ${confirmation}`);
+  if (!isApprovalReply(confirmation) || approvalDecisionFromMessage(confirmation) !== null) {
+    throw new Error(`Короткий ответ «${confirmation}» должен оставить действие в ожидании нажатия кнопки.`);
   }
 }
 

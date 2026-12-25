@@ -15,7 +15,8 @@ type StreamFactory = (signal: AbortSignal) => Response | Promise<Response>;
 let streamFactory: StreamFactory = () => {
   throw new Error('Stream factory is not configured');
 };
-let sdkSignal: AbortSignal | undefined;
+let streamSignal: AbortSignal | undefined;
+let streamContext: Record<string, unknown> | undefined;
 const savedHistories: Array<Array<Record<string, unknown>>> = [];
 const runtimes: Array<{ dispose: () => void }> = [];
 
@@ -53,7 +54,21 @@ mock.module('../src/composables/useAuth', () => ({
 const access = ref({ ai: true, client: false });
 mock.module('../src/composables/useChatAccess', () => ({
   requireAiAccess: async () => undefined,
-  fetchWithAiAccess: (...args: Parameters<typeof fetch>) => fetch(...args),
+  fetchWithAiAccess: async (
+    ...args: Parameters<typeof fetch>
+  ): Promise<Response> => {
+    const [url, options] = args;
+
+    if (!String(url).endsWith('/agents/test-agent/stream'))
+      return fetch(...args);
+    if (!options?.signal)
+      throw new Error('В запросе отсутствует сигнал отмены');
+
+    streamSignal = options.signal;
+    streamContext = JSON.parse(String(options.body)).requestContext;
+
+    return streamFactory(streamSignal);
+  },
   useChatAccess: () => ({ access })
 }));
 
@@ -87,26 +102,6 @@ mock.module('../src/services/aiActionTasks', () => ({
     task: unknown
   ) => task,
   fetchAiActionTasks: async () => []
-}));
-
-mock.module('@mastra/client-js', () => ({
-  RequestContext: class {
-    set() {}
-  },
-  MastraClient: class {
-    private readonly signal: AbortSignal;
-
-    constructor(options: { abortSignal: AbortSignal }) {
-      this.signal = options.abortSignal;
-      sdkSignal = options.abortSignal;
-    }
-
-    getAgent() {
-      return {
-        stream: async () => streamFactory(this.signal)
-      };
-    }
-  }
 }));
 
 const { useMastra } = await import('../src/services/useMastra');
@@ -182,7 +177,8 @@ const shortenStreamTimeout = (milliseconds: number) => {
 
 beforeEach(() => {
   savedHistories.length = 0;
-  sdkSignal = undefined;
+  streamSignal = undefined;
+  streamContext = undefined;
   streamFactory = () => {
     throw new Error('Stream factory is not configured');
   };
@@ -223,6 +219,32 @@ describe('useMastra stream lifecycle', () => {
     }
   });
 
+  test('после finish завершает ответ даже при открытом соединении и отбрасывает поздний текст', async (): Promise<void> => {
+    const stream = createControlledStream();
+    streamFactory = () => stream.response;
+    const runtime = createRuntime();
+    let completed = 0;
+    const sending = runtime.sendMessage('Проверь результат', () => {
+      completed++;
+    });
+
+    await waitFor(() => Boolean(streamSignal));
+    stream.push({ type: 'step-finish' });
+    stream.push({ type: 'text-delta', payload: { text: 'Готово' } });
+    stream.push({ type: 'finish' });
+    stream.push({ type: 'text-delta', payload: { text: 'Лишний текст' } });
+
+    await waitFor(() => completed === 1);
+    expect(await sending).toEqual({ accepted: true, responseText: 'Готово' });
+    expect(savedHistories.at(-1)?.at(-1)).toMatchObject({
+      content: 'Готово',
+      loading: false
+    });
+    expect(stream.wasCancelled()).toBe(true);
+    expect(stream.response.body?.locked).toBe(false);
+    expect(streamSignal?.aborted).toBe(false);
+  });
+
   test('буферизует текст, сохраняет его с debounce и не пишет loading-placeholder', async () => {
     const stream = createControlledStream();
     streamFactory = () => stream.response;
@@ -232,7 +254,7 @@ describe('useMastra stream lifecycle', () => {
       finishCalls += 1;
     });
 
-    await waitFor(() => Boolean(sdkSignal));
+    await waitFor(() => Boolean(streamSignal));
     expect(finishCalls).toBe(0);
     const savesBeforeText = savedHistories.length;
     expect(
@@ -295,15 +317,15 @@ describe('useMastra stream lifecycle', () => {
       externalController.signal
     );
 
-    await waitFor(() => requestStarted && Boolean(sdkSignal));
+    await waitFor(() => requestStarted && Boolean(streamSignal));
     const reason = new DOMException('Отменено пользователем', 'AbortError');
     externalController.abort(reason);
     const result = await sending;
 
     expect(result).toEqual({ accepted: true, responseText: null });
-    expect(sdkSignal).not.toBe(externalController.signal);
-    expect(sdkSignal?.aborted).toBe(true);
-    expect(sdkSignal?.reason).toBe(reason);
+    expect(streamSignal).not.toBe(externalController.signal);
+    expect(streamSignal?.aborted).toBe(true);
+    expect(streamSignal?.reason).toBe(reason);
     expect(finishCalls).toBe(0);
     expect(runtime.messages.value.at(-1)?.loading).toBe(false);
   });
@@ -324,17 +346,135 @@ describe('useMastra stream lifecycle', () => {
       externalController.signal
     );
 
-    await waitFor(() => Boolean(sdkSignal));
+    await waitFor(() => Boolean(streamSignal));
     const reason = new DOMException('Отменено пользователем', 'AbortError');
     externalController.abort(reason);
     const result = await sending;
 
     expect(result).toEqual({ accepted: true, responseText: null });
-    expect(sdkSignal?.reason).toBe(reason);
+    expect(streamSignal?.reason).toBe(reason);
     expect(stream.wasCancelled()).toBe(true);
     expect(wasCancelledAtFinish).toBe(true);
     expect(finishCalls).toBe(1);
     expect(runtime.messages.value.at(-1)?.loading).toBe(false);
+  });
+
+  test('стоп останавливает один запрос, сохраняет частичный ответ и не мешает следующему сообщению', async (): Promise<void> => {
+    const stream = createControlledStream();
+    streamFactory = () => stream.response;
+    const runtime = createRuntime();
+    const abort = spyOn(globalThis, 'fetch').mockResolvedValue(
+      Response.json({ aborted: true })
+    );
+
+    try {
+      const sending = runtime.sendMessage('Покажи спецификацию');
+
+      await waitFor(() => Boolean(streamSignal));
+      stream.push({ type: 'text-delta', payload: { text: 'Найдено 5 строк' } });
+      await waitFor(
+        () => runtime.messages.value.at(-1)?.content === 'Найдено 5 строк'
+      );
+
+      runtime.stopResponse();
+      runtime.stopResponse();
+      await sending;
+
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(String(abort.mock.calls[0][0])).toEndWith(
+        '/agents/test-agent/threads/abort'
+      );
+      expect(streamContext?.requestId).toBeString();
+      expect(streamContext?.threadId).toBeString();
+      expect(JSON.parse(String(abort.mock.calls[0][1]?.body))).toMatchObject({
+        threadId: streamContext?.threadId,
+        requestContext: {
+          threadId: streamContext?.threadId,
+          requestId: streamContext?.requestId,
+          conversationGeneration: 0
+        }
+      });
+      expect(streamSignal?.aborted).toBe(true);
+      expect(stream.wasCancelled()).toBe(true);
+      expect(runtime.lastError.value).toBeNull();
+      expect(savedHistories.at(-1)?.at(-1)).toMatchObject({
+        content: 'Найдено 5 строк',
+        loading: false
+      });
+
+      const previousId = streamContext?.requestId;
+      streamFactory = () =>
+        new Response(
+          'data: {"type":"text-delta","payload":{"text":"Готово"}}\n\n' +
+            'data: {"type":"finish"}\n\n',
+          { headers: { 'Content-Type': 'text/event-stream' } }
+        );
+
+      const next = await runtime.sendMessage('Покажи только первую строку');
+      expect(next.responseText).toBe('Готово');
+      expect(streamContext?.requestId).not.toBe(previousId);
+      expect(streamSignal?.aborted).toBe(false);
+    } finally {
+      abort.mockRestore();
+    }
+  });
+
+  test('стоп до первого слова повторяет запрос при задержке регистрации и убирает пустой ответ', async (): Promise<void> => {
+    const stream = createControlledStream();
+    streamFactory = () => stream.response;
+    const runtime = createRuntime();
+    const abort = spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 409 }))
+      .mockResolvedValueOnce(Response.json({ aborted: true }));
+
+    try {
+      const sending = runtime.sendMessage('Покажи карточку сборки');
+
+      await waitFor(() => Boolean(streamSignal));
+      runtime.stopResponse();
+      await sending;
+
+      expect(abort).toHaveBeenCalledTimes(2);
+      expect(abort.mock.calls[0][1]?.body).toBe(abort.mock.calls[1][1]?.body);
+      expect(streamSignal?.aborted).toBe(true);
+      expect(runtime.lastError.value).toBeNull();
+      expect(runtime.messages.value.map(message => message.role)).toEqual([
+        'user'
+      ]);
+      expect(savedHistories.at(-1)?.map(message => message.role)).toEqual([
+        'user'
+      ]);
+    } finally {
+      abort.mockRestore();
+    }
+  });
+
+  test('сообщает об отсутствии подтверждения остановки от сервера', async (): Promise<void> => {
+    const stream = createControlledStream();
+    streamFactory = () => stream.response;
+    const runtime = createRuntime();
+    const abort = spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(null, { status: 503 })
+    );
+
+    try {
+      const sending = runtime.sendMessage('Покажи деталь');
+
+      await waitFor(() => Boolean(streamSignal));
+      runtime.stopResponse();
+      await sending;
+
+      expect(abort).toHaveBeenCalledTimes(1);
+      expect(streamSignal?.aborted).toBe(true);
+      expect(runtime.lastError.value).toContain(
+        'Сервер не подтвердил остановку'
+      );
+      expect(runtime.messages.value.map(message => message.role)).toEqual([
+        'user'
+      ]);
+    } finally {
+      abort.mockRestore();
+    }
   });
 
   test('прерывает зависший stream по timeout и завершает callback после cancel', async () => {
@@ -352,8 +492,8 @@ describe('useMastra stream lifecycle', () => {
       });
 
       expect(result).toEqual({ accepted: true, responseText: null });
-      expect(sdkSignal?.aborted).toBe(true);
-      expect(sdkSignal?.reason).toMatchObject({ name: 'TimeoutError' });
+      expect(streamSignal?.aborted).toBe(true);
+      expect(streamSignal?.reason).toMatchObject({ name: 'TimeoutError' });
       expect(stream.wasCancelled()).toBe(true);
       expect(wasCancelledAtFinish).toBe(true);
       expect(finishCalls).toBe(1);
@@ -376,9 +516,9 @@ describe('useMastra stream lifecycle', () => {
     try {
       const result = await runtime.sendMessage('Ответь');
       expect(result.responseText).toBe('Готово');
-      expect(sdkSignal?.aborted).toBe(false);
+      expect(streamSignal?.aborted).toBe(false);
       await delay(30);
-      expect(sdkSignal?.aborted).toBe(false);
+      expect(streamSignal?.aborted).toBe(false);
     } finally {
       timeoutSpy.mockRestore();
     }

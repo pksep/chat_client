@@ -29,6 +29,7 @@ export interface AIMessage {
   id?: string;
   requestId?: string;
   actionTask?: AiActionTask;
+  productionActivity?: unknown;
   role: 'user' | 'assistant';
   content: string;
   modelContent?: string;

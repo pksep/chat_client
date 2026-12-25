@@ -1,9 +1,63 @@
 import { z } from 'zod';
 
+const erpCardUrl = z
+  .string()
+  .max(2048)
+  .refine(value => {
+    try {
+      const url = new URL(value);
+
+      if (
+        !['http:', 'https:'].includes(url.protocol) ||
+        url.username ||
+        url.password ||
+        url.hash
+      )
+        return false;
+
+      if (url.pathname === '/filebase') {
+        const query = url.searchParams;
+        const name = query.get('fileQ')?.trim();
+        const ids = query.getAll('fileId');
+
+        if (
+          ids.length > 1 ||
+          (ids.length &&
+            (!/^[1-9]\d*$/.test(ids[0]) ||
+              !Number.isSafeInteger(Number(ids[0]))))
+        ) {
+          return false;
+        }
+
+        return (
+          Boolean(name && name.length <= 255) &&
+          query.getAll('fileQ').length === 1 &&
+          query.getAll('fileCategory').length <= 1 &&
+          (!query.has('fileCategory') || query.get('fileCategory') === 'ban') &&
+          Array.from(query.keys()).every(
+            key => key === 'fileQ' || key === 'fileCategory' || key === 'fileId'
+          )
+        );
+      }
+
+      return (
+        !url.search &&
+        /^\/(?:baseproducts\/(?:detal|product)|cbed|basematerials)\/edit\/false\/[1-9]\d*\/?$/.test(
+          url.pathname
+        )
+      );
+    } catch {
+      return false;
+    }
+  })
+  .optional()
+  .catch(undefined);
+
 export const aiActionTaskSchema = z.object({
   id: z.string().min(1),
   requestId: z.string().min(1),
   title: z.string(),
+  summary: z.string().optional(),
   revision: z.number().int().positive(),
   version: z.number().int().positive(),
   digest: z.string().regex(/^[a-f0-9]{64}$/),
@@ -40,6 +94,7 @@ export const aiActionTaskSchema = z.object({
       resolution: z.string().optional(),
       retryable: z.boolean().optional(),
       completedAt: z.number().optional(),
+      erpCardUrl,
       dependencies: z.array(z.string()),
       details: z.object({
         toolName: z.string(),

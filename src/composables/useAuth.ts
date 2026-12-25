@@ -5,6 +5,7 @@ import type {
 import { ref, Ref } from 'vue';
 import { getAuthToken, setAuthToken, useLogout } from './useLogin';
 import { getConfig } from '../services/useConfig';
+import { clearAiDraftsForUser } from '../utils/ai-composer-drafts';
 import { configureCustomBackgroundSync } from '../services/useCustomBackgroundSync';
 import {
   CHAT_AUTH_SESSION_KEY,
@@ -373,6 +374,12 @@ const clearLocalChatAuthSession = (
     proactiveRefreshTimer = null;
   }
   configureCustomBackgroundSync(null);
+  const api = getConfig().CHAT_API_DOMAIN;
+
+  if (currentUserId && api) {
+    clearAiDraftsForUser(JSON.stringify([api, currentUserId]));
+  }
+
   localStorage.removeItem(CHAT_AUTH_SESSION_KEY);
   sessionStorage.removeItem(CHAT_AUTH_SESSION_KEY);
   void persistDesktopRecovery();

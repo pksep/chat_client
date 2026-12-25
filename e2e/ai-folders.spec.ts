@@ -8,19 +8,29 @@ test.skip(
 );
 test.setTimeout(150000);
 
-const base = 'http://127.0.0.1:5174';
-const api = 'http://127.0.0.1:5001/api/chat-folders';
+test.use({ actionTimeout: 25000 });
+
+const port = Number(process.env.PKSEP_AI_FOLDERS_PORT || '5174');
+const base = `http://127.0.0.1:${port}`;
+const api = `${base}/api/chat-folders`;
 const aiUrl = `${base}/ai?organization=${encodeURIComponent(`${base}/.runtime.local`)}`;
 
-test('личная папка содержит чаты и задачи, сохраняется и синхронизируется между вкладками', async ({
+test('личная папка содержит обычные и прежние диалоги, сохраняется и синхронизируется между вкладками', async ({
   page,
   context
 }) => {
+  const login = await page.request.post(`${base}/__local-development/chat`);
+  expect(login.ok()).toBe(true);
+
+  const { user }: { user: { id: string } } = await login.json();
+  expect(user.id).toBeTruthy();
+
   const ids = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
   const name = `ИИ QA ${randomUUID().slice(0, 6)}`;
   const titles = ['Чат А QA', 'Задача QA', 'Чат Б QA', 'Чат В QA'];
   const sessions = ids.map((id, index) => ({
     id,
+    historyScope: JSON.stringify([`${base}/api`, user.id]),
     title: titles[index],
     description: 'Проверка папок',
     kind: index === 1 ? 'task' : 'chat',
@@ -28,6 +38,8 @@ test('личная папка содержит чаты и задачи, сох�
     messages: []
   }));
   await context.addInitScript(sessions => {
+    Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
+
     localStorage.setItem(
       'sep:chat:ai-assistant:v1',
       JSON.stringify({
@@ -46,14 +58,13 @@ test('личная папка содержит чаты и задачи, сох�
   let token = '';
 
   const openAi = async (target: Page): Promise<void> => {
+    await target.addLocatorHandler(
+      target.locator('dialog.desktop-install-prompt[open]'),
+      dialog => dialog.evaluate((element: HTMLDialogElement) => element.close())
+    );
+
     await target.goto(aiUrl);
     if ((target.viewportSize()?.width ?? 1000) < 768) {
-      await expect(
-        target.getByRole('button', { name: 'Остаться в браузере', exact: true })
-      ).toBeVisible({ timeout: 15000 });
-      await target
-        .getByRole('button', { name: 'Остаться в браузере', exact: true })
-        .click();
       await target.getByRole('button', { name: 'Назад', exact: true }).click();
     }
     await target
@@ -82,7 +93,7 @@ test('личная папка содержит чаты и задачи, сох�
       await field.fill(name);
     else await field.locator('input').fill(name);
     await page.getByTestId(`AI-FolderChoice-session:${ids[0]}`).click();
-    await page.getByTestId('ChatFolders-TopicFilters-Filter-tasks').click();
+    await expect(page.getByTestId('ChatFolders-TopicFilters-Filter-tasks')).toHaveCount(0);
     await page.getByTestId(`AI-FolderChoice-session:${ids[1]}`).click();
     await page
       .locator('[data-testid="ChatFolders-SaveButton"]:visible')
@@ -106,40 +117,37 @@ test('личная папка содержит чаты и задачи, сох�
     );
 
     const select = async (target: Page): Promise<void> => {
-      await target
-        .locator(`[data-testid="ChatFolders-Rail-Folder-${folderId}"]:visible`)
-        .click();
+      const button = target.locator(`[data-testid="ChatFolders-Rail-Folder-${folderId}"]:visible`);
+      await button.click();
+      await expect(button).toHaveAttribute('aria-pressed', 'true');
     };
+
+    await page.locator('[data-testid$="MenuBottomNav-AI"]:visible').click();
     await select(page);
     await expect(
       page.getByRole('heading', { name, exact: true })
     ).toBeVisible();
     await expect(page.getByText(titles[0], { exact: true })).toBeVisible();
     await expect(page.getByText(titles[2], { exact: true })).not.toBeVisible();
-    await page.getByRole('tab', { name: 'Задачи', exact: true }).click();
+    await expect(page.getByRole('tab', { name: /Задачи|Навыки/ })).toHaveCount(0);
     await expect(page.getByText(titles[1], { exact: true })).toBeVisible();
+
     await page.reload();
-    if ((page.viewportSize()?.width ?? 1000) < 768) {
-      await expect(
-        page.getByRole('button', { name: 'Остаться в браузере', exact: true })
-      ).toBeVisible({ timeout: 15000 });
-      await page
-        .getByRole('button', { name: 'Остаться в браузере', exact: true })
-        .click();
-    }
     await expect(
       page.locator(
         `[data-testid="ChatFolders-Rail-Folder-${folderId}"]:visible`
       )
     ).toBeVisible({ timeout: 60000 });
+    await expect(page.getByRole('tab', { name: 'Чаты', exact: true })).toBeVisible();
     await select(page);
-    await page.getByRole('tab', { name: 'Задачи', exact: true }).click();
     await expect(page.getByText(titles[1], { exact: true })).toBeVisible();
 
     const second = await context.newPage();
     await openAi(second);
-    await select(second);
     await second.getByRole('tab', { name: 'Чаты', exact: true }).click();
+    await select(second);
+    await expect(second.getByText(titles[2], { exact: true })).not.toBeVisible();
+    await expect(second.getByText(titles[3], { exact: true })).not.toBeVisible();
     const added = await Promise.all(
       ids
         .slice(2)
@@ -191,10 +199,12 @@ test('личная папка содержит чаты и задачи, сох�
       path: test.info().outputPath('ai-folder-selected.png')
     });
 
-    await page.request.delete(`${api}/${folderId}`, { headers });
+    const removed = await page.request.delete(`${api}/${folderId}`, { headers });
+    expect(removed.ok()).toBe(true);
     await expect(
       second.locator(`[data-testid="ChatFolders-Rail-Folder-${folderId}"]`)
     ).toHaveCount(0);
+    folderId = undefined;
     await expect(second.getByText(titles[2], { exact: true })).toBeVisible();
     await expect(second.getByText(titles[0], { exact: true })).toBeVisible();
     expect(pageErrors).toEqual([]);

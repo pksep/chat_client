@@ -45,6 +45,7 @@ const messageSchema = z
     pinVersion: position.optional(),
     attachments: z.array(aiStoredAttachmentSchema).max(AI_MAX_ATTACHMENTS),
     outputAttachments: z.array(outputAttachment),
+    activity: z.unknown().optional(),
     pendingToolApprovals: z.array(
       z.object({
         runId: identifier,

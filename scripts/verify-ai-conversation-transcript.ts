@@ -470,9 +470,10 @@ await test('Неотправленное сообщение сохраняетс
     0
   );
   const view = createAiConversationView(snapshot, [
-    { id: 'unsent', role: 'user', content: 'Неотправленный запрос' },
+    { id: 'unsent', role: 'user', content: 'Неотправленный запрос', timestamp: 2001 },
     {
       id: 'unsent-reply',
+      timestamp: 2002,
       requestId: 'unsent',
       role: 'assistant',
       content: 'Ошибка отправки',
@@ -582,7 +583,7 @@ await test('Порядок сервера сохраняется при разн
       content: 'Вторая ошибка',
       timestamp: 1
     },
-    { id: 'draft', role: 'user', content: 'Неотправленный вопрос' }
+    { id: 'draft', role: 'user', content: 'Неотправленный вопрос', timestamp: 3001 }
   ]);
 
   assert.deepEqual(

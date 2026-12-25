@@ -1,5 +1,6 @@
 import { expect, test } from './fixtures/ai-history';
 
+test.use({ dismissDesktopInstall: true });
 test.setTimeout(90_000);
 
 for (const lateError of [false, true]) {
@@ -41,6 +42,7 @@ for (const lateError of [false, true]) {
           sessions: [
             {
               id: sessionId,
+              historyScope: JSON.stringify([url, 'local-ui-test-user']),
               title: 'История ответов',
               description: 'Тест',
               time: '10:00',
@@ -52,6 +54,7 @@ for (const lateError of [false, true]) {
         })
       );
     }, id);
+    await page.route('**/chat-folders', route => route.fulfill({ json: [] }));
     await page.route('**/automations', route =>
       route.fulfill({ json: { automations: [] } })
     );
@@ -101,7 +104,7 @@ for (const lateError of [false, true]) {
       }
     });
     await page.goto(`/ai/${id}`);
-    const editor = page.locator('.ai-assistant__editor');
+    const editor = page.locator('.ai-assistant__composer');
     await expect(editor).toBeVisible({ timeout: 30_000 });
     await editor.locator('[contenteditable="true"]').fill('Старый вопрос');
     await editor.locator('.toolbar-button.right:visible').click();
@@ -122,9 +125,10 @@ for (const lateError of [false, true]) {
       page.locator('.ai-assistant__message .message-content__html')
     ).toHaveText(['Новый вопрос', 'Ответ на новый вопрос']);
     await page.reload();
+    await expect(page.locator('#startup-shell')).toHaveCount(0, { timeout: 30_000 });
     await expect(
       page.locator('.ai-assistant__message .message-content__html')
-    ).toHaveText(['Новый вопрос', 'Ответ на новый вопрос']);
+    ).toHaveText(['Новый вопрос', 'Ответ на новый вопрос'], { timeout: 30_000 });
     expect(requests).toBe(2);
   });
 }

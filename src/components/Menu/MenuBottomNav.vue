@@ -300,7 +300,7 @@ const { isManagingFolders: isManagingClientFolders } =
   useChatFolders('clients');
 const { isManagingFolders: isManagingAiFolders } = useChatFolders('ai');
 useManagerInboxSubscription();
-const { backgroundActivities, selectSession } = useAiAssistant();
+const { activeSession, backgroundActivities, selectSession } = useAiAssistant();
 const { rawCallHistory } = useCallHistoryStore();
 const route = useUrlWatcher();
 const isAiMenuEnabled = true;
@@ -539,7 +539,7 @@ const handleSection = (section: ChatMenuSection): void => {
     if (isMobile) {
       navigateToAssistant();
     } else {
-      navigateToAI();
+      navigateToAI(activeSession.value?.id ?? null);
     }
     return;
   }

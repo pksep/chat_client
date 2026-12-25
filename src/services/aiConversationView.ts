@@ -54,6 +54,9 @@ export function createAiConversationView(
       content: source.content,
       timestamp: source.timestamp,
       loading: false,
+      ...(source.role === 'assistant' && source.activity
+        ? { productionActivity: source.activity }
+        : {}),
       ...(source.pinned !== undefined
         ? { pinned: source.pinned, pinVersion: source.pinVersion }
         : previous?.pinned

@@ -75,7 +75,7 @@ for (const status of ['failed', 'partial'] as const) {
   };
   assert.equal(
     actionTaskSummary(failure),
-    'Создать деталь: Деталь уже существует. Используйте найденную карточку.'
+    'Деталь уже существует. Используйте найденную карточку.'
   );
   assert.equal(
     actionTaskSummary({

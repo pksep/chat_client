@@ -79,6 +79,7 @@ function fixture(linked = true): {
     }
   };
   const modules: Record<string, unknown> = {
+    '@tauri-apps/api/core': { isTauri: (): boolean => false },
     './useAuth': { authedUser: actor },
     '../services/useConfig': {
       getConfig: (): { CHAT_ERP_URL: string } => ({

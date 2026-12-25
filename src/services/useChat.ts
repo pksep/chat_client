@@ -100,7 +100,10 @@ import {
 import type { MediaPreviewDimensions } from '../utils/mediaPreview';
 import { isDeletedBotUser } from '../utils/bot';
 import { useUrlWatcher } from '../composables/navigation';
-import { RouteTypes } from '../composables/navigation/useUrlRouting';
+import {
+  getActiveChatTopicId,
+  RouteTypes
+} from '../composables/navigation/useUrlRouting';
 import { mergeAuthUser } from '../composables/useAuth';
 import {
   loadShadowSyncMeta,
@@ -1519,7 +1522,7 @@ const importBackgroundSnapshotForForeground = async (
   userId: string | undefined,
   source: string
 ): Promise<boolean> => {
-  const activeTopicId = route.value.id || '';
+  const activeTopicId = getActiveChatTopicId();
   const isEffectivelyOnline = getEffectiveBrowserNetworkState();
   const shouldImportActiveMessages = !isEffectivelyOnline && !!activeTopicId;
 
@@ -1704,7 +1707,7 @@ const requestBackgroundSyncOnForeground = (source: string): void => {
 
     void requestAnyChatBackgroundSync({
       reason: source,
-      topicId: route.value.id || undefined
+      topicId: getActiveChatTopicId() || undefined
     }).catch(error => {
       console.warn('Не удалось запросить фоновую синхронизацию чата:', error);
     });
@@ -1959,7 +1962,7 @@ const waitForChatHttpHealth = async (
 const runActiveTopicRefreshAfterReconnect = async (): Promise<void> => {
   const sdk = chatSDK;
   const userId = currentUserId.value;
-  const activeTopicId = route.value.id;
+  const activeTopicId = getActiveChatTopicId();
 
   if (!activeTopicId) {
     return;

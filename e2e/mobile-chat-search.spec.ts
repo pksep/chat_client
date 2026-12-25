@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 
 for (const kind of ['group', 'ai']) {
   for (const theme of ['light', 'dark']) {
@@ -24,6 +24,12 @@ for (const kind of ['group', 'ai']) {
         await expect(
           scroller.locator('[data-message-id]').last()
         ).toBeInViewport();
+
+        // В тестовом чате нет соединения. Начинаем замеры после смены статуса сети.
+        await expect(header.locator('.chat__header-network')).toBeVisible({
+          timeout: 15_000
+        });
+
         const composerBounds = await editor.boundingBox();
         const initialHeader = await header.boundingBox();
         const titleBounds = await header.locator('h3').boundingBox();
@@ -136,10 +142,16 @@ for (const kind of ['group', 'ai']) {
           .toBeCloseTo(visibleMessage.y, 0);
         expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
+        const messagePrefix = kind === 'ai' ? 'ai-message-' : 'message-';
+        const searchHit = (index: number): Locator =>
+          scroller.locator(`[data-message-id="${messagePrefix}${index}"]`);
+
         await search.fill('Сообщение');
         await expect(
           page.getByTestId('Fixture-Header-MobileSearchCount')
         ).toHaveText('1 из 40');
+        await expect(searchHit(39)).toHaveClass(/\bhighlighted\b/);
+        await expect(searchHit(39)).toBeInViewport();
         await expectTitleTextUnchanged();
         await expect(
           page.getByTestId('Fixture-Header-MobileSearchPrev')
@@ -154,10 +166,9 @@ for (const kind of ['group', 'ai']) {
           0
         );
         expect(await page.evaluate(() => window.scrollY)).toBe(0);
-        const searchedMessage =
-          kind === 'ai'
-            ? scroller.locator('.highlighted').first()
-            : scroller.locator(`[data-message-id="${visibleMessage.id}"]`);
+        const searchedMessage = searchHit(38);
+
+        await expect(searchedMessage).toHaveClass(/\bhighlighted\b/);
         await expect(searchedMessage).toBeInViewport();
         const searchedBounds = await searchedMessage.boundingBox();
         const searchedId =

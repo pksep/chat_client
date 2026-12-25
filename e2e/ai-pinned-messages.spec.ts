@@ -4,9 +4,13 @@ const SESSION_ID = 'ai-pinned-messages';
 const HEADER_TEST_ID = 'ChatContainer-ChatContainer-Header-Header';
 const LONG_PINNED_MESSAGE = `Первое важное сообщение ${'с длинным текстом '.repeat(30)}`;
 
+test.use({ dismissDesktopInstall: true });
+
 test.setTimeout(90_000);
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/chat-folders', route => route.fulfill({ json: [] }));
+
   await page.addInitScript(sessionId => {
     const organizationUrl = 'http://127.0.0.1:65530';
     const config = {
@@ -38,6 +42,7 @@ test.beforeEach(async ({ page }) => {
         sessions: [
           {
             id: sessionId,
+            historyScope: JSON.stringify([organizationUrl, 'local-ui-test-user']),
             title: 'Проверка закреплённых сообщений',
             description: 'Тест',
             time: '10:00',
@@ -51,15 +56,15 @@ test.beforeEach(async ({ page }) => {
   }, SESSION_ID);
 });
 
-const sendMessage = async (page: Page, text: string, expectedCount: number) => {
-  const editor = page.locator('.ai-assistant__editor');
+const sendMessage = async (page: Page, text: string, expectedCount: number): Promise<void> => {
+  const editor = page.locator('.ai-assistant__composer');
   await expect(editor).toBeVisible({ timeout: 30_000 });
   await editor.locator('[contenteditable="true"]').fill(text);
   await editor.locator('.toolbar-button.right:visible').click();
   await expect(page.locator('[data-message-id]')).toHaveCount(expectedCount);
 };
 
-const pinMessage = async (page: Page, message: Locator) => {
+const pinMessage = async (page: Page, message: Locator): Promise<void> => {
   await message.click({ button: 'right' });
   const pinButton = page.getByRole('button', {
     name: 'Закрепить',
@@ -69,7 +74,7 @@ const pinMessage = async (page: Page, message: Locator) => {
   await pinButton.click();
 };
 
-const confirmUnpin = async (page: Page) => {
+const confirmUnpin = async (page: Page): Promise<void> => {
   await expect(
     page.getByText('Открепить сообщение', { exact: true })
   ).toBeVisible();
@@ -111,10 +116,15 @@ test('показывает закреп и позволяет переходит
     'font-size',
     '14px'
   );
-  await expect(firstMessage.locator('.message-content__html')).toHaveCSS(
-    'line-height',
-    '17px'
-  );
+  const lineHeight = await firstMessage.locator('.message-content__html').evaluate(element => {
+    const text = document.createRange();
+    text.selectNodeContents(element);
+    const rows = [...new Set(Array.from(text.getClientRects(), rect => rect.top))];
+
+    return Math.round(rows[1] - rows[0]);
+  });
+
+  expect(lineHeight).toBe(17);
 
   await pinMessage(page, firstMessage);
   await expect(pinnedPanel).toContainText('Первое важное сообщение');

@@ -54,7 +54,7 @@ export interface AiFolderItem {
 export interface AiFolderChoice extends AiFolderItem {
   title: string;
   description: string;
-  kind: 'chats' | 'tasks';
+  kind: 'chats' | 'agents';
 }
 
 export interface SaveChatFolderPayload {

@@ -1,4 +1,5 @@
 import { chatAssistantId } from '../services/ai-agent-route';
+import { aiDraftKey, clearAiDraft } from '../utils/ai-composer-drafts';
 import { requireAiAccess, useChatAccess } from './useChatAccess';
 import { getChatAuthSession } from '../utils/stored-chat-session';
 import { getAuthUser } from './useAuth';
@@ -33,6 +34,8 @@ import type { AiSubmissionResult } from '../services/aiSubmission';
 import { generateUUID } from '../utils/generateUUID';
 import {
   fetchAiAutomations,
+  newAutomationMessages,
+  undeliveredMessages,
   type AiAutomationSummary
 } from '../services/aiAutomations';
 import { getChatHistorySnapshot, saveMessages } from '../services/useChatDb';
@@ -72,8 +75,9 @@ import {
 } from './useDesktopAgentChats';
 import { stageAiAttachments } from '../services/aiAttachments';
 
-export type AiAssistantTab = 'agents' | 'chats' | 'tasks';
-export type AiAssistantView = 'agents' | 'chat' | 'tasks';
+export type AiAssistantTab = 'agents' | 'chats';
+
+export type AiAssistantView = 'agents' | 'chat';
 export type AiMessageRole = 'user' | 'assistant';
 export type AiPermissionMode = 'ask' | 'automatic';
 export type AiResponseMode = 'quick' | 'advanced';
@@ -108,6 +112,7 @@ export interface AiAssistantMessage {
   receivedTokens?: number;
   reasoningSummaries?: string[];
   workLog?: AIMessage['workLog'];
+  productionActivity?: AIMessage['productionActivity'];
   projectFiles?: AIMessage['projectFiles'];
   pending?: boolean;
   showApproval?: boolean;
@@ -123,7 +128,7 @@ export interface AiAssistantMessage {
 export interface AiAssistantSession {
   id: string;
   initializeServerHistory?: boolean;
-  kind?: 'chat' | 'task' | 'agent';
+  kind?: 'chat' | 'agent';
   agentOwnerId?: string;
   historyScope?: string;
   project?: AgentProject;
@@ -135,16 +140,11 @@ export interface AiAssistantSession {
   messages: AiAssistantMessage[];
 }
 
-export interface AiAutomationTask {
+interface AutomationDelivery {
   id: string;
-  sessionId?: string;
-  title: string;
-  description: string;
-  schedule: string;
-  enabled: boolean;
-  nextRunAt?: number | null;
-  lastRunAt?: number | null;
-  pinned?: boolean;
+  sessionId: string;
+  historyScope?: string;
+  deliveredAt?: number;
 }
 
 export interface AiAssistantActivity {
@@ -160,7 +160,7 @@ export interface AiAssistantActivity {
 
 interface PersistedAiState {
   sessions: AiAssistantSession[];
-  tasks: AiAutomationTask[];
+  tasks: AutomationDelivery[];
   permissionMode: AiPermissionMode;
   responseMode: AiResponseMode;
   chatModel?: string;
@@ -209,7 +209,7 @@ interface MastraRuntime {
     replyTo?: AIMessageReference,
     onAccepted?: () => void
   ) => Promise<void>;
-  appendExternalMessage: (message: AIMessage) => Promise<void>;
+  appendExternalMessages: (messages: AIMessage[], current: () => boolean) => Promise<number>;
   isInitializing: Ref<boolean>;
   pendingApproval: Ref<PendingToolApproval | null>;
   lastError: Ref<string | null>;
@@ -217,12 +217,10 @@ interface MastraRuntime {
 
 const STORAGE_KEY = 'sep:chat:ai-assistant:v1';
 
-const initialTasks = (): AiAutomationTask[] => [];
-
 const loadState = (): PersistedAiState => {
   const fallback: PersistedAiState = {
     sessions: [],
-    tasks: initialTasks(),
+    tasks: [],
     permissionMode: 'ask',
     responseMode: 'quick'
   };
@@ -241,17 +239,12 @@ const loadState = (): PersistedAiState => {
     return {
       sessions: sessions.map(session => ({
         ...session,
-        kind:
-          session.kind === 'agent'
-            ? 'agent'
-            : session.kind === 'task'
-              ? 'task'
-              : 'chat',
+        kind: session.kind === 'agent' ? 'agent' : 'chat',
         messages: []
       })),
       tasks: Array.isArray(parsed.tasks)
-        ? parsed.tasks.filter(task => task.id !== 'daily-automation')
-        : initialTasks(),
+        ? parsed.tasks.filter(item => item.sessionId && item.id !== 'daily-automation')
+        : [],
       permissionMode:
         parsed.permissionMode === 'automatic' ? 'automatic' : 'ask',
       responseMode: parsed.responseMode === 'advanced' ? 'advanced' : 'quick',
@@ -399,7 +392,7 @@ const runtimeWatchers = new Map<string, WatchStopHandle>();
 const approvalStates = reactive<
   Record<string, 'approved' | 'rejected' | undefined>
 >({});
-let automationRefreshPromise: Promise<void> | null = null;
+let automationRefresh: { scope: string; promise: Promise<void> } | undefined;
 let automationPollingStarted = false;
 const sessionActivities = reactive<Record<string, AiAssistantActivity>>(
   Object.fromEntries(
@@ -447,6 +440,7 @@ watch(
       void refreshAutomations();
       return;
     }
+    automationRefresh = undefined;
     for (const runtime of runtimes.values()) runtime.dispose();
     for (const stop of runtimeWatchers.values()) stop();
     runtimes.clear();
@@ -616,6 +610,7 @@ async function loadConversationDirectory(ownerId: string, scope: string, signal:
       const existing = persisted.sessions[index];
       if (existing?.kind === 'agent') continue;
       if (row.deleted) {
+        clearAiDraft(aiDraftKey(scope, row.threadId));
         if (existing) persisted.sessions.splice(index, 1);
         if (activeSessionId.value === row.threadId) startNewSession();
         continue;
@@ -678,7 +673,8 @@ const getPendingVisibleMessage = (
 const notifyDesktopActivity = (
   activity: AiAssistantActivity,
   status: AiAssistantActivityStatus,
-  description: string
+  description: string,
+  includePreview = true
 ): void => {
   if (!isTauriRuntime()) return;
   const session = getSession(activity.sessionId);
@@ -689,7 +685,7 @@ const notifyDesktopActivity = (
   const topicId = `ai:${accountId}:${session.id}`;
   activity.notificationId = messageId;
   const lastMessage = session.messages.at(-1);
-  const preview = status === 'success' && lastMessage?.role === 'assistant'
+  const preview = includePreview && status === 'success' && lastMessage?.role === 'assistant'
     ? lastMessage.text.trim().slice(0, 200)
     : '';
 
@@ -853,10 +849,6 @@ const syncSession = (sessionId: string, runtime: MastraRuntime): void => {
   if (!session) return;
 
   const pendingApproval = runtime.pendingApproval.value;
-  if (session.kind !== 'agent' && pendingApproval?.toolName.startsWith('automation_')) {
-    session.kind = 'task';
-  }
-  const lastSourceIndex = runtime.messages.value.length - 1;
   const seenAttachments = new Set<string>();
 
   session.messages = runtime.messages.value.flatMap((message, index) => {
@@ -882,14 +874,16 @@ const syncSession = (sessionId: string, runtime: MastraRuntime): void => {
         time: formatTime(message.timestamp),
         timestamp: message.timestamp,
         showApproval:
-          (Boolean(pendingApproval) &&
-            index === lastSourceIndex &&
+          (!!pendingApproval &&
+            message.pendingToolApproval?.runId === pendingApproval.runId &&
+            message.pendingToolApproval.toolCallId === pendingApproval.toolCallId &&
             message.role === 'assistant') ||
           Boolean(approvalStates[id]),
         approvalState: approvalStates[id] ?? null,
         pinned: Boolean(message.pinned),
         replyTo: message.replyTo,
         actionTask: message.actionTask,
+        productionActivity: message.productionActivity,
         attachments: visibleAiMessageAttachments(message, seenAttachments),
         outputAttachments: message.outputAttachments,
         projectFiles: message.projectFiles,
@@ -1351,16 +1345,6 @@ async function sendAgentMessage(
   }
 }
 
-const activeTask = computed(
-  () =>
-    persisted.tasks.find(task => task.sessionId === activeSessionId.value) ||
-    null
-);
-
-const isActiveTaskSession = computed(
-  () => !!activeSession.value && isTaskSession(activeSession.value)
-);
-
 const activeRuntime = computed(() =>
   activeSessionId.value ? runtimes.get(activeSessionId.value) || null : null
 );
@@ -1376,10 +1360,7 @@ const visibleMessages = computed((): AiAssistantMessage[] => {
   return pending ? [...messages, pending] : messages;
 });
 
-const activeTitle = computed((): string => {
-  if (activeView.value === 'tasks') return 'СЭПи';
-  return activeSession.value?.title || 'СЭПи';
-});
+const activeTitle = computed((): string => activeSession.value?.title || 'СЭПи');
 
 const isResponseBusy = computed<boolean>(() => {
   if (activeAgentChat.value?.loadingHistory) return true;
@@ -1406,10 +1387,29 @@ const preparationStatus = computed(() => {
     : activeRuntime.value?.preparationStatus.value || 'Подготавливаю ответ';
 });
 
+// Пустой ответ уже создаётся до прихода текста. История таких сообщений не содержит.
+const streamingAnswerId = computed((): string | undefined => {
+  const last = activeRuntime.value?.messages.value.at(-1);
+
+  return last?.role === 'assistant' && last.loading
+    ? last.requestId ?? last.id
+    : undefined;
+});
+
+const canStopResponse = computed<boolean>(() => {
+  if (activeView.value === 'agents') return !!activeAgentChat.value?.running;
+
+  return activeView.value === 'chat' && !!activeRuntime.value?.messages.value.some(
+    message => message.role === 'assistant' && message.loading && !message.actionTask
+  );
+});
+
 function stopAgentResponse(): void {
-  const chat = activeAgentChat.value;
-  if (chat) runtimes.get(chat.id)?.stopResponse();
+  if (!canStopResponse.value) return;
+
+  activeRuntime.value?.stopResponse();
 }
+
 const conversationError = computed((): string | null => {
   const runtime = activeRuntime.value;
   const messages = runtime?.messages.value;
@@ -1547,12 +1547,7 @@ const selectSession = (sessionId: string): void => {
   const session = getSession(sessionId);
   if (!session) return;
 
-  activeTab.value =
-    session.kind === 'agent'
-      ? 'agents'
-      : isTaskSession(session)
-        ? 'tasks'
-        : 'chats';
+  activeTab.value = session.kind === 'agent' ? 'agents' : 'chats';
   activeView.value = session.kind === 'agent' ? 'agents' : 'chat';
   activeSessionId.value = sessionId;
   const history =
@@ -1569,17 +1564,6 @@ const selectSession = (sessionId: string): void => {
   });
 };
 
-/** Раздел определяется назначением диалога, а не текущим видом его редактора. */
-const isTaskSession = (session: AiAssistantSession): boolean =>
-  session.kind === 'task' ||
-  persisted.tasks.some(task => task.sessionId === session.id);
-
-/** Открывает ещё не сохранённую автоматизацию в разделе задач. */
-const selectTaskSession = (sessionId: string): void => {
-  selectSession(sessionId);
-  if (activeSessionId.value === sessionId) activeTab.value = 'tasks';
-};
-
 const setTab = (tab: AiAssistantTab): void => {
   if (tab === 'agents' && !hasDesktopAgentTab.value) return;
 
@@ -1588,22 +1572,9 @@ const setTab = (tab: AiAssistantTab): void => {
   activeView.value = tab === 'chats' ? 'chat' : tab;
 };
 
-const showTasks = (): void => {
-  activeSessionId.value = null;
-  activeTab.value = 'tasks';
-  activeView.value = 'tasks';
-};
-
-/** Открывает чистую форму новой задачи без привязки к ранее выбранному чату. */
-const startNewTask = (): void => {
-  activeTab.value = 'tasks';
-  activeView.value = 'tasks';
-  activeSessionId.value = null;
-};
-
 const createSession = (
   input: string,
-  kind: 'chat' | 'task' | 'agent' = 'chat',
+  kind: 'chat' | 'agent' = 'chat',
   agent?: { id: string; ownerId: string; project: AgentProject },
   activate = true
 ): AiAssistantSession => {
@@ -1713,15 +1684,8 @@ const sendMessage = async (
 
   if (isThinking.value) return null;
 
-  const isTaskRequest = activeView.value === 'tasks';
-  if (isTaskRequest) {
-    activeSessionId.value = null;
-  }
-
-  const session =
-    activeSession.value ||
-    createSession(visibleInput, isTaskRequest ? 'task' : 'chat');
-  activeTab.value = isTaskSession(session) ? 'tasks' : 'chats';
+  const session = activeSession.value || createSession(visibleInput);
+  activeTab.value = 'chats';
   activeView.value = 'chat';
   if (pendingMessages.has(session.id)) return null;
 
@@ -1779,7 +1743,10 @@ const updateApproval = async (
   if (!sessionId) return null;
 
   const runtime = await ensureRuntime(sessionId);
-  if (!runtime.pendingApproval.value) return null;
+  const pending = runtime.pendingApproval.value;
+  const index = getRuntimeMessageIndex(sessionId, messageId, runtime);
+  const shown = runtime.messages.value[index]?.pendingToolApproval;
+  if (!pending || !shown || shown.toolCallId !== pending.toolCallId || shown.runId !== pending.runId) return null;
 
   approvalStates[messageId] = state;
   syncSession(sessionId, runtime);
@@ -1906,6 +1873,9 @@ const deleteSession = async (sessionId: string): Promise<void> => {
     showErrorNotification(getAiErrorMessage(error));
     return;
   }
+  clearAiDraft(
+    aiDraftKey(session.historyScope ?? currentHistoryScope(), sessionId)
+  );
   runtimeWatchers.get(sessionId)?.();
   runtimeWatchers.delete(sessionId);
   runtimes.delete(sessionId);
@@ -1917,68 +1887,86 @@ const deleteSession = async (sessionId: string): Promise<void> => {
     startNewSession(session.kind === 'agent' ? 'agent' : 'chat');
 };
 
-const toggleTask = async (taskId: string): Promise<void> => {
-  const task = persisted.tasks.find(item => item.id === taskId);
-  if (!task) return;
-  selectTask(taskId);
-  await sendMessage(
-    `${task.enabled ? 'Приостанови' : 'Возобнови'} автоматизацию «${task.title}»`
-  );
-};
-
-const toggleTaskPin = (taskId: string): void => {
-  const task = persisted.tasks.find(item => item.id === taskId);
-  if (task) task.pinned = !task.pinned;
-};
-
-const deleteTask = async (taskId: string): Promise<void> => {
-  const task = persisted.tasks.find(item => item.id === taskId);
-  if (!task) return;
-  selectTask(taskId);
-  await sendMessage(`Удали автоматизацию «${task.title}»`);
-};
-
 /** Синхронизирует серверные расписания и доставляет последний фоновый результат в их чат. */
 const refreshAutomations = (): Promise<void> => {
-  if (!useChatAccess().access.value.ai) return Promise.resolve();
-  if (automationRefreshPromise) return automationRefreshPromise;
-  automationRefreshPromise = afterStartupPaint()
-    .then(() => (useChatAccess().access.value.ai ? fetchAiAutomations() : null))
+  const owner = currentHistoryScope();
+  const baseUrl = getConfig().CHAT_MASTRA_URL;
+  if (!owner || !baseUrl || !useChatAccess().access.value.ai) return Promise.resolve();
+  const scope = JSON.stringify([owner, baseUrl]);
+  if (automationRefresh?.scope === scope) return automationRefresh.promise;
+
+  const current = (): boolean =>
+    automationRefresh?.promise === promise &&
+    useChatAccess().access.value.ai &&
+    currentHistoryScope() === owner &&
+    getConfig().CHAT_MASTRA_URL === baseUrl;
+
+  const promise: Promise<void> = afterStartupPaint()
+    .then(() => (current() ? fetchAiAutomations() : null))
     .then(async automations => {
-      if (!automations) return;
-      const previous = new Map(persisted.tasks.map(task => [task.id, task]));
-      persisted.tasks = automations.map(automation => ({
-        id: automation.id,
-        sessionId: automation.sessionId,
-        title: automation.title,
-        description: automation.schedule,
-        schedule: automation.schedule,
-        enabled: automation.status === 'active',
-        nextRunAt: automation.nextRunAt,
-        lastRunAt: automation.lastRunAt,
-        pinned: previous.get(automation.id)?.pinned
-      }));
-      await Promise.all(automations.map(syncAutomationResult));
+      if (!current() || !automations) return;
+      const belongsToOwner = (entry: AutomationDelivery): boolean =>
+        entry.historyScope
+          ? entry.historyScope === owner
+          : getSession(entry.sessionId)?.historyScope === owner;
+      const previous = new Map(
+        persisted.tasks.filter(belongsToOwner).map(entry => [entry.id, entry])
+      );
+      const deliveries = automations.map((automation): AutomationDelivery => {
+        const known = previous.get(automation.id);
+
+        return {
+          id: automation.id,
+          sessionId: automation.sessionId,
+          historyScope: owner,
+          deliveredAt: known?.sessionId === automation.sessionId ? known.deliveredAt : undefined
+        };
+      });
+
+      persisted.tasks = [
+        ...persisted.tasks.filter(entry => !belongsToOwner(entry)),
+        ...deliveries
+      ];
+
+      for (const automation of automations) {
+        if (!current()) return;
+        const delivery = persisted.tasks.find(
+          item => item.historyScope === owner && item.id === automation.id
+        );
+        if (delivery) await syncAutomationResult(automation, delivery, current);
+      }
     })
     .catch(error => {
       console.warn('Failed to refresh AI automations:', error);
     })
     .finally(() => {
-      automationRefreshPromise = null;
+      if (automationRefresh?.promise === promise) automationRefresh = undefined;
     });
-  return automationRefreshPromise;
+  automationRefresh = { scope, promise };
+
+  return promise;
 };
 
 /** Добавляет серверную сессию и один раз сохраняет результат конкретного запуска. */
 const syncAutomationResult = async (
-  automation: AiAutomationSummary
+  automation: AiAutomationSummary,
+  delivery: AutomationDelivery,
+  current: () => boolean
 ): Promise<void> => {
+  const result = automation.lastResult;
+  if (!current() || !result) return;
+
+  const incoming = newAutomationMessages(automation, delivery.deliveredAt);
+  if (!incoming.length) return;
+
   let session = getSession(automation.sessionId);
+  if (session?.kind === 'agent') return;
+
   if (!session) {
     session = {
       id: automation.sessionId,
       historyScope: currentHistoryScope(),
-      kind: 'task',
+      kind: 'chat',
       title: automation.title,
       description: automation.schedule,
       time: formatTime(
@@ -1987,40 +1975,51 @@ const syncAutomationResult = async (
       messages: []
     };
     persisted.sessions.unshift(session);
-  } else {
-    session.kind = 'task';
-    session.title = automation.title;
-  }
-  const result = automation.lastResult;
-  if (!result) {
-    session.description = automation.schedule;
-    return;
   }
 
-  const sourceId = `automation:${automation.id}:${result.runId ?? result.completedAt}`;
-  const message: AIMessage = {
-    role: 'assistant',
-    content: result.text,
-    timestamp: result.completedAt,
-    sourceId
-  };
+  let added = 0;
   const runtime = runtimes.get(automation.sessionId);
   if (runtime) {
-    await runtime.appendExternalMessage(message);
+    added = await runtime.appendExternalMessages(incoming, current);
+    if (!current()) return;
     syncSession(automation.sessionId, runtime);
-    return;
+  } else {
+    const { messages: history, conversationGeneration } =
+      await getChatHistorySnapshot(automation.sessionId);
+    if (!current()) return;
+    const messages = undeliveredMessages(history, incoming);
+    added = messages.length;
+    if (added) {
+      await saveMessages(
+        automation.sessionId,
+        [...history, ...messages],
+        conversationGeneration ?? 0
+      );
+      if (!current()) return;
+    }
   }
-
-  const { messages: history, conversationGeneration } =
-    await getChatHistorySnapshot(automation.sessionId);
-  if (history.some(item => item.sourceId === sourceId)) return;
-  await saveMessages(
-    automation.sessionId,
-    [...history, message],
-    conversationGeneration ?? 0
-  );
+  if (getSession(automation.sessionId)?.id !== session.id) return;
+  delivery.deliveredAt = result.completedAt;
+  if (!added) return;
   session.description = shorten(result.text);
   session.time = formatTime(result.completedAt);
+
+  if (!automation.watchResults?.length || viewedSessionId.value === session.id) return;
+  const existing = sessionActivities[session.id];
+  if (existing?.status === 'running' || runtimes.get(session.id)?.pendingApproval.value) return;
+
+  beginSessionActivity(session);
+  const activity = sessionActivities[session.id];
+  activity.status = result.outcome === 'success' ? 'success' : 'error';
+  activity.updatedAt = result.completedAt;
+  activity.description = added > 1
+    ? `Получено сообщений СЭП за время отсутствия (${added})`
+    : result.text.split('\n')[0];
+
+  if (activity.isBackground && !session.muted) {
+    void playMessageNotificationSound();
+    notifyDesktopActivity(activity, activity.status, activity.description, false);
+  }
 };
 
 /** Запускает синхронизацию после первого кадра, при возврате на вкладку и раз в минуту. */
@@ -2034,19 +2033,6 @@ const startAutomationPolling = (): void => {
       if (document.visibilityState === 'visible') void refreshAutomations();
     }, 60_000);
   });
-};
-
-/** Открывает чат, в котором агент выполнял выбранную задачу. */
-const selectTask = (taskId: string): string | null => {
-  const task = persisted.tasks.find(item => item.id === taskId);
-  if (!task?.sessionId || !getSession(task.sessionId)) {
-    showTasks();
-    return null;
-  }
-
-  selectSession(task.sessionId);
-  activeTab.value = 'tasks';
-  return task.sessionId;
 };
 
 const clearSession = async (sessionId: string): Promise<void> => {
@@ -2124,7 +2110,6 @@ export const useAiAssistant = () => {
     refreshConversationDirectory,
     refreshAgentPreviews,
     sessions: computed(() => persisted.sessions.filter(canViewSession)),
-    tasks: computed(() => persisted.tasks),
     activeTab,
     activeView,
     hasDesktopAgentTab,
@@ -2151,10 +2136,10 @@ export const useAiAssistant = () => {
     setAgentModel,
     setAssistantEffort,
     sendAgentMessage,
+    canStopResponse,
+    streamingAnswerId,
     stopAgentResponse,
     visibleMessages,
-    activeTask,
-    isActiveTaskSession,
     activeTitle,
     isThinking,
     isResponseBusy,
@@ -2166,16 +2151,12 @@ export const useAiAssistant = () => {
     permissionMode,
     responseMode,
     startNewSession,
-    startNewTask,
     selectSession,
     applyConversationInfo,
     updateAgentConversation,
     pendingMessageNavigation,
     requestMessageNavigation,
-    selectTaskSession,
-    selectTask,
     setTab,
-    showTasks,
     sendMessage,
     sendSuggestedPrompt,
     updateApproval,
@@ -2189,9 +2170,6 @@ export const useAiAssistant = () => {
     toggleSessionPin,
     deleteSession,
     clearSession,
-    toggleTask,
-    toggleTaskPin,
-    deleteTask,
     refreshAutomations,
     clearAll
   };
