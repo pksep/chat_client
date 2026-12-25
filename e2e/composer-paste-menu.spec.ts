@@ -84,25 +84,52 @@ test('при пустом буфере или одних пробелах мен
   await expect(menu).toBeVisible();
 });
 
+function delayClipboardRead() {
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: {
+      readText: () =>
+        new Promise(resolve => {
+          window.addEventListener(
+            'finish-clipboard-read',
+            () => resolve('вставка'),
+            { once: true }
+          );
+          document.body.dataset.readPending = 'true';
+        })
+    }
+  });
+}
+
+test('перенос каретки правым кликом не отменяет чтение буфера', async ({
+  page
+}) => {
+  await page.addInitScript(delayClipboardRead);
+  await openFixture(page, { topicCount: 1 });
+  await openTopic(page, 0);
+  const editor = page.locator(
+    '.chat__input .ProseMirror[contenteditable=true]'
+  );
+  await editor.fill('Текст для проверки');
+  await editor.press('End');
+  await editor.click({ button: 'right', position: { x: 12, y: 12 } });
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-read-pending',
+    'true'
+  );
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event('finish-clipboard-read'))
+  );
+  const menu = page.locator('.chat__input .context-menu');
+  await menu.getByRole('button', { name: 'Вставить' }).click({ timeout: 5000 });
+  await expect(editor).toContainText('вставка');
+  await expect(menu).toBeHidden();
+});
+
 test('после смены чата запоздалый ответ буфера не открывает меню', async ({
   page
 }) => {
-  await page.addInitScript(() => {
-    Object.defineProperty(navigator, 'clipboard', {
-      configurable: true,
-      value: {
-        readText: () =>
-          new Promise(resolve => {
-            window.addEventListener(
-              'finish-clipboard-read',
-              () => resolve('текст'),
-              { once: true }
-            );
-            document.body.dataset.readPending = 'true';
-          })
-      }
-    });
-  });
+  await page.addInitScript(delayClipboardRead);
   await openFixture(page, { topicCount: 2 });
   await openTopic(page, 0);
   const editor = page.locator(

@@ -1042,14 +1042,14 @@ const openComposerMenu = async (event: MouseEvent) => {
   document.addEventListener('pointerdown', closeComposerMenu, options);
   document.addEventListener('keydown', closeComposerMenu, options);
   const draft = composerDraftKey.value;
-  const { doc, selection } = editor.state;
+  // После правого клика браузер может переместить каретку уже во время чтения буфера.
+  const { doc } = editor.state;
   const isCurrent = () =>
     !props.suspended &&
     draft === composerDraftKey.value &&
     editor === contentEditorRef.value?.editor &&
     editor.isEditable &&
-    editor.state.doc === doc &&
-    editor.state.selection.eq(selection);
+    editor.state.doc === doc;
 
   try {
     const text = await readClipboardText();
