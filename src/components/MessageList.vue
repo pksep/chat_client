@@ -4105,6 +4105,7 @@ watch(
 
     // Выбираем окно вокруг проверенной реплики до чтения последней страницы.
     if (source) {
+      const requestedAt = performance.now();
       const owner = authUserId.value;
       const [{ openForwardOrigin }, sdk] = await Promise.all([
         import('../composables/useAiForwardDraft'),
@@ -4117,18 +4118,18 @@ watch(
         (!owner || authUserId.value === owner);
       if (!stillCurrent()) return;
 
+      // Позицию мог выбрать сам сотрудник во время подключения или загрузки сообщения.
+      const canNavigate = (): boolean =>
+        stillCurrent() && !scrollAnchor.hasUserScrollIntentAfter(requestedAt);
+
       linkedMessage = null;
       if (sdk) {
-        await openForwardOrigin(source);
+        await openForwardOrigin(source, canNavigate);
         if (!stillCurrent()) return;
       } else {
         // Таймаут подключения не означает, что сообщение удалено. Пока показываем кэш.
         cancelLinkedMessage = onChatSDKReady(() => {
-          if (
-            stillCurrent() &&
-            !hasTopicSwitchUserScrollIntent(topicSwitchToken)
-          )
-            void openForwardOrigin(source);
+          void openForwardOrigin(source, canNavigate);
         });
       }
     }

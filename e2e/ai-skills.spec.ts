@@ -265,6 +265,114 @@ test('в диалоге агента навык тоже требует отде
   expect(saves).toBe(1);
 });
 
+test('фоновая доставка сохраняет режим истории и ответ из другого окна', async ({
+  page,
+  context
+}): Promise<void> => {
+  const second = await context.newPage();
+  const id = randomUUID();
+  const result = {
+    runId: 'confirm-1',
+    completedAt: Date.now(),
+    text: 'Заказ выполнен',
+    outcome: 'success'
+  };
+  const automation = {
+    id: 'repeat',
+    title: 'Контроль заказа',
+    task: 'Сообщить о готовности',
+    sessionId: id,
+    timezone: 'Europe/Moscow',
+    schedule: 'Ежедневно',
+    status: 'active',
+    lastRunAt: result.completedAt,
+    nextRunAt: Date.now() + 60_000,
+    lastResult: result
+  };
+
+  await second.route('**/history-storage-fixture', route =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><title>Второе окно</title>'
+    })
+  );
+  await second.goto('/history-storage-fixture');
+  const save = (protocol: 0 | 1): Promise<void> =>
+    second.evaluate(
+      async ({ id, protocol }) => {
+        const path = '/src/services/useChatDb.ts';
+        const { saveMessages }: typeof import('../src/services/useChatDb') =
+          await import(path);
+
+        await saveMessages(
+          id,
+          [
+            {
+              role: 'assistant',
+              content: protocol ? 'Сохранено во втором окне' : 'До обновления'
+            }
+          ],
+          2,
+          protocol
+        );
+      },
+      { id, protocol }
+    );
+  const stored = (): Promise<{ protocol?: number; messages: string[] }> =>
+    second.evaluate(async id => {
+      const path = '/src/services/useChatDb.ts';
+      const {
+        getChatHistorySnapshot
+      }: typeof import('../src/services/useChatDb') = await import(path);
+      const value = await getChatHistorySnapshot(id);
+
+      return {
+        protocol: value.conversationProtocol,
+        messages: value.messages.map(item => item.content)
+      };
+    }, id);
+
+  try {
+    await save(0);
+    await page.route('**/automations', route =>
+      route.fulfill({ json: { automations: [automation] } })
+    );
+    // Второе окно записывает ответ между чтением старого снимка и доставкой результата.
+    await page.route(/\/src\/services\/useChatDb\.ts(?:\?t=\d+)?$/u, route =>
+      route.fulfill({
+        contentType: 'application/javascript',
+        body: `
+          export * from '/src/services/useChatDb.ts?history';
+          import { getChatHistorySnapshot as read } from '/src/services/useChatDb.ts?history';
+          export async function getChatHistorySnapshot(id) {
+            const snapshot = await read(id);
+            if (id === ${JSON.stringify(id)} && !performance.getEntriesByName('qa:read').length) {
+              performance.mark('qa:read');
+              await new Promise(resolve => window.addEventListener('qa:resume', resolve, { once: true }));
+            }
+            return snapshot;
+          }
+        `
+      })
+    );
+    await page.goto('/ai', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(
+      () => performance.getEntriesByName('qa:read').length > 0
+    );
+    await save(1);
+    await page.evaluate(() => window.dispatchEvent(new Event('qa:resume')));
+    await expect
+      .poll(async () => (await stored()).messages)
+      .toContain(result.text);
+    expect(await stored()).toEqual({
+      protocol: 1,
+      messages: ['Сохранено во втором окне', result.text]
+    });
+  } finally {
+    await second.close();
+  }
+});
+
 test('наблюдение возвращает изменения за время отсутствия один раз и в правильном порядке', async ({
   page, isMobile
 }): Promise<void> => {

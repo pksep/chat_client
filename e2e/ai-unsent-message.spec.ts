@@ -520,42 +520,106 @@ test.describe('Ссылка на сообщение в чате', () => {
     await expect(editor(page)).toHaveText('Проверить ещё один вопрос');
   });
 
-  for (const leave of [false, true]) {
-    test(`таймаут подключения к сообщению, ушли из чата: ${leave}`, async ({ page }): Promise<void> => {
+  for (const action of [
+    'ждём',
+    'уходим',
+    'прокручиваем историю',
+    'прокручиваем во время загрузки'
+  ]) {
+    test(`таймаут подключения к сообщению, ${action}`, async ({
+      page,
+      isMobile
+    }): Promise<void> => {
       const calls = await readOnce(page);
       await page.route(/\/src\/services\/useChat\.ts(?:\?t=\d+)?$/u, route =>
         route.fulfill({
           contentType: 'application/javascript',
           body: `
-            export * from '/src/services/useChat.ts?delayed';
-            import { getChatSDK } from '/src/services/useChat.ts?delayed';
-            export const waitForChatSDK = async () => null;
-            export function onChatSDKReady(ready) {
-              const resume = () => ready(getChatSDK());
-              window.addEventListener('qa-sdk-ready', resume, { once: true });
-              performance.mark('qa:waiting-for-sdk');
-              return () => window.removeEventListener('qa-sdk-ready', resume);
-            }
-          `
+              export * from '/src/services/useChat.ts?delayed';
+              import { getChatSDK } from '/src/services/useChat.ts?delayed';
+              export const waitForChatSDK = async () => null;
+              export function onChatSDKReady(ready) {
+                const resume = () => ready(getChatSDK());
+                window.addEventListener('qa-sdk-ready', resume, { once: true });
+                performance.mark('qa:waiting-for-sdk');
+                return () => window.removeEventListener('qa-sdk-ready', resume);
+              }
+            `
         })
       );
       await page.goto(path);
-      await page.waitForFunction(() => performance.getEntriesByName('qa:waiting-for-sdk').length > 0);
-      await expect(page.getByText('Исходное сообщение недоступно.')).toHaveCount(0);
+      await page.waitForFunction(
+        () => performance.getEntriesByName('qa:waiting-for-sdk').length > 0
+      );
+      await expect(page.getByText('Исходное сообщение недоступно.')).toHaveCount(
+        0
+      );
       expect(calls()).toBe(0);
 
-      if (leave) {
+      const scroll = async (): Promise<void> => {
+        // Окно начального позиционирования уже истекло.
+        const list = page.locator(
+          '[data-testid$="-MessageList-UserMessagesWrapper"]:visible'
+        );
+        await expect(list).toBeVisible();
+        await page.waitForFunction(
+          () =>
+            performance.now() -
+              performance.getEntriesByName('qa:waiting-for-sdk')[0].startTime >
+            2500
+        );
+        await list.evaluate((element, mobile) => {
+          const gesture = mobile
+            ? new TouchEvent('touchmove', {
+                bubbles: true,
+                touches: [
+                  new Touch({ identifier: 1, target: element, clientY: 160 })
+                ]
+              })
+            : new WheelEvent('wheel', { deltaY: -300, bubbles: true });
+
+          element.dispatchEvent(gesture);
+        }, isMobile);
+      };
+
+      if (action === 'прокручиваем историю') await scroll();
+      if (action === 'прокручиваем во время загрузки') {
+        await page.route('**/messages/' + messageId + '/around*', async route => {
+          await scroll();
+          await route.fallback();
+        });
+      }
+      if (action === 'уходим') {
         await page.evaluate(async id => {
           const navigation = '/src/composables/navigation/index.ts';
           (await import(navigation)).navigateToAI(id);
         }, first);
         await expect(editor(page)).toBeVisible();
       }
+      const pendingReply =
+        action === 'прокручиваем во время загрузки'
+          ? page.waitForResponse('**/messages/' + messageId + '/around*')
+          : undefined;
+
       await page.evaluate(() => window.dispatchEvent(new Event('qa-sdk-ready')));
-      if (!leave) await expectContext(page, calls);
-      else {
-        await expect(page).toHaveURL(new RegExp('/ai/' + first + '$'));
-        expect(calls()).toBe(0);
+      if (action === 'ждём') {
+        await expectContext(page, calls);
+      } else {
+        if (action === 'уходим') {
+          await expect(page).toHaveURL(new RegExp('/ai/' + first + '$'));
+        } else {
+          if (pendingReply) await (await pendingReply).finished();
+          await page.evaluate(
+            () =>
+              new Promise<void>(resolve =>
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => resolve())
+                )
+              )
+          );
+          await expect(source(page)).toHaveCount(0);
+        }
+        expect(calls()).toBe(action === 'прокручиваем во время загрузки' ? 1 : 0);
       }
     });
   }

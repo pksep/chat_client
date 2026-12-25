@@ -39,7 +39,10 @@ import {
   undeliveredMessages,
   type AiAutomationSummary
 } from '../services/aiAutomations';
-import { getChatHistorySnapshot, saveMessages } from '../services/useChatDb';
+import {
+  appendChatMessages,
+  getChatHistorySnapshot
+} from '../services/useChatDb';
 import { withSessionHistory } from '../services/aiSessionHistory';
 import { visibleAiMessageAttachments } from '../services/aiConversationAttachments';
 import { getAiErrorMessage } from '../services/aiErrorMessages';
@@ -2019,24 +2022,16 @@ const syncAutomationResult = async (
         return count;
       }
 
-      const {
-        messages: history,
-        conversationGeneration,
-        conversationProtocol
-      } = await getChatHistorySnapshot(sessionId);
+      const { conversationGeneration } =
+        await getChatHistorySnapshot(sessionId);
       if (!current()) return 0;
 
-      const messages = undeliveredMessages(history, incoming);
-      if (messages.length) {
-        await saveMessages(
-          sessionId,
-          [...history, ...messages],
-          conversationGeneration ?? 0,
-          conversationProtocol
-        );
-      }
-
-      return messages.length;
+      return appendChatMessages(
+        sessionId,
+        incoming,
+        conversationGeneration ?? 0,
+        undeliveredMessages
+      );
     }
   );
   if (!current() || !getSession(sessionId)) return;

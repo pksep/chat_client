@@ -128,6 +128,63 @@ test('изменение локальных отметок не теряет с�
   expect(generation).toBe(2);
 });
 
+test('повторная доставка не дублирует результат и не возвращает очищенную историю', async ({
+  page
+}): Promise<void> => {
+  const result = await page.evaluate(async () => {
+    const path = '/src/services/useChatDb.ts';
+    const {
+      saveMessages,
+      appendChatMessages,
+      getChatHistorySnapshot
+    }: typeof import('../src/services/useChatDb') = await import(path);
+    const id = crypto.randomUUID();
+    const select: Parameters<typeof appendChatMessages>[3] = (
+      history,
+      incoming
+    ) =>
+      incoming.filter(
+        item => !history.some(saved => saved.sourceId === item.sourceId)
+      );
+    const deliver = (): Promise<number> =>
+      appendChatMessages(
+        id,
+        [{ role: 'assistant', content: 'Готово', sourceId: 'watch:one' }],
+        2,
+        select
+      );
+
+    await saveMessages(id, [], 2, 1);
+    const counts = await Promise.all([deliver(), deliver()]);
+    const before = await getChatHistorySnapshot(id);
+
+    await saveMessages(id, [], 3);
+    const stale = await deliver().then(
+      () => 'saved',
+      () => 'rejected'
+    );
+    const after = await getChatHistorySnapshot(id);
+
+    return {
+      counts,
+      protocol: before.conversationProtocol,
+      texts: before.messages.map(item => item.content),
+      stale,
+      generation: after.conversationGeneration,
+      cleared: after.messages
+    };
+  });
+
+  expect(result).toEqual({
+    counts: [1, 0],
+    protocol: 1,
+    texts: ['Готово'],
+    stale: 'rejected',
+    generation: 3,
+    cleared: []
+  });
+});
+
 test('формат истории сохраняется в своей версии, но не наследуется после очистки', async ({
   page
 }) => {

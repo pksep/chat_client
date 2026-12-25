@@ -124,8 +124,11 @@ export const restoreAiForwardDraft = (draft: AiForwardDraft): void => {
 };
 
 export async function openForwardOrigin(
-  origin: AiMessageSource | ChatMessageLink
+  origin: AiMessageSource | ChatMessageLink,
+  canNavigate: () => boolean = () => true
 ): Promise<void> {
+  if (!canNavigate()) return;
+
   if (origin.type === 'topic') {
     const scope = currentHistoryScope();
     const from = window.location.href;
@@ -161,6 +164,7 @@ export async function openForwardOrigin(
         (linkedType ? null : await sdk?.getTopicById(origin.threadId));
 
       if (
+        !canNavigate() ||
         scope !== currentHistoryScope() ||
         from !== window.location.href ||
         (received && sdk !== getChatSDK())
@@ -186,7 +190,11 @@ export async function openForwardOrigin(
         createdAt: message.createdAt
       });
     } catch {
-      if (scope === currentHistoryScope() && from === window.location.href)
+      if (
+        canNavigate() &&
+        scope === currentHistoryScope() &&
+        from === window.location.href
+      )
         showErrorNotification('Исходное сообщение недоступно.');
     }
     return;
@@ -195,6 +203,8 @@ export async function openForwardOrigin(
   const assistant = useAiAssistant();
   if (!assistant.sessions.value.some(session => session.id === origin.threadId))
     await assistant.refreshConversationDirectory();
+
+  if (!canNavigate()) return;
 
   if (
     !assistant.sessions.value.some(session => session.id === origin.threadId)
