@@ -151,10 +151,12 @@ export interface NetworkReachabilityProbeResult {
   httpStatus?: number;
 }
 
+import { ChatChecklists } from './checklists';
 import { ChatPolls } from './polls';
 
 export class ChatSDK {
   readonly polls: ChatPolls;
+  readonly checklists: ChatChecklists;
   private readonly deliveryQueue = createMessageDeliveryQueue({
     getUserId: () => getAuthUser()?.id,
     isConnected: () => !!this.socket?.connected,
@@ -269,6 +271,7 @@ export class ChatSDK {
     this.chatFolder = new ChatFolderApi(this.reqi, this.ws);
     this.message = new ChatMessage(this.reqi);
     this.polls = new ChatPolls(this.reqi);
+    this.checklists = new ChatChecklists(this.reqi);
     this.group = new ChatGroup(this.reqi);
     this.media = new ChatMedia(this.reqi);
     this.utils = new ChatUtils(this.reqi);

@@ -192,6 +192,7 @@
             props.isMeSender &&
             !!props.message &&
             !readChatPoll(props.messageEx) &&
+            !readChatChecklist(props.messageEx) &&
             !getMessageSticker(props.messageEx, props.media)
           "
           :type="ButtonTypeEnum.popover"
@@ -375,6 +376,7 @@
 
 <script setup lang="ts">
 import { readChatPoll } from '../../services/useChatSDK/polls';
+import { readChatChecklist } from '../../services/useChatSDK/checklists';
 import { usePinComments } from '../../services/usePinComments';
 import {
   BackButtonPriority,

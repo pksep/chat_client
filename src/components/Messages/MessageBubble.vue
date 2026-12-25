@@ -55,6 +55,10 @@
         <template v-if="poll && props.topicId && props.messageId" #poll>
           <ChatPollCard :key="props.messageId" :topic-id="props.topicId" :message-id="props.messageId" :message-poll="poll" :outgoing="!!props.isMeSender" :read-only="props.isSelectionMode" />
         </template>
+        <template v-if="checklist && props.topicId && props.messageId" #checklist>
+          <ChatChecklistCard :key="props.messageId" :topic-id="props.topicId" :message-id="props.messageId"
+            :message-list="checklist" :outgoing="!!props.isMeSender" :read-only="props.isSelectionMode" />
+        </template>
         <template #quick-reply>
           <MessageQuickReply
             v-if="canQuickReply"
@@ -180,6 +184,8 @@ import { pinnedMessagesViewTopicId } from '../../services/pinned-messages-view';
 import MessageBubbleText from './MessageBubbleText.vue';
 import ChatPollCard from './ChatPollCard.vue';
 import { readChatPoll } from '../../services/useChatSDK/polls';
+import { readChatChecklist } from '../../services/useChatSDK/checklists';
+import ChatChecklistCard from './ChatChecklistCard.vue';
 import MessageQuickReply from './MessageQuickReply.vue';
 import MessageBubbleSticker from './MessageBubbleSticker.vue';
 import { getMessageSticker } from '../../utils/stickers';
@@ -228,6 +234,7 @@ const props = withDefaults(defineProps<IMessageBubbleProps>(), {
   media: () => []
 });
 const poll = computed(() => readChatPoll(props.messageEx));
+const checklist = computed(() => readChatChecklist(props.messageEx));
 const linkPreview = computed(() =>
   getMessageLinkPreview(props.messageEx, props.message)
 );

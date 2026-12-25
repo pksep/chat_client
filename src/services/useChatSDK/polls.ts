@@ -38,7 +38,7 @@ export const readChatPoll = (ex: unknown): ChatPoll | null => {
     typeof poll.question !== 'string' ||
     !Array.isArray(poll.options) ||
     !Array.isArray(poll.counts) ||
-    poll.options.length < 2 ||
+    poll.options.length === 0 ||
     poll.options.length !== poll.counts.length ||
     !poll.options.every(option => typeof option === 'string') ||
     !poll.counts.every(Number.isSafeInteger) ||

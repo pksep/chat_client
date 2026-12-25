@@ -1,0 +1,123 @@
+.chat-checklist {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.chat-checklist p {
+  margin: 0;
+}
+
+.chat-checklist__title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.chat-checklist__count,
+.chat-checklist__footer {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.chat-checklist__count--done {
+  color: var(--text-link, #477bff);
+  font-weight: 600;
+}
+
+.chat-checklist__progress {
+  height: 4px;
+  margin-top: 8px;
+  border-radius: 2px;
+  background: var(--poll-secondary-surface);
+  overflow: hidden;
+}
+
+.chat-checklist__progress > div {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--text-link, #477bff);
+  transition: width 180ms ease-out;
+}
+
+.chat-checklist__items {
+  display: grid;
+  gap: 24px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-checklist__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
+
+.chat-checklist__item:not(:has(:disabled)) {
+  cursor: pointer;
+}
+
+.chat-checklist__item--done span {
+  color: var(--text-secondary);
+  text-decoration: line-through;
+}
+
+.chat-checklist__item input {
+  flex: none;
+  inline-size: 20px;
+  block-size: 20px;
+  margin: 0;
+  cursor: inherit;
+}
+
+.chat-checklist__item input:not(:checked) {
+  background: transparent;
+}
+
+.chat-checklist__add {
+  width: 100%;
+}
+
+.chat-checklist__footer {
+  min-height: 20px;
+  display: flex;
+  align-items: center;
+  padding-inline-end: 72px;
+}
+
+.chat-checklist__add-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chat-checklist__add-form input {
+  width: 100%;
+  min-height: 40px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 1px solid var(--border-table);
+  border-radius: 5px;
+  background: var(--surface-input-secondary);
+  color: inherit;
+  font: inherit;
+}
+
+.popover-yui-kit__options__item[style*='--chat-attachment-checklist-icon']::before {
+  content: '';
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  background-color: currentColor;
+  mask: var(--chat-attachment-checklist-icon) center / contain no-repeat;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-checklist__progress > div {
+    transition: none;
+  }
+}

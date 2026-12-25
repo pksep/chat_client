@@ -1,5 +1,6 @@
 .poll-modal,
-.chat-poll {
+.chat-poll,
+.chat-checklist {
   --poll-accent: var(--action-primary-bg, #77a6ff);
   --poll-secondary-surface: var(--surface-input-secondary);
   --poll-secondary-label: var(--text-link, #477bff);
@@ -11,7 +12,7 @@
   );
 }
 
-:where([data-theme='dark'], .theme-dark) :is(.poll-modal, .chat-poll) {
+:where([data-theme='dark'], .theme-dark) :is(.poll-modal, .chat-poll, .chat-checklist) {
   --poll-danger: var(--status-error, #ff6868);
   --poll-secondary-surface: var(--action-secondary-bg);
   --poll-secondary-label: var(--text-brand);
@@ -74,6 +75,10 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.poll-modal__body::-webkit-scrollbar {
+  display: none;
 }
 .poll-modal__footer {
   display: flex;
@@ -187,7 +192,8 @@
   margin: 0;
 }
 .poll-create__settings input,
-.chat-poll__choice input {
+.chat-poll__choice input,
+.chat-checklist__item input {
   display: grid;
   place-items: center;
   appearance: none;
@@ -197,11 +203,13 @@
   background: var(--surface-overlay);
 }
 .poll-create__settings input:checked,
-.chat-poll__choice input[type='checkbox']:checked {
+.chat-poll__choice input[type='checkbox']:checked,
+.chat-checklist__item input:checked {
   background: var(--poll-accent);
 }
 .poll-create__settings input:checked::before,
-.chat-poll__choice input[type='checkbox']:checked::before {
+.chat-poll__choice input[type='checkbox']:checked::before,
+.chat-checklist__item input:checked::before {
   content: '';
   width: 9px;
   height: 5px;
