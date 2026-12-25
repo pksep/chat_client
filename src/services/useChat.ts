@@ -2861,6 +2861,16 @@ export const getChatSDK = (): ChatSDK | null => {
   return chatSDK;
 };
 
+/** Одноразовое ожидание без таймера для перехода по ссылке после восстановления связи. */
+export function onChatSDKReady(ready: ChatSDKReadyWaiter): () => void {
+  if (chatSDK) ready(chatSDK);
+  else chatSDKReadyWaiters.add(ready);
+
+  return (): void => {
+    chatSDKReadyWaiters.delete(ready);
+  };
+}
+
 export const waitForChatSDK = (timeoutMs = 10000): Promise<ChatSDK | null> => {
   if (chatSDK) {
     return Promise.resolve(chatSDK);

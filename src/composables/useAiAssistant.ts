@@ -1,3 +1,4 @@
+import { MessageTypeEnum } from '@pksep/yui';
 import { chatAssistantId } from '../services/ai-agent-route';
 import { aiDraftKey, clearAiDraft } from '../utils/ai-composer-drafts';
 import { requireAiAccess, useChatAccess } from './useChatAccess';
@@ -39,6 +40,7 @@ import {
   type AiAutomationSummary
 } from '../services/aiAutomations';
 import { getChatHistorySnapshot, saveMessages } from '../services/useChatDb';
+import { withSessionHistory } from '../services/aiSessionHistory';
 import { visibleAiMessageAttachments } from '../services/aiConversationAttachments';
 import { getAiErrorMessage } from '../services/aiErrorMessages';
 import { showErrorNotification, showNotification } from './useNotifications';
@@ -857,6 +859,7 @@ const syncSession = (sessionId: string, runtime: MastraRuntime): void => {
       !message.content.trim() &&
       !message.outputAttachments?.length &&
       !message.projectFiles?.length &&
+      !message.productionActivity &&
       !message.actionTask
     )
       return [];
@@ -931,17 +934,32 @@ const ensureRuntime = async (sessionId: string): Promise<MastraRuntime> => {
   const pendingRuntime = runtimePromises.get(sessionId);
   if (pendingRuntime) return pendingRuntime;
 
-  const runtimePromise = loadMastra()
-    .then(async ({ useMastra }): Promise<MastraRuntime> => {
-      if (!useChatAccess().access.value.ai)
-        throw new Error('Нет доступа к ИИ-ассистенту');
+  const runtimePromise = withSessionHistory(
+    sessionId,
+    async (): Promise<MastraRuntime> => {
+      const { useMastra } = await loadMastra();
+      const current = (): boolean =>
+        runtimePromises.get(sessionId) === runtimePromise &&
+        useChatAccess().access.value.ai;
+      if (!current()) throw new Error('Нет доступа к ИИ-ассистенту');
+
       const loadedRuntime = runtimes.get(sessionId);
       if (loadedRuntime) return loadedRuntime;
 
       const session = getSession(sessionId);
-      const project = session?.kind === 'agent' ? await loadAgentSession(session) : undefined;
+      const project =
+        session?.kind === 'agent' ? await loadAgentSession(session) : undefined;
+      if (!current()) throw new Error('Нет доступа к ИИ-ассистенту');
+
       const runtime = useMastra({
         agentId: chatAssistantId,
+        onApprovalStopped: (description: string): void => {
+          showNotification({
+            title: 'Ответ остановлен',
+            description,
+            type: MessageTypeEnum.info
+          });
+        },
         chatId: sessionId,
         localHistoryKey: project?.storageKey,
         desktopWorkspace: project ? () => {
@@ -988,10 +1006,11 @@ const ensureRuntime = async (sessionId: string): Promise<MastraRuntime> => {
         });
 
       return runtime;
-    })
-    .finally(() => {
+    }
+  ).finally(() => {
+    if (runtimePromises.get(sessionId) === runtimePromise)
       runtimePromises.delete(sessionId);
-    });
+  });
 
   runtimePromises.set(sessionId, runtimePromise);
   return runtimePromise;
@@ -1878,6 +1897,7 @@ const deleteSession = async (sessionId: string): Promise<void> => {
   );
   runtimeWatchers.get(sessionId)?.();
   runtimeWatchers.delete(sessionId);
+  runtimes.get(sessionId)?.dispose();
   runtimes.delete(sessionId);
   delete sessionActivities[sessionId];
   const index = persisted.sessions.indexOf(session);
@@ -1933,7 +1953,14 @@ const refreshAutomations = (): Promise<void> => {
         const delivery = persisted.tasks.find(
           item => item.historyScope === owner && item.id === automation.id
         );
-        if (delivery) await syncAutomationResult(automation, delivery, current);
+        if (!delivery) continue;
+
+        try {
+          await syncAutomationResult(automation, delivery, current);
+        } catch (error) {
+          // Другие расписания всё ещё можно доставить. Это повторим при обновлении.
+          console.warn('Failed to save AI automation result:', error);
+        }
       }
     })
     .catch(error => {
@@ -1977,28 +2004,42 @@ const syncAutomationResult = async (
     persisted.sessions.unshift(session);
   }
 
-  let added = 0;
-  const runtime = runtimes.get(automation.sessionId);
-  if (runtime) {
-    added = await runtime.appendExternalMessages(incoming, current);
-    if (!current()) return;
-    syncSession(automation.sessionId, runtime);
-  } else {
-    const { messages: history, conversationGeneration } =
-      await getChatHistorySnapshot(automation.sessionId);
-    if (!current()) return;
-    const messages = undeliveredMessages(history, incoming);
-    added = messages.length;
-    if (added) {
-      await saveMessages(
-        automation.sessionId,
-        [...history, ...messages],
-        conversationGeneration ?? 0
-      );
-      if (!current()) return;
+  const sessionId = session.id;
+  const added = await withSessionHistory(
+    sessionId,
+    async (): Promise<number> => {
+      if (!current() || !getSession(sessionId)) return 0;
+
+      const runtime = runtimes.get(sessionId);
+      if (runtime) {
+        const count = await runtime.appendExternalMessages(incoming, current);
+        if (current() && runtimes.get(sessionId) === runtime)
+          syncSession(sessionId, runtime);
+
+        return count;
+      }
+
+      const {
+        messages: history,
+        conversationGeneration,
+        conversationProtocol
+      } = await getChatHistorySnapshot(sessionId);
+      if (!current()) return 0;
+
+      const messages = undeliveredMessages(history, incoming);
+      if (messages.length) {
+        await saveMessages(
+          sessionId,
+          [...history, ...messages],
+          conversationGeneration ?? 0,
+          conversationProtocol
+        );
+      }
+
+      return messages.length;
     }
-  }
-  if (getSession(automation.sessionId)?.id !== session.id) return;
+  );
+  if (!current() || !getSession(sessionId)) return;
   delivery.deliveredAt = result.completedAt;
   if (!added) return;
   session.description = shorten(result.text);

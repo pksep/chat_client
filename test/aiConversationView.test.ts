@@ -49,3 +49,30 @@ test('сохраняет запрос перед неполным ответом
     'incomplete-1'
   ]);
 });
+
+test('оставляет самостоятельную производственную карточку при повторной загрузке', (): void => {
+  const activity = { type: 'activity-snapshot', messageId: 'answer' };
+  const snapshot = {
+    protocol: 1 as const,
+    generation: 0,
+    tasks: [],
+    incompleteMessages: [],
+    messages: [{
+      id: 'answer',
+      requestId: 'request',
+      role: 'assistant' as const,
+      content: '',
+      activity,
+      timestamp: 1,
+      attachments: [],
+      outputAttachments: [],
+      pendingToolApprovals: []
+    }]
+  };
+  const view = createAiConversationView(snapshot);
+
+  expect(view).toHaveLength(1);
+  expect(view[0]).toMatchObject({ id: 'answer', productionActivity: activity });
+  expect(createAiConversationView(snapshot, view)).toEqual(view);
+  expect(createAiConversationView({ ...snapshot, messages: [] }, view)).toEqual(view);
+});

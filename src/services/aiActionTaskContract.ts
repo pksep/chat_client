@@ -53,6 +53,23 @@ const erpCardUrl = z
   .optional()
   .catch(undefined);
 
+/** Старые записи могут содержать некорректную ссылку. На кнопке оставляем исходный адрес. */
+export function erpCardIdentity(value: string): string | undefined {
+  const valid = erpCardUrl.parse(value);
+  if (!valid) return undefined;
+
+  const url = new URL(valid);
+
+  if (url.pathname === '/filebase') {
+    url.searchParams.sort();
+    if (url.searchParams.has('fileId')) url.searchParams.delete('fileQ');
+  } else {
+    url.pathname = url.pathname.replace(/\/$/u, '');
+  }
+
+  return url.href;
+}
+
 export const aiActionTaskSchema = z.object({
   id: z.string().min(1),
   requestId: z.string().min(1),

@@ -482,6 +482,7 @@ import {
   getHasBrowserNetwork,
   markTopicReactionSeenChat,
   setSuspendIncomingMergeForTopic,
+  onChatSDKReady,
   waitForChatSDK
 } from '../services/useChat';
 import { isAnyCallModalVisible } from '../services/useCallState';
@@ -4053,8 +4054,10 @@ watch(
     cancelInitialHistoryRecovery?.();
     let cancelled = false;
     let finishRetryWait: (() => void) | undefined;
+    let cancelLinkedMessage: (() => void) | undefined;
     cancelInitialHistoryRecovery = () => {
       cancelled = true;
+      cancelLinkedMessage?.();
       finishRetryWait?.();
     };
     const waitForHistoryRetry = (delay: number) =>
@@ -4102,15 +4105,32 @@ watch(
 
     // Выбираем окно вокруг проверенной реплики до чтения последней страницы.
     if (source) {
-      linkedMessage = null;
-      const [{ openForwardOrigin }] = await Promise.all([
+      const owner = authUserId.value;
+      const [{ openForwardOrigin }, sdk] = await Promise.all([
         import('../composables/useAiForwardDraft'),
         waitForChatSDK()
       ]);
-      if (cancelled || route.value.id !== topicId) return;
+      const stillCurrent = (): boolean =>
+        !cancelled &&
+        route.value.id === topicId &&
+        topicSwitchToken === activeTopicSwitchToken &&
+        (!owner || authUserId.value === owner);
+      if (!stillCurrent()) return;
 
-      await openForwardOrigin(source);
-      if (cancelled || route.value.id !== topicId) return;
+      linkedMessage = null;
+      if (sdk) {
+        await openForwardOrigin(source);
+        if (!stillCurrent()) return;
+      } else {
+        // Таймаут подключения не означает, что сообщение удалено. Пока показываем кэш.
+        cancelLinkedMessage = onChatSDKReady(() => {
+          if (
+            stillCurrent() &&
+            !hasTopicSwitchUserScrollIntent(topicSwitchToken)
+          )
+            void openForwardOrigin(source);
+        });
+      }
     }
 
     const topicUnreadCount = getTopicUnreadBadgeCount(

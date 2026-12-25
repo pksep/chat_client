@@ -82,6 +82,15 @@ for (const flags of [
 }
 
 test.beforeEach(async ({ page }) => {
+  // Списки сразу получают отказ сети. Права задаёт сам сценарий.
+  await page.route('**/topics?*', route => route.abort('connectionrefused'));
+  await page.route('**/users?*', route => route.abort('connectionrefused'));
+
+  await page.addLocatorHandler(
+    page.getByRole('button', { name: 'Закрыть окно установки', exact: true }),
+    button => button.click()
+  );
+
   await page.addInitScript(() => {
     const url = 'http://127.0.0.1:65530';
     Object.defineProperty(navigator, 'standalone', {
@@ -217,8 +226,9 @@ test('до проверки прав меню показывает скелет�
 });
 
 test('выдача и отзыв доступа обновляют разделы и закрывают экран ИИ', async ({
-  page
-}) => {
+  page,
+  isMobile
+}): Promise<void> => {
   let flags = { client: false, ai: false };
   await page.route('**/users/me/access', route =>
     route.fulfill({
@@ -233,17 +243,34 @@ test('выдача и отзыв доступа обновляют раздел�
   await page.goto('/');
   const ai = page.locator('[data-testid$="MenuBottomNav-AI"]');
   const clients = page.locator('[data-testid$="MenuBottomNav-Clients"]');
+  const assistant = page.getByTestId('AI-Assistant');
+  const nav = page.locator('.menu-bottom-nav:visible');
+
+  await expect(nav).toHaveAttribute('aria-busy', 'false', { timeout: 30000 });
+  await expect(nav.locator('button')).toHaveCount(3);
   await expect(ai).toHaveCount(0);
+  await expect(assistant).toHaveCount(0);
+
   flags = { client: true, ai: true };
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(ai).toBeVisible();
   await expect(clients).toBeVisible();
   await ai.click();
   await expect(page).toHaveURL(/\/(ai|assistant)$/);
+
+  if (isMobile) {
+    await page
+      .getByRole('button', { name: 'Создать чат', exact: true })
+      .click();
+  }
+
+  await expect(assistant).toBeVisible();
+
   flags = { client: false, ai: false };
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(ai).toHaveCount(0);
   await expect(clients).toHaveCount(0);
+  await expect(assistant).toHaveCount(0);
   await expect(page).toHaveURL(/\/$/);
 });
 

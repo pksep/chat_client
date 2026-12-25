@@ -202,6 +202,39 @@ async function returnToAssistant(page: Page, id: string | null): Promise<void> {
   await expect(page).toHaveURL(id ? new RegExp('/ai/' + id + '$') : /\/ai$/u);
 }
 
+test('несохранённый файл остаётся в своём чате при выходе из раздела ИИ', async ({ page }, info): Promise<void> => {
+  await openDraftSession(page);
+  await editor(page).fill('Проверь чертёж');
+  await page.locator('.ai-assistant__editor input[type="file"]:not([accept])').setInputFiles({
+    name: 'Чертёж.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('деталь')
+  });
+  const preview = page.locator('.attach-modal:visible');
+  await expect(preview).toContainText('Чертёж');
+
+  // Имитируем переход по ссылке из уведомления при открытом предпросмотре.
+  await page.evaluate(async (): Promise<void> => {
+    const path = '/src/composables/navigation/index.ts';
+    (await import(path)).navigateToDialogsList();
+  });
+  await expect(editor(page)).toHaveCount(0);
+  await expect(preview).toHaveCount(0);
+
+  await page.evaluate(async id => {
+    const path = '/src/composables/navigation/index.ts';
+    (await import(path)).navigateToAI(id);
+  }, second);
+  await expect(editor(page)).toHaveText('');
+  await expect(preview).toHaveCount(0);
+
+  await changeSession(page, first);
+  await expect(preview).toContainText('Чертёж');
+  await expect(preview).toHaveCount(1);
+  await expect(editor(page)).toHaveText('Проверь чертёж');
+  await page.screenshot({ path: info.outputPath('restored-attachment.png') });
+});
+
 test('черновик ИИ остаётся при уходе из раздела, смене беседы и перезагрузке', async ({
   page
 }): Promise<void> => {
@@ -486,6 +519,46 @@ test.describe('Ссылка на сообщение в чате', () => {
     await returnToAssistant(page, first);
     await expect(editor(page)).toHaveText('Проверить ещё один вопрос');
   });
+
+  for (const leave of [false, true]) {
+    test(`таймаут подключения к сообщению, ушли из чата: ${leave}`, async ({ page }): Promise<void> => {
+      const calls = await readOnce(page);
+      await page.route(/\/src\/services\/useChat\.ts(?:\?t=\d+)?$/u, route =>
+        route.fulfill({
+          contentType: 'application/javascript',
+          body: `
+            export * from '/src/services/useChat.ts?delayed';
+            import { getChatSDK } from '/src/services/useChat.ts?delayed';
+            export const waitForChatSDK = async () => null;
+            export function onChatSDKReady(ready) {
+              const resume = () => ready(getChatSDK());
+              window.addEventListener('qa-sdk-ready', resume, { once: true });
+              performance.mark('qa:waiting-for-sdk');
+              return () => window.removeEventListener('qa-sdk-ready', resume);
+            }
+          `
+        })
+      );
+      await page.goto(path);
+      await page.waitForFunction(() => performance.getEntriesByName('qa:waiting-for-sdk').length > 0);
+      await expect(page.getByText('Исходное сообщение недоступно.')).toHaveCount(0);
+      expect(calls()).toBe(0);
+
+      if (leave) {
+        await page.evaluate(async id => {
+          const navigation = '/src/composables/navigation/index.ts';
+          (await import(navigation)).navigateToAI(id);
+        }, first);
+        await expect(editor(page)).toBeVisible();
+      }
+      await page.evaluate(() => window.dispatchEvent(new Event('qa-sdk-ready')));
+      if (!leave) await expectContext(page, calls);
+      else {
+        await expect(page).toHaveURL(new RegExp('/ai/' + first + '$'));
+        expect(calls()).toBe(0);
+      }
+    });
+  }
 
   for (const section of ['dialogs', 'group']) {
     test(`прямое открытие до загрузки списка, ${section}`, async ({ page }) => {
