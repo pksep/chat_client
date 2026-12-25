@@ -39,6 +39,7 @@ interface YearReviewContact {
 
 export interface YearReview {
   year: number;
+  periodEnd?: string;
   timeZone: 'Europe/Moscow';
   messageCount: number;
   reaction: string | null;
