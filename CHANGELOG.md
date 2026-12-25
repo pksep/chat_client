@@ -1,3 +1,20 @@
+# [1.74.0](https://github.com/pksep/chat_client/compare/v1.73.0...v1.74.0) (2026-12-25)
+
+
+### Bug Fixes
+
+* **chat:** allow the right click to move the caret during clipboard reads [skip ci] ([a90eca7](https://github.com/pksep/chat_client/commit/a90eca7033ed5d4cccde58dcc367947a5b5d1c7a))
+* **chat:** finish checklist design and remove item caps (CHAT-585) [skip ci] ([bc992e2](https://github.com/pksep/chat_client/commit/bc992e2af53d038d950de12d16f32f481c52ed18))
+* **chat:** keep reaction spacing and handle offline attachment pins (CHAT-585) [skip ci] ([320c17e](https://github.com/pksep/chat_client/commit/320c17e74658dbef92effacbd04787346fcd42c2))
+* **chat:** keep the latest confirmed checklist updates (CHAT-585) [skip ci] ([24f8f05](https://github.com/pksep/chat_client/commit/24f8f058c20e10be6c908c1a42020433b782c2d6))
+* **chat:** paste images and files from the composer menu like Ctrl+V [skip ci] ([da50c29](https://github.com/pksep/chat_client/commit/da50c298a2cef62af60cb0ca3e00963bd4571be9))
+* **chat:** show paste above the composer only for nonempty clipboard text [skip ci] ([6d77e3e](https://github.com/pksep/chat_client/commit/6d77e3ed65a39f45bcd0d21104c71a48e5b121cd))
+
+
+### Features
+
+* **chat:** add task lists and composer paste (CHAT-585) [skip ci] ([32c7672](https://github.com/pksep/chat_client/commit/32c7672192e32c8741cae67674c9fa3f88e06516))
+
 # [1.73.0](https://github.com/pksep/chat_client/compare/v1.72.1...v1.73.0) (2026-12-25)
 
 
