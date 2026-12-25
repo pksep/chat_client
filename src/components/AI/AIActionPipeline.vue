@@ -11,7 +11,7 @@
         class="ai-action-pipeline__step"
         :data-step="step.key"
         :data-status="step.status"
-        :aria-label="`${index + 1}. ${step.title}. ${statusLabels[step.status]}`"
+        :aria-label="stepLabel(step, index)"
         :aria-current="isRunning(step) ? 'step' : undefined"
       >
         <span
@@ -33,20 +33,55 @@
             aria-hidden="true"
           />
         </span>
-        <span class="ai-action-pipeline__copy">{{ step.title }}</span>
+        <span class="ai-action-pipeline__copy">
+          {{ step.title }}
+          <span
+            v-if="missingErpConfirmation(step)"
+            class="ai-action-pipeline__unconfirmed"
+          >
+            {{ unconfirmedLabel }}
+          </span>
+          <a
+            v-if="showCardLink(task, step, index)"
+            class="ai-action-pipeline__link"
+            :href="step.erpCardUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            @click.stop="openErpCard"
+          >Открыть в СЭП</a>
+        </span>
       </li>
     </ol>
+    <div
+      v-if="task.summary"
+      class="ai-action-pipeline__summary"
+      data-testid="AI-ActionPipeline-Summary"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      {{ task.summary }}
+    </div>
   </section>
 </template>
 
 <script setup lang="ts">
 import { Badges, BadgesTypeEnum } from '@pksep/yui';
 import type { AiActionTask } from '../../services/aiActionTasks';
+import { openErpCard } from '../../services/aiErpCard';
 
 defineProps<{
   task: AiActionTask;
 }>();
+
 type Step = AiActionTask['steps'][number];
+
+const showCardLink = (task: AiActionTask, step: Step, index: number): boolean =>
+  step.status === 'completed' && Boolean(step.erpCardUrl) &&
+  !task.steps.slice(0, index).some(item =>
+    item.status === 'completed' && item.erpCardUrl === step.erpCardUrl
+  );
+
 const statusLabels: Record<Step['status'], string> = {
   pending: 'Ожидает выполнения',
   running: 'Выполняется',
@@ -58,6 +93,25 @@ const statusLabels: Record<Step['status'], string> = {
   blocked: 'Ожидает предыдущий шаг',
   waiting_approval: 'Ожидает подтверждения'
 };
+const unconfirmedLabel =
+  'СЭП пока не подтвердила этот запрос. Повтор заблокирован.';
+
+function missingErpConfirmation(step: Step): boolean {
+  return (
+    step.status === 'uncertain' &&
+    step.retryable === false &&
+    step.details?.toolName.startsWith('erp_') === true
+  );
+}
+
+function stepLabel(step: Step, index: number): string {
+  const status = missingErpConfirmation(step)
+    ? unconfirmedLabel
+    : statusLabels[step.status];
+
+  return `${index + 1}. ${step.title}. ${status}`;
+}
+
 const badgeTypes: Record<Step['status'], BadgesTypeEnum> = {
   pending: BadgesTypeEnum.default,
   running: BadgesTypeEnum.blue,
@@ -69,7 +123,7 @@ const badgeTypes: Record<Step['status'], BadgesTypeEnum> = {
   blocked: BadgesTypeEnum.default,
   waiting_approval: BadgesTypeEnum.blue
 };
-const isRunning = (step: Step) =>
+const isRunning = (step: Step): boolean =>
   ['running', 'verifying'].includes(step.status);
 </script>
 
@@ -85,6 +139,15 @@ const isRunning = (step: Step) =>
   color: var(--text-primary);
   overflow-wrap: anywhere;
 }
+.ai-action-pipeline__summary {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 21px;
+  white-space: pre-line;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 .ai-action-pipeline__steps {
   list-style: none;
   margin: 0;
@@ -140,6 +203,18 @@ const isRunning = (step: Step) =>
   border-radius: 50%;
   pointer-events: none;
 }
+.ai-action-pipeline__unconfirmed {
+  display: block;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.ai-action-pipeline__link {
+  display: block;
+  width: fit-content;
+  color: var(--text-link, var(--action-primary-bg));
+}
+
 .ai-action-pipeline__copy {
   min-width: 0;
   font-size: 14px;

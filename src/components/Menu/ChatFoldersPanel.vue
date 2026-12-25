@@ -339,11 +339,7 @@
               @click="openEditEditor(detailsFolder)"
             >
               <MessageIcon />
-              {{
-                props.scope === 'ai'
-                  ? 'Добавить чат или задачу'
-                  : 'Добавить чат'
-              }}
+              Добавить чат
             </Button>
             <Button
               :type="ButtonTypeEnum.secondary"
@@ -476,7 +472,7 @@ const editingFolderId = ref<string | null>(null);
 const draftName = ref('');
 const draftTopicIds = ref<Set<string>>(new Set());
 const topicSearch = ref('');
-const topicFilter = ref<ChatsToolbarFilter | 'tasks'>('all');
+const topicFilter = ref<ChatsToolbarFilter | 'agents'>('all');
 const detailsFolderId = ref<string | null>(null);
 const detailsName = ref('');
 const isIconPickerOpen = ref(false);
@@ -501,7 +497,7 @@ onClickOutside(iconRowRef, () => {
 });
 
 const chatFilterOptions: Array<{
-  value: ChatsToolbarFilter | 'tasks';
+  value: ChatsToolbarFilter;
   label: string;
 }> = [
   { value: 'all', label: 'Все' },
@@ -512,11 +508,13 @@ const chatFilterOptions: Array<{
 
 const topicFilterOptions = computed(() =>
   props.scope === 'ai'
-    ? [
-        { value: 'all' as const, label: 'Все' },
-        { value: 'chats' as const, label: 'Чаты' },
-        { value: 'tasks' as const, label: 'Задачи' }
-      ]
+    ? props.choices?.some(item => item.kind === 'agents')
+      ? [
+          { value: 'all' as const, label: 'Все' },
+          { value: 'agents' as const, label: 'Агенты' },
+          { value: 'chats' as const, label: 'Чаты' }
+        ]
+      : [{ value: 'all' as const, label: 'Все' }]
     : chatFilterOptions
 );
 
@@ -580,7 +578,7 @@ const filteredTopics = computed(() => {
   const query = normalizeAtSearchQuery(topicSearch.value);
   const byType = getTopicsByChatsToolbarFilter(
     props.topics,
-    topicFilter.value === 'tasks' ? 'all' : topicFilter.value,
+    topicFilter.value === 'agents' ? 'all' : topicFilter.value,
     authUserId
   );
   return query

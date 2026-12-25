@@ -1,17 +1,33 @@
-import { expect, test, type Page } from './fixtures/ai-history';
+import { expect, test, type Locator, type Page } from './fixtures/ai-history';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 const sessionId = 'ai-attachment-limits';
 const limitMessage =
   'В одном сообщении можно прикрепить не более 10 файлов. Выбрано: 11. Уберите лишние файлы и отправьте сообщение снова.';
+interface UploadTarget {
+  originName: string;
+  size: number;
+  contentType: string;
+}
+
+interface AttachmentRequest {
+  requestContext: { attachments: { name: string }[] };
+}
+
+interface ApprovalRequest extends AttachmentRequest {
+  toolCallId: string;
+}
+
+type SelectedFile = { name: string; mimeType: string; buffer: Buffer };
+
+test.use({ dismissDesktopInstall: true });
 test.setTimeout(90_000);
 
 test.beforeEach(async ({ page }) => {
-  await page.addLocatorHandler(
-    page.locator('dialog.desktop-install-prompt[open]'),
-    dialog => dialog.evaluate((element: HTMLDialogElement) => element.close())
-  );
+  await page.route('**/chat-folders', route => route.fulfill({ json: [] }));
+  await page.route('**/skills', route => route.fulfill({ json: { skills: [] } }));
+
 
   await page.addInitScript(id => {
     const url = 'http://127.0.0.1:65530';
@@ -60,14 +76,20 @@ test.beforeEach(async ({ page }) => {
   }, sessionId);
 });
 
-const openEditor = async (page: Page) => {
+const openEditor = async (page: Page): Promise<Locator> => {
   await page.goto(`/ai/${sessionId}`);
   const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
   await expect(editor).toBeVisible({ timeout: 30_000 });
+
   return editor;
 };
 
-const files = (count: number, offset = 0) =>
+const reloadChat = async (page: Page, editor: Locator): Promise<void> => {
+  await page.reload();
+  await expect(editor).toBeVisible({ timeout: 30_000 });
+};
+
+const files = (count: number, offset = 0): SelectedFile[] =>
   Array.from({ length: count }, (_, index) => ({
     name: `test-${index + offset}.txt`,
     mimeType: 'text/plain',
@@ -112,9 +134,43 @@ test('пересылает PDF из сообщения другого сотру
     await requireAiAccess();
     const session = useAiAssistant().sessions.value.find((entry: { id: string }) => entry.id === sessionId);
     if (!session) throw new Error('Не найден тестовый ИИ-диалог');
+
+    const now = new Date();
+    const timestamps = { createdAt: now, updatedAt: now, deletedAt: null };
+    const messageId = 'source-message';
+    const senderUserId = 'another-user';
+
     openAiForwardDraft(session, {
-      id: 'source-message', topicId: 'source-topic', senderUserId: 'another-user', senderUser: { initials: 'Коллега' },
-      text: 'Документы от склада', media: [{ id: 'file-id', path: 'received/document.pdf', thumbnailPath: 'received/preview.png', originName: name, size, type: 'FILE' }]
+      ...timestamps,
+      id: messageId,
+      topicId: 'source-topic',
+      senderUserId,
+      senderUser: {
+        ...timestamps,
+        id: senderUserId,
+        nickname: 'test-colleague',
+        initials: 'Коллега',
+        avatarUrl: null,
+        lastOnline: null
+      },
+      text: 'Документы от склада',
+      status: 'READ',
+      replyMessageId: null,
+      isEdit: false,
+      isPin: false,
+      isSystem: false,
+      media: [
+        {
+          ...timestamps,
+          id: 'file-id',
+          messageId,
+          path: 'received/document.pdf',
+          thumbnailPath: 'received/preview.png',
+          originName: name,
+          size,
+          type: 'FILE'
+        }
+      ]
     });
   }, { sessionId, name, size: pdf.length });
   await expect(editor.getByText('Переслано от Коллега')).toBeVisible();
@@ -186,9 +242,9 @@ test('сумма нескольких выборов также проверяе
 });
 
 test('10 файлов отправляются целиком', async ({ page }) => {
-  const targets = new Map<string, any>();
+  const targets = new Map<string, UploadTarget>();
   let uploaded = 0;
-  let submitted: any;
+  let submitted: AttachmentRequest;
   await page.route('**/media/ai-attachments/upload-target', route => {
     const payload = route.request().postDataJSON();
     const token = `stage-${targets.size}`;
@@ -235,7 +291,7 @@ test('10 файлов отправляются целиком', async ({ page })
   ).toBeVisible();
   expect(uploaded).toBe(10);
   expect(
-    submitted.requestContext.attachments.map((item: any) => item.name)
+    submitted.requestContext.attachments.map(item => item.name)
   ).toEqual(files(10).map(file => file.name));
 });
 
@@ -246,12 +302,14 @@ test('сохраняет семь вложений после уточнения
     ...file,
     ...(index === 0 ? { name: 'Снимок.PNG', mimeType: 'image/png' } : {})
   }));
-  const targets = new Map<string, any>();
-  const approved: any[] = [];
+  const targets = new Map<string, UploadTarget>();
+  const approved: ApprovalRequest[] = [];
   let streamCalls = 0;
-  const streamBody = (...events: unknown[]) =>
+
+  const streamBody = (...events: unknown[]): string =>
     events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('');
-  const approval = (index: number) => ({
+
+  const approval = (index: number): Record<string, unknown> => ({
     type: 'tool-call-approval',
     runId: 'detail-seven-files',
     payload: {
@@ -268,6 +326,7 @@ test('сохраняет семь вложений после уточнения
       }
     }
   });
+
   await page.route('**/media/ai-attachments/upload-target', route => {
     const token = `seven-${targets.size}`;
     targets.set(token, route.request().postDataJSON());
@@ -295,9 +354,9 @@ test('сохраняет семь вложений после уточнения
   });
   await page.route('**/api/agents/generalAgent/stream*', route => {
     streamCalls++;
-    const body = route.request().postDataJSON();
+    const body: AttachmentRequest = route.request().postDataJSON();
     expect(
-      body.requestContext.attachments.map((file: any) => file.name)
+      body.requestContext.attachments.map(file => file.name)
     ).toEqual(selected.map(file => file.name));
     return route.fulfill({
       contentType: 'text/event-stream',
@@ -326,10 +385,10 @@ test('сохраняет семь вложений после уточнения
     });
   });
   await page.route('**/api/agents/generalAgent/approve-tool-call**', route => {
-    const body = route.request().postDataJSON();
+    const body: ApprovalRequest = route.request().postDataJSON();
     approved.push(body);
     expect(
-      body.requestContext.attachments.map((file: any) => file.name)
+      body.requestContext.attachments.map(file => file.name)
     ).toEqual(selected.map(file => file.name));
     const completed = approved.length - 2;
     const result = {
@@ -352,7 +411,7 @@ test('сохраняет семь вложений после уточнения
               {
                 type: 'text-delta',
                 payload: {
-                  text: 'Деталь создана. Прикреплено 7 файлов, Снимок.PNG — основной.'
+                  text: 'Деталь создана. Прикреплено 7 файлов, Основной файл Снимок.PNG.'
                 }
               },
               { type: 'finish' }
@@ -383,10 +442,13 @@ test('сохраняет семь вложений после уточнения
       .click();
     await expect.poll(() => approved.length).toBe(index + 1);
     if (index === 1) {
-      await expect(
-        page.getByRole('button', { name: 'Подтвердить', exact: true })
-      ).toBeVisible();
-      await page.reload();
+      const nextApproval = page
+        .locator('.ai-assistant__message--assistant')
+        .filter({ has: page.getByRole('button', { name: 'Подтвердить', exact: true }) });
+
+      await expect(nextApproval).toContainText(selected[1].name);
+      await reloadChat(page, editor);
+      await expect(nextApproval).toContainText(selected[1].name);
     }
   }
   await expect(
@@ -434,7 +496,7 @@ for (const [status, code, userMessage] of [
     await expect(answer).not.toContainText('HTTP error');
     await expect(answer).not.toContainText('Сервис временно недоступен');
     await expect(answer).not.toContainText(code);
-    await page.reload();
+    await reloadChat(page, editor);
     await expect(
       page.locator('.ai-assistant__message--assistant').last()
     ).toContainText(userMessage);

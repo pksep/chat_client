@@ -126,7 +126,7 @@ for (const scenario of [
       'Изменить атрибуты задачи «Проверка чертежей»: «Проверено»: нет; «Количество»: 0?'
   }
 ]) {
-  test(scenario.title, async ({ page }): Promise<void> => {
+  test(scenario.title, async ({ page, isMobile }): Promise<void> => {
     const sessionId = `ai-task-details-${scenario.toolName.replaceAll('_', '-')}-${Date.now()}`;
     let writes = 0;
     await prepareAiSession(page, sessionId);
@@ -161,12 +161,20 @@ for (const scenario of [
       }
     );
     await page.goto(`/ai/${sessionId}`);
+    if (isMobile) {
+      await page.getByTestId('ChatContainer-ChatContainer-Header-Header-BackButton').click({ timeout: 60_000 });
+    }
+
     await page
-      .getByRole('button', { name: 'Проверка подтверждения Тест 10:00' })
+      .getByRole('button', { name: /^Проверка подтверждения / })
       .click();
-    await expect(
-      page.getByRole('button', { name: /^Проверка подтверждения Новый чат/ })
-    ).toBeVisible({ timeout: 30000 });
+    if (isMobile) {
+      await expect(page.getByRole('heading', { name: 'Проверка подтверждения' })).toBeVisible();
+    } else {
+      await expect(
+        page.getByRole('button', { name: /^Проверка подтверждения Новый чат/ })
+      ).toBeVisible({ timeout: 30000 });
+    }
     await sendEditorMessage(page, scenario.title);
     await expect(
       page.getByText(scenario.expected, { exact: true })
@@ -289,7 +297,7 @@ for (const { status, code, recover, userMessage } of [
   });
 }
 
-test('восстанавливает подтверждение и принимает короткое «да»', async ({
+test('после перезагрузки ждёт нажатия кнопки на карточке даже после короткого «да»', async ({
   page
 }) => {
   const sessionId = `ai-approval-restore-${Date.now()}`;
@@ -355,10 +363,15 @@ test('восстанавливает подтверждение и приним�
   });
 
   await sendEditorMessage(page, 'да');
+  await expect(page.getByText('Для выполнения нажмите «Подтвердить» на карточке действия.')).toBeVisible();
+  expect(approvalRequests).toHaveLength(0);
+  expect(streamRequests).toBe(1);
+
+  await page.getByRole('button', { name: 'Подтвердить', exact: true }).click();
 
   await expect.poll(() => approvalRequests.length, { timeout: 30_000 }).toBe(1);
   await expect(
-    page.getByText('Автоматизация настроена.', { exact: true })
+    page.getByTestId('AI-Assistant').getByText('Автоматизация настроена.', { exact: true })
   ).toBeVisible({ timeout: 30_000 });
   expect(streamRequests).toBe(1);
   expect(approvalRequests).toHaveLength(1);

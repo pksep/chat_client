@@ -3,9 +3,12 @@ import { expect, test, type Page } from './fixtures/ai-history';
 const SESSION_ID = 'ai-search-navigation';
 const HEADER_TEST_ID = 'ChatContainer-ChatContainer-Header-Header';
 
+test.use({ dismissDesktopInstall: true });
 test.setTimeout(90_000);
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/chat-folders', route => route.fulfill({ json: [] }));
+
   await page.addInitScript(sessionId => {
     const organizationUrl = 'http://127.0.0.1:65530';
     const config = {
@@ -37,6 +40,7 @@ test.beforeEach(async ({ page }) => {
         sessions: [
           {
             id: sessionId,
+            historyScope: JSON.stringify([organizationUrl, 'local-ui-test-user']),
             title: 'Проверка навигации поиска',
             description: 'Тест',
             time: '10:00',
@@ -50,8 +54,8 @@ test.beforeEach(async ({ page }) => {
   }, SESSION_ID);
 });
 
-const sendMessage = async (page: Page, text: string, expectedCount: number) => {
-  const editor = page.locator('.ai-assistant__editor');
+const sendMessage = async (page: Page, text: string, expectedCount: number): Promise<void> => {
+  const editor = page.locator('.ai-assistant__composer');
   await expect(editor).toBeVisible({ timeout: 30_000 });
   await editor.locator('[contenteditable="true"]').fill(text);
   await editor.locator('.toolbar-button.right:visible').click();

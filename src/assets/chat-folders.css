@@ -717,6 +717,10 @@ dialog.chat-folder-editor-modal .chat-folder-modal__header > strong {
   color: var(--text-primary);
 }
 
+.chat-folder-editor--without-filters {
+  grid-template-rows: 66px 17px 42px minmax(0, 1fr) 30px;
+}
+
 .chat-folder-editor__field,
 .chat-folder-editor__label {
   display: grid;
@@ -1264,6 +1268,10 @@ dialog.chat-folder-delete-modal .confirm__modal__title {
   .chat-folder-editor--mobile {
     grid-template-rows: 66px 17px 42px 43px minmax(0, 1fr);
     padding: 0 10px;
+  }
+
+  .chat-folder-editor--mobile.chat-folder-editor--without-filters {
+    grid-template-rows: 66px 17px 42px minmax(0, 1fr);
   }
 
   .chat-folder-editor {

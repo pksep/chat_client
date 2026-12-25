@@ -2,8 +2,14 @@ import { expect, test } from './fixtures/ai-history';
 
 const SESSION_ID = 'ai-scroll-button-check';
 
+test.use({ dismissDesktopInstall: true });
+
 test.beforeEach(async ({ page }) => {
+  await page.route('**/chat-folders', route => route.fulfill({ json: [] }));
+
   await page.addInitScript(sessionId => {
+    Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });
+
     const organizationUrl = 'http://127.0.0.1:65530';
     const config = {
       CHAT_MASTRA_URL: 'http://127.0.0.1:4111',
@@ -30,6 +36,7 @@ test.beforeEach(async ({ page }) => {
         sessions: [
           {
             id: sessionId,
+            historyScope: JSON.stringify([organizationUrl, 'local-ui-test-user']),
             title: 'Проверка прокрутки',
             description: 'Тест',
             time: '10:00',
@@ -43,18 +50,8 @@ test.beforeEach(async ({ page }) => {
   }, SESSION_ID);
 });
 
-test('показывает кнопку перехода вниз внутри AI-чата', async (
-  { page },
-  testInfo
-) => {
+test('показывает кнопку перехода вниз внутри AI-чата', async ({ page }) => {
   await page.goto(`/ai/${SESSION_ID}`);
-  if (testInfo.project.name === 'chromium-mobile') {
-    const stayInBrowserButton = page.getByRole('button', {
-      name: 'Остаться в браузере'
-    });
-    await expect(stayInBrowserButton).toBeVisible({ timeout: 30_000 });
-    await stayInBrowserButton.click();
-  }
 
   const conversation = page.locator('.ai-assistant__conversation');
   await expect(conversation).toBeAttached({ timeout: 30_000 });

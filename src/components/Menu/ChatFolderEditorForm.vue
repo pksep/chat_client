@@ -3,7 +3,8 @@
     :class="[
       'chat-folder-editor',
       {
-        'chat-folder-editor--mobile': props.mobile
+        'chat-folder-editor--mobile': props.mobile,
+        'chat-folder-editor--without-filters': props.filterOptions.length < 2
       }
     ]"
   >
@@ -18,9 +19,7 @@
       />
     </label>
 
-    <div class="chat-folder-editor__label">
-      {{ props.choices ? 'Добавить чаты и задачи:' : 'Добавить чаты:' }}
-    </div>
+    <div class="chat-folder-editor__label">Добавить чаты</div>
     <MenuSearch
       :model-value="props.search"
       class="chat-folder-editor__search"
@@ -30,6 +29,7 @@
     />
 
     <ChatsToolbarFilters
+      v-if="props.filterOptions.length > 1"
       :model-value="props.filter"
       class="chat-folder-editor__filters"
       :options="props.filterOptions"

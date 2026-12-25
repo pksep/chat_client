@@ -311,10 +311,6 @@
               class="chat__header-context-menu-icon"
               aria-hidden="true"
             />
-            <CreateTaskIcon
-              v-else-if="option.customIcon === 'createTask'"
-              class="chat__header-context-menu-icon"
-            />
             <Icon
               v-else-if="option.iconName"
               :name="option.iconName"
@@ -610,7 +606,6 @@ import type {
   IUser
 } from '../interfaces/interfaces';
 import AiAvatar from '../AI/AiAvatar.vue';
-import CreateTaskIcon from '../AI/CreateTaskIcon.vue';
 import MenuSearch from '../UI/MenuSearch.vue';
 import { useAiAssistant } from '../../composables/useAiAssistant';
 import { useAiConversationInfo } from '../../composables/useAiConversationInfo';
@@ -716,12 +711,7 @@ const {
   activeView: aiAssistantView,
   activeSessionId: aiAssistantSessionId,
   activeSession: aiAssistantSession,
-  activeTask: aiAssistantTask,
-  isActiveTaskSession: isAiTaskSession,
   startNewSession: startNewAiSession,
-  startNewTask: startNewAiTask,
-  toggleTask: toggleAiTask,
-  deleteTask: deleteAiTask,
   deleteSession: deleteAiAssistantSession
 } = useAiAssistant();
 
@@ -933,25 +923,20 @@ const mobileInfoMembersLabel = computed(() => {
   return `${count} ${getParticipantForm(count)}`;
 });
 const actionModalTitle = computed(() =>
-  isExternalInquiry.value
+  isExternalInquiry.value ||
+  route.value.type === RouteTypes.DIALOGS ||
+  route.value.type === RouteTypes.AI
     ? 'Удаление чата'
-    : route.value.type === RouteTypes.AI && isAiTaskSession.value
-      ? 'Удаление задачи'
-      : route.value.type === RouteTypes.DIALOGS ||
-          route.value.type === RouteTypes.AI
-        ? 'Удаление чата'
-        : currentRouteGroup.value?.isAdmin
-          ? 'Удаление канала'
-          : 'Выход из группы'
+    : currentRouteGroup.value?.isAdmin
+      ? 'Удаление канала'
+      : 'Выход из группы'
 );
 
 const actionModalDescription = computed(() =>
   isExternalInquiry.value
     ? 'Удалить чат из списка у всех менеджеров? Переписка сохранится. При новом сообщении клиента чат вернётся со всей историей.'
     : route.value.type === RouteTypes.AI
-      ? isAiTaskSession.value
-        ? 'Вы действительно хотите удалить задачу?'
-        : 'Вы действительно хотите удалить чат?'
+      ? 'Вы действительно хотите удалить чат?'
       : route.value.type === RouteTypes.DIALOGS
         ? 'Вы уверены, что хотите удалить чат?'
         : currentRouteGroup.value?.isAdmin
@@ -1572,12 +1557,7 @@ const getHeaderContextMenuOptions = computed(() => {
     style?: string;
     iconName?: IconNameEnum;
     iconSize?: number;
-    customIcon?:
-      | 'search'
-      | 'notificationOn'
-      | 'notificationOff'
-      | 'createChat'
-      | 'createTask';
+    customIcon?: 'search' | 'notificationOn' | 'notificationOff' | 'createChat';
   }> = [];
 
   if (isFavoriteDialogTopic.value) {
@@ -1669,43 +1649,17 @@ const getHeaderContextMenuOptions = computed(() => {
     }
   } else {
     if (!aiAssistantSessionId.value) {
-      options.push(
-        {
-          value: 'Создать чат',
-          customIcon: 'createChat',
-          function: () => {
-            startNewAiSession(
-              aiAssistantView.value === 'agents' ? 'agent' : 'chat'
-            );
-            navigateToAI();
-          }
-        },
-        {
-          value: 'Создать задачу',
-          customIcon: 'createTask',
-          function: () => {
-            startNewAiTask();
-            navigateToAI();
-          }
-        }
-      );
-      return options;
-    }
-
-    const task = aiAssistantTask.value;
-    if (task) {
       options.push({
-        value: task.enabled ? 'Остановить' : 'Возобновить',
-        iconName: task.enabled
-          ? IconNameEnum.minus
-          : IconNameEnum.planeRightFill,
-        iconSize: 16,
+        value: 'Создать чат',
+        customIcon: 'createChat',
         function: () => {
-          void toggleAiTask(task.id).catch(error => {
-            console.error('Не удалось изменить состояние задачи ИИ:', error);
-          });
+          startNewAiSession(
+            aiAssistantView.value === 'agents' ? 'agent' : 'chat'
+          );
+          navigateToAI();
         }
       });
+      return options;
     }
 
     if (isMobile.value && isChatSearchAvailable.value) {
@@ -1716,16 +1670,15 @@ const getHeaderContextMenuOptions = computed(() => {
       });
     }
 
-    if (!isAiTaskSession.value)
-      options.push({
-        value: 'Очистить чат',
-        function: () => {
-          emits('unmount-clear');
-        },
-        iconName: IconNameEnum.imagePaint
-      });
     options.push({
-      value: isAiTaskSession.value ? 'Удалить задачу' : 'Удалить чат',
+      value: 'Очистить чат',
+      function: () => {
+        emits('unmount-clear');
+      },
+      iconName: IconNameEnum.imagePaint
+    });
+    options.push({
+      value: 'Удалить чат',
       function: handleOpenActionModal,
       style: 'color: var(--error-color)',
       iconName: IconNameEnum.deleteSmall
@@ -1791,9 +1744,7 @@ const handleConfirmActionModal = async (): Promise<void> => {
 
   if (route.value.type === RouteTypes.AI) {
     const sessionId = aiAssistantSessionId.value;
-    if (aiAssistantTask.value) {
-      await deleteAiTask(aiAssistantTask.value.id);
-    } else if (sessionId) {
+    if (sessionId) {
       deleteAiAssistantSession(sessionId);
       navigateToAI();
     }

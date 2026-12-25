@@ -207,7 +207,7 @@ for (const outcome of [
     await editor.fill('Черновик обычного ИИ-чата');
     const agents = tabs.getByRole('tab', { name: 'Агенты', exact: true });
     const chats = tabs.getByRole('tab', { name: 'Чаты', exact: true });
-    await tabs.getByRole('tab', { name: 'Задачи', exact: true }).click();
+    await expect(tabs.getByRole('tab')).toHaveText(['Агенты', 'Чаты']);
     await expect(folder).toHaveCount(0);
     await agents.click();
     await expect(folder).toHaveText('Выбрать папку');

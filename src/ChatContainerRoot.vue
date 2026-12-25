@@ -61,6 +61,7 @@ import {
 import { getConfig } from './services/useConfig';
 import { finishNativeStartupReads } from './services/native-startup-reads';
 import { hasRecentTopicPreview } from './utils/startup-topic-freshness';
+import { chatMessageAtLocation } from './utils/chat-message-link';
 import {
   getSelectedTopic,
   getTopicList,
@@ -84,7 +85,10 @@ import {
 } from './services/useAppVisibility';
 import { useResizeState } from './composables/useResizeState';
 import { MAX_W_MD } from './utils/constants';
-import { RouteTypes } from './composables/navigation/useUrlRouting';
+import {
+  getActiveChatTopicId,
+  RouteTypes
+} from './composables/navigation/useUrlRouting';
 import {
   getMessagesByTopicId,
   prefetchNotificationHistory,
@@ -175,6 +179,7 @@ const isPageReload =
   (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming)
     ?.type === 'reload';
 const shouldRefreshListBeforePreview = isPageReload && hasStartupNetwork();
+const initialMessageLink = chatMessageAtLocation(window.location);
 // Явное обновление страницы должно сначала подтвердить порядок и превью чатов.
 initialTopicListPending.value = shouldRefreshListBeforePreview;
 onUnmounted(() => {
@@ -187,7 +192,7 @@ const getStartupSnapshotMaxAge = (): number | undefined =>
     : undefined;
 
 const getStartupSnapshotMessageImportOptions = () => {
-  const activeTopicId = route.value.id || '';
+  const activeTopicId = getActiveChatTopicId();
 
   return {
     prioritizeMessageTopicIds: activeTopicId ? [activeTopicId] : undefined,
@@ -249,7 +254,7 @@ const scheduleStartupBackgroundSnapshotImport = (
 };
 
 const hydrateActiveCachedMessages = async (userId?: string): Promise<void> => {
-  const activeTopicId = route.value.id || '';
+  const activeTopicId = getActiveChatTopicId();
 
   if (!activeTopicId) {
     return;
@@ -382,7 +387,12 @@ const hydrateFreshChatContent = async (
     await cacheReady;
     const topicId = getActiveChatTopicId();
     const sdk = getChatSDK();
-    if (topicId && sdk && !getSelectedTopic(topicId)) {
+    if (
+      topicId &&
+      sdk &&
+      initialMessageLink?.threadId !== topicId &&
+      !getSelectedTopic(topicId)
+    ) {
       try {
         const topic = await sdk.getTopicById(topicId);
         if (
@@ -461,28 +471,8 @@ const hydrateFreshChatContent = async (
   };
 };
 
-const getActiveChatTopicId = (): string | null => {
-  if (
-    route.value.id &&
-    (route.value.type === RouteTypes.DIALOGS ||
-      route.value.type === RouteTypes.GROUP ||
-      route.value.type === RouteTypes.CALL ||
-      route.value.type === RouteTypes.FAVORITES)
-  ) {
-    return route.value.id;
-  }
-
-  return null;
-};
-
 const hasPriorityMessageTopicRoute = (): boolean =>
-  Boolean(
-    route.value.id &&
-      (route.value.type === RouteTypes.DIALOGS ||
-        route.value.type === RouteTypes.GROUP ||
-        route.value.type === RouteTypes.CALL ||
-        route.value.type === RouteTypes.FAVORITES)
-  );
+  Boolean(getActiveChatTopicId());
 
 const isInitialDataResolved = ref(false);
 const isInitialListReady = ref(false);
@@ -658,11 +648,13 @@ const runDeferredOnlineStartup = (
         await fetchAllTopics();
       }
 
-      if (route.value.id) {
-        void fetchPinnedMessagesForTopic(route.value.id, { maxAgeMs: 15_000 });
+      const topicId = getActiveChatTopicId();
+
+      if (topicId) {
+        void fetchPinnedMessagesForTopic(topicId, { maxAgeMs: 15_000 });
 
         if (route.value.type === RouteTypes.GROUP) {
-          getGroupById(route.value.id);
+          getGroupById(topicId);
         }
       }
     });
@@ -698,10 +690,12 @@ const runAppInitialization = async () => {
 
     deferredStartupBackgroundSnapshotUserId = userId;
 
+    const topicId = getActiveChatTopicId();
+
     if (
       !hasStartupNetwork() &&
-      route.value.id &&
-      getMessagesByTopicId(route.value.id).length === 0
+      topicId &&
+      getMessagesByTopicId(topicId).length === 0
     ) {
       await importStartupBackgroundSnapshot(userId, `${source}-eager`);
       return;

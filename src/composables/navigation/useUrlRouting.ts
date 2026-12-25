@@ -74,6 +74,22 @@ const parseUrl = (): Route => {
 
 const currentRoute = ref<Route>(parseUrl());
 
+// Номер сессии ИИ не относится к обычной истории сообщений и закреплениям.
+const getActiveChatTopicId = (): string | null => {
+  const { id, type } = currentRoute.value;
+
+  if (
+    type === RouteTypes.DIALOGS ||
+    type === RouteTypes.GROUP ||
+    type === RouteTypes.CALL ||
+    type === RouteTypes.FAVORITES
+  ) {
+    return id;
+  }
+
+  return null;
+};
+
 const updateUrl = (route: Route): void => {
   let newUrl: string;
 
@@ -104,6 +120,7 @@ const updateUrl = (route: Route): void => {
   const currentUrl = new URL(window.location.href);
   const searchParams = new URLSearchParams(currentUrl.search);
 
+  searchParams.delete('message');
   searchParams.delete('dialogs');
   searchParams.delete('group');
   searchParams.delete('call');
@@ -200,6 +217,7 @@ const getIdForRouteType = (): { type: RouteType; id: string | null } => {
 
 export {
   currentRoute,
+  getActiveChatTopicId,
   parseUrl,
   initRoute,
   navigateToDialogs,

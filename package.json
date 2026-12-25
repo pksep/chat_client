@@ -48,6 +48,8 @@
     "build/lib/*.ts"
   ],
   "dependencies": {
+    "@a2ui/web_core": "0.18.0",
+    "@ag-ui/core": "1.0.5",
     "@capacitor/android": "^8.0.1",
     "@capacitor/app": "^8.0.1",
     "@capacitor/assets": "^3.0.5",

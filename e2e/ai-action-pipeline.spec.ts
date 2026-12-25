@@ -216,6 +216,73 @@ for (const kind of ['answer', 'completed-plan', 'partial-plan']) {
   });
 }
 
+test('при плавном появлении уже полученного ответа первое слово остаётся под указателем', async ({
+  page
+}): Promise<void> => {
+  const sessionId = `early-selection-${Date.now()}`;
+  const firstLine = 'Ответ для копирования';
+  const rest = 'Вторая строка ответа остаётся ниже первой.';
+  const answer = `${firstLine}\n${rest}`;
+
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await prepare(page, sessionId);
+  await page.route('**/action-tasks/**', route =>
+    route.fulfill({ json: { tasks: [] } })
+  );
+  await page.route('**/api/agents/generalAgent/stream*', route =>
+    route.fulfill({
+      contentType: 'text/event-stream',
+      body: `data: ${JSON.stringify({ type: 'text-delta', payload: { text: answer } })}\n\ndata: {"type":"finish"}\n\n`
+    })
+  );
+  await page.goto(`/ai/${sessionId}`);
+
+  const markdown = '.ai-assistant__answer .ai-assistant__markdown';
+
+  await page.evaluate(selector => {
+    const root = document.documentElement;
+    let firstTop: number | undefined;
+    let shift = 0;
+
+    const observer = new MutationObserver(() => {
+      const body = document.querySelector(selector);
+      const first = body?.querySelector('span');
+
+      if (!first?.textContent?.trim()) return;
+
+      const bounds = first.getBoundingClientRect();
+
+      if (firstTop === undefined) {
+        firstTop = bounds.top;
+        root.dataset.firstWordX = String(bounds.left + 8);
+        root.dataset.firstWordY = String(bounds.top + bounds.height / 2);
+      }
+
+      shift = Math.max(shift, Math.abs(bounds.top - firstTop));
+      root.dataset.wordShift = String(shift);
+      if (body?.textContent?.includes('ниже первой.')) observer.disconnect();
+    });
+
+    observer.observe(document.body, { childList: true, subtree: true });
+  }, markdown);
+
+  await send(page, 'Ответь в две строки');
+
+  const message = page.locator(markdown).last();
+
+  await expect(message).toContainText('ниже первой.', { timeout: 25_000 });
+
+  const root = page.locator('html');
+  const x = Number(await root.getAttribute('data-first-word-x'));
+  const y = Number(await root.getAttribute('data-first-word-y'));
+
+  await expect(root).toHaveAttribute('data-word-shift', '0');
+  await page.mouse.dblclick(x, y);
+  await expect
+    .poll(() => page.evaluate(() => window.getSelection()?.toString().trim()))
+    .toBe('Ответ');
+});
+
 async function send(
   page: Page,
   input = 'Создай деталь Дрон вымышленный 123-321 и прикрепи файлы'
@@ -264,6 +331,7 @@ for (const theme of ['theme-light', 'theme-dark']) {
           completed: 1,
           steps: plan!.steps.map((step, index) => ({
             ...step,
+            erpCardUrl: 'https://portal.example/baseproducts/detal/edit/false/123',
             status:
               index === 0 ? 'completed' : index === 1 ? 'running' : 'pending'
           }))
@@ -346,6 +414,8 @@ for (const theme of ['theme-light', 'theme-dark']) {
     await expect(messageText).toBeHidden();
     await expect(card.locator('details, summary, [title]')).toHaveCount(0);
     const steps = card.locator('.ai-action-pipeline__steps');
+    await expect(steps.locator('.ai-action-pipeline__details')).toHaveCount(0);
+    await expect(steps).not.toContainText('После шагов');
     const stepsText = await steps.innerText();
     const stepsHeight = (await steps.boundingBox())!.height;
     await card
@@ -446,6 +516,10 @@ for (const theme of ['theme-light', 'theme-dark']) {
       'data-status',
       'completed'
     );
+    await expect(card.getByRole('link', { name: 'Открыть в СЭП' })).toHaveAttribute(
+      'href',
+      'https://portal.example/baseproducts/detal/edit/false/123'
+    );
     await expect(
       card.locator('[data-step="create"] .ai-action-pipeline__number')
     ).toHaveClass(/green-yui-kit/);
@@ -476,9 +550,36 @@ for (const theme of ['theme-light', 'theme-dark']) {
       'data-status',
       'failed'
     );
+    const openCard = card.getByRole('link', { name: 'Открыть в СЭП' });
+    await expect(openCard).toHaveCount(1);
+
+    const cardUrl = 'https://portal.example/baseproducts/detal/edit/false/123';
+    if (theme === 'theme-light') {
+      await page.evaluate(() => {
+        Object.defineProperty(window, 'isTauri', { value: true, configurable: true });
+        Object.defineProperty(window, '__TAURI_INTERNALS__', {
+          configurable: true,
+          value: {
+            invoke: async (name: string, args: { url: string }): Promise<void> => {
+              if (name === 'plugin:opener|open_url') document.body.dataset.openedCard = args.url;
+            }
+          }
+        });
+      });
+      await openCard.click();
+      await expect(page.locator('body')).toHaveAttribute('data-opened-card', cardUrl);
+    } else {
+      await page.context().route(cardUrl, route => route.fulfill({ body: 'СЭП' }));
+      const popup = page.waitForEvent('popup');
+      await openCard.click();
+      const tab = await popup;
+      await expect(tab).toHaveURL(cardUrl);
+      await tab.close();
+    }
     await expect(card.locator('button, [role="button"]')).toHaveCount(0);
     await page.reload();
-    await expect(card).toHaveCount(1);
+    await expect(card).toHaveCount(1, { timeout: 30_000 });
+    await expect(openCard).toHaveCount(1);
     await page.locator('.chat-container').evaluate((element, name) => {
       element.classList.remove('theme-light', 'theme-dark');
       element.classList.add(name);
@@ -504,7 +605,7 @@ for (const theme of ['theme-light', 'theme-dark']) {
     await expect(card.locator('[data-status="completed"]')).toHaveCount(3);
     await expect(messageText).toBeEmpty();
     await page.reload();
-    await expect(card.locator('[data-status="completed"]')).toHaveCount(3);
+    await expect(card.locator('[data-status="completed"]')).toHaveCount(3, { timeout: 30_000 });
     await expect(messageText).toBeEmpty();
     await page.locator('.chat-container').evaluate((element, name) => {
       element.classList.remove('theme-light', 'theme-dark');
@@ -544,6 +645,7 @@ test('автоматически восстанавливает неизвест
   plan.status = 'needs_review';
   plan.approved = true;
   plan.steps[0].status = 'uncertain';
+  plan.steps[0].retryable = false;
   let verified = false;
   const actions: string[] = [];
   await page.route('**/action-tasks/**', route => {
@@ -582,6 +684,14 @@ test('автоматически восстанавливает неизвест
   await expect(
     card.getByRole('button', { name: 'Проверить результат' })
   ).toHaveCount(0);
+  const firstStep = card.locator('[data-step="create"]');
+  const note = card.locator('.ai-action-pipeline__unconfirmed');
+
+  await expect(note).toHaveCount(1);
+  await expect(
+    firstStep.locator('.ai-action-pipeline__unconfirmed')
+  ).toHaveText('СЭП пока не подтвердила этот запрос. Повтор заблокирован.');
+  await expect(firstStep).toHaveAccessibleName(/СЭП пока не подтвердила/);
   await expect(card).not.toContainText('Проверка продолжится автоматически');
   await expect(
     page.locator('.ai-assistant__message .message-content__html')
@@ -591,6 +701,8 @@ test('автоматически восстанавливает неизвест
     'data-status',
     'completed'
   );
+  await expect(note).toHaveCount(0);
+  await expect(firstStep).toHaveAccessibleName(/Выполнено и проверено/);
   expect(actions).toEqual([]);
   await expect(card.locator('button, [role="button"]')).toHaveCount(0);
   await expect(page.locator('.ai-assistant__approval')).toHaveCount(0);
@@ -646,6 +758,7 @@ for (const scenario of [
     const card = page.getByTestId('AI-ActionPipeline');
     await expect(card).toBeVisible({ timeout: 30_000 });
     await page.reload();
+    await expect(card).toBeVisible({ timeout: 30_000 });
     const approval = page
       .locator('.ai-assistant__message')
       .filter({ has: card })
@@ -670,7 +783,7 @@ for (const scenario of [
       await expect(approval).toHaveCount(0);
       await expect(card.locator('[data-status="cancelled"]')).toHaveCount(3);
       await page.reload();
-      await expect(card.locator('[data-status="cancelled"]')).toHaveCount(3);
+      await expect(card.locator('[data-status="cancelled"]')).toHaveCount(3, { timeout: 30_000 });
       await expect(approval).toHaveCount(0);
     }
     await expect(page.locator('.ai-action-pipeline__actions')).toHaveCount(0);
@@ -678,6 +791,91 @@ for (const scenario of [
     await expect(card.locator('button, [role="button"]')).toHaveCount(0);
   });
 }
+
+test('итог под списком обновляется один раз и сохраняется в истории', async ({
+  page
+}, info) => {
+  const sessionId = `plan-summary-${Date.now()}`;
+  await prepare(page, sessionId);
+  const plan = makePlan('summary');
+  const url = 'http://127.0.0.1:8080/baseproducts/detal/edit/false/45';
+  const failure =
+    'Выполнено 2 из 3. Деталь создана. Файл прикреплён.\nНе прикреплён файл «<b>Документ</b>». Укажите имя файла.';
+  const success = 'Выполнено 3 из 3. Деталь создана. 2 файла прикреплены.';
+
+  await page.route('**/action-tasks/**', async route => {
+    if (route.request().method() === 'GET') {
+      await route.fulfill({ json: { tasks: [plan] } });
+      return;
+    }
+
+    expect(route.request().url()).toContain('/approve');
+    plan.version++;
+    plan.approved = true;
+    plan.completed = 2;
+    plan.status = 'partial';
+    plan.summary = failure;
+    plan.steps = plan.steps.map((step, index) =>
+      index === 2
+        ? {
+            ...step,
+            status: 'failed',
+            message: 'Укажите имя файла.',
+            retryable: false
+          }
+        : { ...step, status: 'completed', erpCardUrl: url }
+    );
+
+    await route.fulfill({ json: { task: plan } });
+  });
+
+  await page.goto(`/ai/${sessionId}`);
+  const timeline = page.getByTestId('AI-ActionPipeline');
+  const summary = page.getByTestId('AI-ActionPipeline-Summary');
+  await expect(timeline).toBeVisible({ timeout: 30_000 });
+  await expect(summary).toHaveCount(0);
+  await page.locator('.ai-assistant__approval-confirm').click();
+  await expect(summary).toHaveText(failure);
+  await expect(timeline.locator('ol + [role="status"]')).toHaveCount(1);
+  await expect(timeline.getByText('Открыть в СЭП')).toHaveCount(1);
+  await expect(summary.locator('b')).toHaveCount(0);
+  await expect(
+    page.locator('.ai-assistant__answer').getByText(/Выполнено 2 из 3/)
+  ).toHaveCount(1);
+  await page.reload();
+  await expect(summary).toHaveText(failure);
+  await expect(summary).toHaveAttribute('aria-live', 'polite');
+  expect(
+    await summary.evaluate(
+      element => element.scrollWidth <= element.clientWidth + 1
+    )
+  ).toBe(true);
+  await expect(page.locator('#startup-shell')).toHaveCount(0, {
+    timeout: 30_000
+  });
+  await timeline.screenshot({ path: info.outputPath('partial.png') });
+
+  plan.version++;
+  plan.completed = 3;
+  plan.status = 'completed';
+  plan.summary = success;
+  plan.steps[2] = {
+    ...plan.steps[2],
+    status: 'completed',
+    erpCardUrl: url,
+    message: undefined
+  };
+  await page.reload();
+  await expect(summary).toHaveText(success);
+  await expect(page.locator('.ai-assistant__answer')).not.toContainText(
+    'Укажите имя файла'
+  );
+  await expect(timeline.getByText('Открыть в СЭП')).toHaveCount(1);
+  await expect(page.locator('#startup-shell')).toHaveCount(0, {
+    timeout: 30_000
+  });
+  await timeline.screenshot({ path: info.outputPath('complete.png') });
+});
 
 test('при совпадении карточки объясняет решение и не предлагает повторное создание', async ({
   page
@@ -704,6 +902,9 @@ test('при совпадении карточки объясняет решен
   await expect(
     page.locator('.ai-assistant__message .message-content__html')
   ).toContainText('Можно использовать существующую карточку');
+  await expect(
+    page.locator('.ai-assistant__message .message-content__html')
+  ).not.toContainText('Создать деталь:');
   await expect(timeline).not.toContainText(
     'Можно использовать существующую карточку'
   );
@@ -770,7 +971,7 @@ test('ошибки новых запросов не дописываются в 
     await expect(page.locator('.ai-action-pipeline__notice')).toHaveCount(0);
   }
   await page.reload();
-  await expect(card).toBeVisible();
+  await expect(card).toBeVisible({ timeout: 30_000 });
   await expect(oldMessage).toHaveText(originalText, { useInnerText: true });
   await expect(
     page
@@ -837,4 +1038,235 @@ test('шаги остаются в своём сообщении и не пер�
         );
       })
   ).toBe(true);
+});
+
+type SplitReply = {
+  first: string;
+  second: string;
+  finish: boolean;
+};
+
+async function prepareSplitReply(page: Page, reply: SplitReply): Promise<void> {
+  await page.addInitScript(({ first, second, finish }: SplitReply) => {
+    const fetch = window.fetch.bind(window);
+
+    window.fetch = async (input, init): Promise<Response> => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.includes('/api/agents/generalAgent/stream'))
+        return fetch(input, init);
+
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller): void {
+          const push = (text: string): void => {
+            const delta = { type: 'text-delta', payload: { text } };
+            controller.enqueue(
+              new TextEncoder().encode(`data: ${JSON.stringify(delta)}\n\n`)
+            );
+          };
+
+          push(first);
+          window.addEventListener(
+            'second-portion',
+            () => {
+              push(second);
+              if (!finish) return;
+
+              controller.enqueue(
+                new TextEncoder().encode('data: {"type":"finish"}\n\n')
+              );
+              controller.close();
+            },
+            { once: true }
+          );
+
+          const signal =
+            init?.signal ??
+            (input instanceof Request ? input.signal : undefined);
+
+          signal?.addEventListener(
+            'abort',
+            () => controller.error(signal.reason),
+            { once: true }
+          );
+        }
+      });
+
+      return new Response(stream, {
+        headers: { 'Content-Type': 'text/event-stream' }
+      });
+    };
+  }, reply);
+}
+
+for (const motion of ['no-preference', 'reduce'] as const) {
+  test(`ссылка доступна только целиком, завершение не снимает выделение, движение ${motion}`, async ({
+    page
+  }): Promise<void> => {
+    const sessionId = `select-stream-${Date.now()}`;
+
+    await prepare(page, sessionId);
+    await page.emulateMedia({ reducedMotion: motion });
+    await page.route('**/action-tasks/**', route =>
+      route.fulfill({ json: { tasks: [] } })
+    );
+    await prepareSplitReply(page, {
+      first:
+        'Ответ для копирования. [Открыть в СЭП](http://127.0.0.1:8080/baseproducts',
+      second: '/product/edit/false/4) Готово.',
+      finish: true
+    });
+    await page.goto(`/ai/${sessionId}`);
+    await send(page, 'Дай ссылку на изделие');
+
+    const text = page.locator('.ai-assistant__answer .ai-assistant__markdown');
+    const link = text.locator('a');
+    const selection = (): Promise<string | undefined> =>
+      page.evaluate(() => getSelection()?.toString().trim());
+
+    await expect(text).toContainText('Открыть в СЭП', { timeout: 25_000 });
+    await expect(link).toHaveCount(0);
+    await expect(text).not.toContainText('http://127.0.0.1');
+    await text.dblclick({ position: { x: 12, y: 9 } });
+    await expect.poll(selection).toBe('Ответ');
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event('second-portion'))
+    );
+    await expect(text).toContainText('Готово.');
+    await expect(link).toHaveAttribute(
+      'href',
+      'http://127.0.0.1:8080/baseproducts/product/edit/false/4'
+    );
+    await expect(
+      page.getByRole('button', { name: 'Остановить ответ' })
+    ).toHaveCount(0);
+    await page.evaluate(
+      () =>
+        new Promise<void>(resolve =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    );
+    expect(await selection()).toBe('Ответ');
+  });
+}
+
+test('остановка во время плавного показа раскрывает весь полученный текст без повторной анимации', async ({
+  page
+}) => {
+  const sessionId = `stop-reveal-${Date.now()}`;
+  await prepare(page, sessionId);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await prepareSplitReply(page, {
+    first:
+      'Первый фрагмент ответа. **Ручка** [Открыть в СЭП](http://127.0.0.1:8080/baseproducts',
+    second:
+      '/product/edit/false/4) добавляется в спецификацию. ' +
+      'Проверка состава изделия. '.repeat(24) +
+      'Последнее слово.',
+    finish: false
+  });
+
+  let stops = 0;
+  await page.route('**/api/agents/generalAgent/threads/abort', route => {
+    stops++;
+
+    return route.fulfill({ json: { aborted: true } });
+  });
+
+  await page.goto(`/ai/${sessionId}`);
+  await send(page, 'Длинный ответ с остановкой');
+  const body = page
+    .locator('.ai-assistant__answer .ai-assistant__markdown')
+    .last();
+  await expect(body.locator('strong')).toHaveText('Ручка', { timeout: 20_000 });
+  await expect(body).toContainText('Открыть в СЭП');
+  await expect(body).not.toContainText('http://127.0.0.1');
+  await expect(body.locator('a')).toHaveCount(0);
+  const stop = page.getByRole('button', { name: 'Остановить ответ' });
+  await expect(stop).toBeVisible();
+
+  const state = await body.evaluate(
+    element =>
+      new Promise<{ stable: boolean; ended: boolean }>(resolve => {
+        const start = element.querySelector('span');
+        const observer = new MutationObserver(() => {
+          if (!element.textContent?.includes('добавляется')) return;
+
+          observer.disconnect();
+          resolve({
+            stable: element.querySelector('span') === start,
+            ended: element.textContent.includes('Последнее слово.')
+          });
+        });
+        observer.observe(element, {
+          childList: true,
+          subtree: true,
+          characterData: true
+        });
+        window.dispatchEvent(new Event('second-portion'));
+      })
+  );
+  expect(state).toEqual({ stable: true, ended: false });
+
+  await stop.click();
+  await expect(stop).toHaveCount(0);
+  await expect(body).toContainText('Последнее слово.');
+  await expect(body.locator('a')).toHaveAttribute(
+    'href',
+    'http://127.0.0.1:8080/baseproducts/product/edit/false/4'
+  );
+  await expect(body.locator('.ai-assistant__arrival')).toHaveCount(0);
+  await expect(body.locator('strong')).toHaveText('Ручка');
+  expect(stops).toBe(1);
+});
+
+test('Остановка ответа в обычном чате освобождает отправку и отбрасывает запоздалый ответ', async ({ page }) => {
+  const sessionId = `stop-${Date.now()}`;
+  await prepare(page, sessionId);
+  let release: () => void;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  let calls = 0;
+  let stopCalls = 0;
+  let requestId: string | undefined;
+
+  await page.route('**/api/agents/generalAgent/threads/abort', async route => {
+    const body = route.request().postDataJSON();
+    expect(body.threadId).toBe(sessionId);
+    expect(body.requestContext.requestId).toBe(requestId);
+    stopCalls++;
+    await route.fulfill({ json: { aborted: stopCalls > 1 } });
+  });
+  await page.route('**/action-tasks/**', route => route.fulfill({ json: { tasks: [] } }));
+  await page.route('**/api/agents/generalAgent/stream*', async route => {
+    const first = ++calls === 1;
+    if (first) {
+      requestId = route.request().postDataJSON().requestContext.requestId;
+      await gate;
+    }
+
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: [
+        { type: 'text-delta', payload: { text: first ? 'Запоздалый ответ' : 'Ответ на следующий запрос' } },
+        { type: 'finish' }
+      ].map(event => `data: ${JSON.stringify(event)}\n\n`).join('')
+    });
+  });
+  await page.goto(`/ai/${sessionId}`);
+  const stop = page.getByRole('button', { name: 'Остановить ответ' });
+  await send(page, 'Длинный запрос');
+  await expect.poll(() => calls).toBe(1);
+  await expect(stop).toBeVisible();
+  await expect(stop.locator('.ai-assistant__stop-square')).toBeVisible();
+  await expect(page.locator('.ai-assistant__editor .toolbar-button.right:visible')).toHaveCount(0);
+  await stop.click();
+  await expect(stop).toHaveCount(0);
+  expect(stopCalls).toBe(2);
+
+  release();
+  await send(page, 'Следующий запрос');
+  await expect(page.locator('.ai-assistant__answer').getByText('Ответ на следующий запрос', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Запоздалый ответ|Соединение с сервисом прервалось|ИИ не вернул результат/)).toHaveCount(0);
+  expect(calls).toBe(2);
 });

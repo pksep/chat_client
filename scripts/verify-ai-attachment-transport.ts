@@ -1,5 +1,18 @@
 import assert from 'node:assert/strict';
-import { fetchAiAttachmentResponse } from '../src/services/aiAttachmentTransport';
+import { mock } from 'bun:test';
+import { aiAccess, setupAiAccess } from './ai-access-fixture';
+
+await setupAiAccess();
+
+mock.module('../src/composables/useLogin', () => ({
+  getAuthToken: (): string => 'test-only'
+}));
+mock.module('../src/composables/useAuth', () => ({
+  ...aiAccess,
+  getStoredChatAccessToken: (): null => null
+}));
+
+const { fetchAiAttachmentResponse } = await import('../src/services/aiAttachmentTransport');
 
 const originalFetch = globalThis.fetch;
 const originalTimeout = AbortSignal.timeout;

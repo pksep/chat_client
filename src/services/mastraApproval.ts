@@ -7,8 +7,8 @@ export interface PendingToolApproval {
 
 export type ApprovalDecision = 'approve' | 'decline' | null;
 
-const APPROVE_MESSAGE_PATTERN =
-  /^\s*(?:да|подтверждаю|подтвердить|согласен|согласна|хорошо|ок|окей)\s*[.!]?\s*$/iu;
+export const isApprovalReply = (value: string): boolean =>
+  /^\s*(?:да|подтверждаю|подтвердить|согласен|согласна|хорошо|ок|окей)\s*[.!]?\s*$/iu.test(value);
 const DECLINE_MESSAGE_PATTERN =
   /^\s*(?:нет|отмена|отменить|не подтверждаю|отклонить)\s*[.!]?\s*$/iu;
 
@@ -16,7 +16,6 @@ const DECLINE_MESSAGE_PATTERN =
 export const approvalDecisionFromMessage = (
   value: string
 ): Exclude<ApprovalDecision, null> | null => {
-  if (APPROVE_MESSAGE_PATTERN.test(value)) return 'approve';
   if (DECLINE_MESSAGE_PATTERN.test(value)) return 'decline';
   return null;
 };
@@ -97,12 +96,12 @@ const HTML_ENTITIES: Record<string, string> = {
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, character => HTML_ENTITIES[character] || character);
 
-const formatValue = (value: unknown, fallback: string) => {
+const formatValue = (value: unknown, fallback: string): string => {
   const formattedValue = String(value ?? fallback)
     .replace(/\s+/g, ' ')
     .trim();
 
-  return escapeHtml(formattedValue.slice(0, 160) || fallback);
+  return escapeHtml(formattedValue || fallback);
 };
 
 const formatDate = (value: unknown): string | null => {
@@ -493,6 +492,43 @@ const APPROVAL_ACTION_LABELS: Record<string, string> = {
   automation_schedule_delete: 'удаление автоматизации'
 };
 
+const watchText = (watch: unknown): string => {
+  if (!watch || typeof watch !== 'object') return '';
+  const fields = watch as Record<string, unknown>;
+  const names: Record<string, string> = {
+    detal: 'Деталь', cbed: 'Сборка', product: 'Изделие', shipment: 'Заказ'
+  };
+  const values = [
+    `${names[String(fields.type)] || 'Позиция'} ${quotedValue(fields.reference)}`,
+    fields.taskNumber && `ПЗ ${formatValue(fields.taskNumber, '')}`,
+    fields.parentTaskNumber && `ПЗ родителя ${formatValue(fields.parentTaskNumber, '')}`,
+    fields.orderNumber && `заказ ${formatValue(fields.orderNumber, '')}`,
+    fields.stockOrderNumber && `складской заказ ${formatValue(fields.stockOrderNumber, '')}`
+  ].filter(Boolean);
+
+  return `${values.join(', ')}. ${fields.notify === 'risks' ? 'Сообщать о рисках и их снятии' : 'Сообщать только об изменениях'}.`;
+};
+
+const skillQuestion = (args: Record<string, unknown>): string => {
+  const names: Record<string, string> = {
+    sep: 'СЭП', board: 'Доска', knowledge: 'База знаний', chat: 'Переписка'
+  };
+  const services = Array.isArray(args.services)
+    ? args.services.map(key => names[String(key)] || 'Неизвестный сервис').join(', ')
+    : '';
+  const version = Number(args.expectedVersion) + 1;
+
+  return [
+    args.expectedVersion === 0
+      ? `Сохранить навык ${quotedValue(args.title)}?`
+      : `Обновить навык ${quotedValue(args.title)}, версия ${version}?`,
+    `Фраза запуска ${quotedValue(args.trigger)}`,
+    services,
+    args.access === 'read' ? 'Только чтение' : 'Изменения после подтверждения',
+    escapeHtml(String(args.instruction ?? ''))
+  ].join('\n');
+};
+
 const buildApprovalQuestion = (approval: PendingToolApproval): string => {
   const { args, toolName } = approval;
   const projectTitle = quotedValue(args.projectTitle);
@@ -501,6 +537,12 @@ const buildApprovalQuestion = (approval: PendingToolApproval): string => {
   const taskTitle = quotedValue(args.taskTitle);
 
   switch (toolName) {
+    case 'skill_save':
+      return skillQuestion(args);
+    case 'skill_set_archived':
+      return `${args.archived ? 'Архивировать' : 'Восстановить'} навык ${quotedValue(args.title)}, версия ${formatValue(args.expectedVersion, '')}?`;
+    case 'skill_delete':
+      return `Удалить навык ${quotedValue(args.title)}, версия ${formatValue(args.expectedVersion, '')}? Все версии и история запусков будут удалены без возможности восстановления. Переписка останется.`;
     case 'board_actions_task_time_entries_create':
       return `Записать по задаче ${taskTitle} фактически затраченное время: ${formatValue(args.durationMinutes, 'не указано')} мин.${typeof args.comment === 'string' && args.comment.trim() ? `, комментарий: ${quotedValue(args.comment)}` : ', без комментария'}?`;
     case 'board_actions_task_attributes_update': {
@@ -538,9 +580,15 @@ const buildApprovalQuestion = (approval: PendingToolApproval): string => {
       return `Изменить атрибуты задачи ${taskTitle}: ${changes}?`;
     }
     case 'automation_schedule_create':
-      return `Настроить автоматизацию ${quotedValue(args.title)}: ${formatValue(args.task, 'поручение не указано')}. Расписание: ${automationRecurrenceValue(args.recurrence)}, часовой пояс: ${formatValue(args.timezone, 'Europe/Moscow')}?`;
+      return [
+        `Настроить автоматизацию ${quotedValue(args.title)}?`,
+        formatValue(args.task, 'Поручение не указано'),
+        watchText(args.watch),
+        `${automationRecurrenceValue(args.recurrence)}, ${formatValue(args.timezone, 'Europe/Moscow')}`
+      ].filter(Boolean).join('\n');
     case 'automation_schedule_update': {
       const changes = [
+        watchText(args.watch),
         args.newTitle !== undefined
           ? `новое название: ${quotedValue(args.newTitle)}`
           : null,
@@ -770,9 +818,9 @@ const buildApprovalQuestion = (approval: PendingToolApproval): string => {
       return `Изменить файл ${quotedValue(args.documentName)}: ${changes}?`;
     }
     case 'erp_actions_erp_file_archive':
-      return `Перенести файл ${quotedValue(args.documentName)} в архив во всей ERP? Он перестанет отображаться у всех связанных сущностей.`;
+      return `Перенести файл ${quotedValue(args.documentName)} в архив во всей ERP? Связи с карточками будут удалены.`;
     case 'erp_actions_erp_file_restore':
-      return `Восстановить файл ${quotedValue(args.documentName)} из архива ERP? Его сохранённые привязки снова станут видимыми.`;
+      return `Восстановить файл ${quotedValue(args.documentName)} из архива ERP? К карточкам его нужно будет прикрепить заново.`;
     case 'knowledge_actions_knowledge_document_create': {
       const kind = args.kind === 'section' ? 'раздел' : 'документ';
       const parent = args.parentTitle
@@ -910,5 +958,27 @@ const buildApprovalQuestion = (approval: PendingToolApproval): string => {
   }
 };
 
-export const formatApprovalMessage = (approval: PendingToolApproval) =>
-  buildApprovalQuestion(approval);
+const normalizedToolName = (name: string): string => {
+  if (Object.hasOwn(APPROVAL_ACTION_LABELS, name)) return name;
+
+  return Object.keys(APPROVAL_ACTION_LABELS).find(key => {
+    const operation = key.replace(/^(?:erp|board|knowledge)_actions_/, '');
+
+    return operation !== key && (name === operation || name.endsWith('_' + operation));
+  }) ?? name;
+};
+
+export const formatApprovalMessage = (approval: PendingToolApproval): string =>
+  buildApprovalQuestion({ ...approval, toolName: normalizedToolName(approval.toolName) });
+
+export const formatPlannedAction = (toolName: string, input: Record<string, unknown>): string => {
+  const name = normalizedToolName(toolName);
+  if (!Object.hasOwn(APPROVAL_ACTION_LABELS, name)) return '';
+
+  return formatApprovalMessage({ runId: '', toolCallId: '', toolName: name, args: input })
+    .replaceAll('&lt;', '<')
+    .replaceAll('&gt;', '>')
+    .replaceAll('&quot;', '"')
+    .replaceAll('&#039;', "'")
+    .replaceAll('&amp;', '&');
+};

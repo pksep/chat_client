@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock } from 'bun:test';
+import { aiAccess, setupAiAccess } from './ai-access-fixture';
 import type { AIMessage } from '../src/types/messages';
 import type { AiHistoryMutation } from '../src/services/aiConversationHistory';
 import type { AiConversationPage } from '../src/services/aiConversationTranscript';
@@ -103,6 +104,9 @@ mock.module('../src/services/aiConversationHistory', () => ({
     generation: number,
     signal?: AbortSignal
   ) => transcriptRead(id, generation, signal),
+  initializeAiConversation: async (): Promise<never> => {
+    throw new Error('Непредусмотренная инициализация переписки');
+  },
   fetchAiConversationState: async (_: string, id: string) => {
     beforeConversationStateRead();
     return serverGenerations.get(id) ?? { generation: 0, deleted: false };
@@ -132,13 +136,13 @@ mock.module('../src/services/aiConversationHistory', () => ({
     return next;
   }
 }));
-mock.module('../src/services/useConfig', () => ({
-  getConfig: () => ({ CHAT_MASTRA_URL: 'http://127.0.0.1:4111' })
-}));
+await setupAiAccess();
+
 mock.module('../src/composables/useLogin', () => ({
   getAuthToken: () => 'local-test'
 }));
 mock.module('../src/composables/useAuth', () => ({
+  ...aiAccess,
   getStoredChatAccessToken: () => null,
   getAuthUser: () => ({ id: 'local-test-user' }),
   getChatAuthSession: () => null
@@ -174,6 +178,22 @@ mock.module('@mastra/client-js', () => ({
 const nativeFetch = globalThis.fetch;
 let approvalFetch: ((init: RequestInit) => Promise<Response>) | undefined;
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
+  if (url.endsWith('/stream')) {
+    assert.equal(init?.method, 'POST');
+    assert.equal(typeof init?.body, 'string');
+    const wire = JSON.parse(String(init?.body));
+
+    modelRequests.push({
+      messages: wire.messages,
+      requestContext: new Map(Object.entries(wire.requestContext))
+    });
+
+    const request = streamRequests.shift();
+    assert.ok(request, 'Непредусмотренный повтор запроса к модели');
+
+    return request(init?.signal ?? undefined);
+  }
+
   if (url.endsWith('/approve-tool-call')) {
     assert.ok(approvalFetch, 'Непредусмотренное подтверждение');
     return approvalFetch(init!);
@@ -611,7 +631,11 @@ try {
     );
     assert.equal(recovery.requestContext.get('approvalMode'), 'strict');
     assert.equal(runtime.messages.value.at(-1)?.requestId, recoveryId);
-    assert.equal(histories.get(id)?.at(-1)?.requestId, recoveryId);
+    // До первого текста хранится прежняя карточка без устаревшего согласования.
+    const stored = histories.get(id)!;
+    assert.equal(stored.length, 2);
+    assert.equal(stored.at(-1)?.requestId, 'original-request');
+    assert.equal(stored.at(-1)?.pendingToolApproval, undefined);
     assert.match(
       JSON.stringify(recovery.messages),
       /Сначала проверь фактический результат/
@@ -887,10 +911,10 @@ try {
       nextGeneration
     );
     assert.equal(historyProtocols.get(id), 1);
-    assert.ok(
-      !runtime.messages.value.some(
-        message => message.content === oldMessage.content
-      )
+    assert.equal(
+      runtime.messages.value.some(message => message.content === oldMessage.content),
+      nextGeneration === 0,
+      'Сохраняем локальные сообщения только в исходной версии переписки'
     );
     source.emit(text('Ответ после восстановления'), finish);
     assert.deepEqual(await sending, {

@@ -1,6 +1,7 @@
-import { expect, test, type Page } from './fixtures/ai-history';
+import { expect, mockDesktopAiWorkspace, test, type Page } from './fixtures/ai-history';
 import type { Editor } from '@tiptap/core';
 
+test.use({ dismissDesktopInstall: true, aiUserId: 'local-ui-test-user' });
 test.setTimeout(90_000);
 const first = 'qa-unsent-first',
   second = 'qa-unsent-second';
@@ -76,9 +77,13 @@ for (const keyed of [false, true]) {
 }
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/chat-folders', route => route.fulfill({ json: [] }));
+
   await page.addInitScript(
     ({ first, second }) => {
       const url = 'http://127.0.0.1:65530';
+      const owner =
+        sessionStorage.getItem('qa-draft-owner') ?? 'local-ui-test-user';
       Object.defineProperty(navigator, 'standalone', {
         configurable: true,
         value: true
@@ -102,7 +107,7 @@ test.beforeEach(async ({ page }) => {
         'chat_auth_session',
         JSON.stringify({
           token: 'local-ui-test',
-          user: { id: 'local-ui-test-user', name: 'Тест' }
+          user: { id: owner, name: 'Тест' }
         })
       );
       localStorage.setItem(
@@ -110,6 +115,7 @@ test.beforeEach(async ({ page }) => {
         JSON.stringify({
           sessions: [first, second].map((id, index) => ({
             id,
+            historyScope: JSON.stringify([url, owner]),
             title: index ? 'Другой чат' : 'Исходный чат',
             description: 'Тест',
             time: '10:00',
@@ -122,6 +128,446 @@ test.beforeEach(async ({ page }) => {
     },
     { first, second }
   );
+});
+
+async function openDraftSession(page: Page, response = quote): Promise<void> {
+  await page.route('**/conversations/**', route =>
+    route.fulfill({
+      json: new URL(route.request().url()).pathname.endsWith('/messages')
+        ? snapshot([textMessage('old-answer', response)])
+        : { generation: 0, deleted: false, protocol: 1 }
+    })
+  );
+  await page.goto(`/ai/${first}`);
+  await expect(page.locator('#startup-shell')).toHaveCount(0, {
+    timeout: 30_000
+  });
+  await expect(editor(page)).toBeVisible({ timeout: 30_000 });
+}
+
+function narrowWindow(page: Page): boolean {
+  return (page.viewportSize()?.width ?? 1024) <= 768;
+}
+
+async function openChatList(page: Page): Promise<void> {
+  if (!narrowWindow(page)) return;
+
+  await page.getByRole('button', { name: 'Назад', exact: true }).click();
+}
+
+async function leaveAssistant(page: Page): Promise<void> {
+  await openChatList(page);
+  await page
+    .locator('[data-testid$="-MenuBottomNav-Chats"]:visible')
+    .first()
+    .click();
+  await expect(editor(page)).toHaveCount(0);
+}
+
+async function chooseSession(page: Page, id: string | null): Promise<void> {
+  if (!id) {
+    await page.locator('.ai-menu-panel__new:visible').click();
+  } else {
+    const title = id === first ? 'Исходный чат' : 'Другой чат';
+    const rows = page.locator('.ai-menu-panel__row-main:visible');
+    const target =
+      id === first || id === second
+        ? rows.filter({ hasText: title })
+        : rows.and(page.locator('[aria-current=true]'));
+
+    await target.click();
+  }
+
+  await expect(editor(page)).toBeVisible();
+  await expect(page).toHaveURL(id ? new RegExp('/ai/' + id + '$') : /\/ai$/u);
+}
+
+async function changeSession(page: Page, id: string | null): Promise<void> {
+  await openChatList(page);
+  await chooseSession(page, id);
+}
+
+async function returnToAssistant(page: Page, id: string | null): Promise<void> {
+  const button = page
+    .locator('[data-testid$="-MenuBottomNav-AI"]:visible')
+    .first();
+
+  if (narrowWindow(page) && !(await button.isVisible()))
+    await openChatList(page);
+  await button.click();
+
+  if (narrowWindow(page)) await chooseSession(page, id);
+
+  await expect(editor(page)).toBeVisible();
+  await expect(page).toHaveURL(id ? new RegExp('/ai/' + id + '$') : /\/ai$/u);
+}
+
+test('черновик ИИ остаётся при уходе из раздела, смене беседы и перезагрузке', async ({
+  page
+}): Promise<void> => {
+  await openDraftSession(page);
+  await editor(page).fill('Мы с Мишей обсуждали');
+  await editor(page).press('End');
+  await editor(page).press('Shift+Enter');
+  await page.keyboard.insertText('Процент выполнения');
+  const firstText = await editor(page).innerText();
+
+  expect(firstText).toContain('Процент выполнения');
+  await leaveAssistant(page);
+  await returnToAssistant(page, first);
+  await expect.poll(() => editor(page).innerText()).toBe(firstText);
+  await changeSession(page, second);
+  await expect(editor(page)).toHaveText('');
+  await editor(page).fill('Только для второго диалога');
+  await changeSession(page, first);
+  await expect.poll(() => editor(page).innerText()).toBe(firstText);
+  await expect(page).toHaveURL(new RegExp('/ai/' + first));
+  await page.reload();
+  await expect(editor(page)).toBeVisible({ timeout: 30_000 });
+  await expect.poll(() => editor(page).innerText()).toBe(firstText);
+  await changeSession(page, second);
+  await expect(editor(page)).toHaveText('Только для второго диалога');
+  await editor(page).press('ControlOrMeta+A');
+  await page.keyboard.press('Backspace');
+  await expect(editor(page)).toHaveText('');
+  await leaveAssistant(page);
+  await returnToAssistant(page, second);
+  await expect(editor(page)).toHaveText('');
+  await page.reload();
+  await expect(editor(page)).toBeVisible({ timeout: 30_000 });
+  await expect(editor(page)).toHaveText('');
+  await changeSession(page, first);
+  await expect.poll(() => editor(page).innerText()).toBe(firstText);
+});
+
+test('повторная загрузка списка в ИИ не запрашивает историю обычного чата по номеру сессии', async ({
+  page
+}): Promise<void> => {
+  const ordinary: string[] = [];
+  let lists = 0;
+
+  const pageData = {
+    data: [],
+    meta: { total: 0, page: 1, limit: 50, totalPages: 1 }
+  };
+
+  await page.route(/\/users\?[^/]*$/u, route =>
+    route.fulfill({ json: pageData })
+  );
+  await page.route('**/users/me', route =>
+    route.fulfill({
+      json: { id: 'local-ui-test-user', nickname: '001', initials: 'Тест' }
+    })
+  );
+  await page.route(/\/topics\?[^/]*$/u, async route => {
+    const url = new URL(route.request().url());
+
+    if (url.searchParams.get('limit') !== '1') {
+      lists++;
+      if (lists === 1) {
+        await route.fulfill({ status: 503, json: {} });
+
+        return;
+      }
+    }
+
+    await route.fulfill({ json: pageData });
+  });
+  await page.route('**/messages/topic/**', route => {
+    ordinary.push(new URL(route.request().url()).pathname);
+
+    return route.fulfill({ status: 403, json: {} });
+  });
+
+  await openDraftSession(page);
+  await editor(page).click();
+  await page.keyboard.insertText('Вопрос при восстановлении связи');
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('offline'));
+    window.dispatchEvent(new Event('online'));
+  });
+  await expect.poll(() => lists, { timeout: 25_000 }).toBeGreaterThan(1);
+  // Отложенное чтение закреплений начинается после показа экрана и освобождения браузера.
+  await page.waitForFunction(
+    () => performance.getEntriesByName('chat-startup:shell-removed').length > 0
+  );
+  await page.evaluate(
+    () =>
+      new Promise<void>(resolve => {
+        requestIdleCallback(() => requestAnimationFrame(() => resolve()), {
+          timeout: 2000
+        });
+      })
+  );
+  await leaveAssistant(page);
+  await returnToAssistant(page, first);
+  await expect(editor(page)).toHaveText('Вопрос при восстановлении связи');
+  expect(ordinary.filter(path => path.includes('/topic/' + first))).toEqual([]);
+});
+
+test('черновик в новом чате ИИ переживает выход и не появляется после отправки', async ({
+  page
+}): Promise<void> => {
+  let runs = 0;
+
+  await page.route('**/api/agents/generalAgent/stream*', async route => {
+    runs++;
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'data: {"type":"text-delta","payload":{"text":"Готово"}}\n\ndata: {"type":"finish"}\n\n'
+    });
+  });
+  await openDraftSession(page);
+  await changeSession(page, null);
+  await expect(page).toHaveURL(/\/ai$/u);
+  await editor(page).fill('Сообщение без идентификатора');
+  await leaveAssistant(page);
+  await returnToAssistant(page, null);
+  await expect(editor(page)).toHaveText('Сообщение без идентификатора');
+  await page.reload();
+  await expect(editor(page)).toHaveText('Сообщение без идентификатора', {
+    timeout: 30_000
+  });
+  await page
+    .locator('.ai-assistant__editor .toolbar-button.right:visible')
+    .click();
+  await expect.poll(() => runs).toBe(1);
+  await expect(editor(page)).toHaveText('');
+  await expect(page).toHaveURL(/\/ai\/[a-f\d-]+$/u);
+  const sessionId = new URL(page.url()).pathname.split('/').at(-1)!;
+
+  await leaveAssistant(page);
+  await returnToAssistant(page, sessionId);
+  await expect(editor(page)).toHaveText('');
+  await changeSession(page, null);
+  await expect(editor(page)).toHaveText('');
+  expect(runs).toBe(1);
+});
+
+test('черновик ИИ доступен после возврата при запрете локального хранилища', async ({
+  page
+}): Promise<void> => {
+  await openDraftSession(page);
+  await page.evaluate((): void => {
+    const set = Storage.prototype.setItem;
+
+    Storage.prototype.setItem = function (key: string, value: string): void {
+      if (key.startsWith('sep:chat:ai-draft:'))
+        throw new DOMException('QuotaExceededError');
+
+      set.call(this, key, value);
+    };
+  });
+
+  await editor(page).fill('Остаться в памяти окна');
+  await leaveAssistant(page);
+  await returnToAssistant(page, first);
+  await expect(editor(page)).toHaveText('Остаться в памяти окна');
+});
+
+test('поздний приём сообщения ИИ после выхода не стирает дописанный текст', async ({
+  page
+}): Promise<void> => {
+  const delayed = hold();
+  let started = 0;
+
+  await openDraftSession(page);
+  await page.route('**/api/agents/generalAgent/stream*', async route => {
+    started++;
+    await delayed.promise;
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'data: {"type":"text-delta","payload":{"text":"Уже ответил"}}\n\ndata: {"type":"finish"}\n\n'
+    });
+  });
+  await editor(page).fill('Запрос до выхода');
+  await page
+    .locator('.ai-assistant__editor .toolbar-button.right:visible')
+    .click();
+
+  try {
+    await expect.poll(() => started).toBe(1);
+    await expect(editor(page)).toHaveText('');
+    await editor(page).fill('Новая мысль во время ответа');
+    await leaveAssistant(page);
+    await returnToAssistant(page, first);
+    await expect(editor(page)).toHaveText('Новая мысль во время ответа');
+  } finally {
+    delayed.resolve();
+  }
+
+  await expect(
+    page
+      .locator('.ai-assistant__message--assistant')
+      .filter({ hasText: 'Уже ответил' })
+  ).toBeVisible();
+  await expect(editor(page)).toHaveText('Новая мысль во время ответа');
+});
+
+test.describe('Ссылка на сообщение в чате', () => {
+  const threadId = 'c03e98c8-a480-4cec-98d9-08dc8f608211';
+  const messageId = '85634f68-9d35-41ef-9e4f-876693945968';
+  const path = '/dialogs/' + threadId + '?message=' + messageId;
+  const peer = { id: 'test-colleague', initials: 'Тестов М. И.' };
+  const message = {
+    id: messageId,
+    topicId: threadId,
+    senderUserId: peer.id,
+    senderUser: peer,
+    text: '<p>По проценту выполнения пока ждём решения.</p>',
+    createdAt: '2026-07-02T11:39:51.000Z',
+    updatedAt: '2026-07-02T11:39:51.000Z',
+    status: 'DELIVERED',
+    media: [],
+    reactions: [],
+    isReadByMe: true
+  };
+
+  const source = (page: Page): ReturnType<Page['locator']> =>
+    page.locator('[data-message-id="' + messageId + '"]:visible').first();
+
+  test.beforeEach(async ({ page }) => {
+    // При первом открытии адреса список ещё не загружен, отдельного GET по id нет.
+    await page.route('**/topics/' + threadId, route =>
+      route.fulfill({ status: 404, body: '' })
+    );
+    await page.route('**/messages/topic/' + threadId + '*', route =>
+      route.fulfill({ json: [] })
+    );
+  });
+
+  // Когда соединение прерывается после ответа, вся полученная страница должна остаться доступна.
+  const readOnce = async (page: Page): Promise<() => number> => {
+    let calls = 0;
+    const reply = {
+      ...message,
+      id: '60c374de-1a3e-45bd-a1fb-a1cb5a21102c',
+      text: '<p>Завтра уточним на планёрке.</p>',
+      createdAt: '2026-07-02T11:40:00.000Z'
+    };
+
+    await page.route('**/messages/' + messageId + '/around*', route =>
+      ++calls === 1
+        ? route.fulfill({ json: [reply, message] })
+        : route.fulfill({ status: 503, body: '' })
+    );
+
+    return () => calls;
+  };
+
+  const expectContext = async (
+    page: Page,
+    calls: () => number
+  ): Promise<void> => {
+    await expect(source(page)).toBeInViewport({ timeout: 20_000 });
+    await expect(
+      page.getByText('Завтра уточним на планёрке.').first()
+    ).toBeVisible();
+    expect(calls()).toBe(1);
+  };
+
+  test('переход из ответа ИИ к исходному сообщению и обратно сохраняет черновик', async ({
+    page
+  }): Promise<void> => {
+    await openDraftSession(
+      page,
+      'Решение на паузе. [Открыть обсуждение](' + path + ')'
+    );
+
+    const calls = await readOnce(page);
+
+    await editor(page).fill('Проверить ещё один вопрос');
+    const link = page.getByRole('link', { name: 'Открыть обсуждение' });
+
+    await expect(link).toHaveAttribute('href', path);
+    await link.click();
+    await expect(page).toHaveURL(new RegExp('/dialogs/' + threadId + '$'));
+    await expectContext(page, calls);
+    await returnToAssistant(page, first);
+    await expect(editor(page)).toHaveText('Проверить ещё один вопрос');
+  });
+
+  for (const section of ['dialogs', 'group']) {
+    test(`прямое открытие до загрузки списка, ${section}`, async ({ page }) => {
+      const calls = await readOnce(page);
+
+      // Последняя страница может быть недоступна, окно вокруг ссылки доступно.
+      await page.route('**/messages/topic/' + threadId + '*', route =>
+        route.fulfill({ status: 503, body: '' })
+      );
+      await page.goto(path.replace('dialogs', section));
+      await expect(page.locator('#startup-shell')).toHaveCount(0, {
+        timeout: 30_000
+      });
+      await expectContext(page, calls);
+      await expect(page).toHaveURL(new RegExp('/' + section + '/' + threadId));
+    });
+  }
+
+  for (const [reason, data] of [
+    [
+      'исходная реплика из другой беседы',
+      [{ ...message, topicId: 'other-topic' }]
+    ],
+    [
+      'соседняя реплика из другой беседы',
+      [message, { ...message, id: 'other', topicId: 'other-topic' }]
+    ],
+    ['отказ в доступе', null],
+    ['сообщение удалено', [{ ...message, deletedAt: message.updatedAt }]]
+  ] as const) {
+    test(`не открывает источник, ${reason}`, async ({ page }) => {
+      await page.route('**/messages/' + messageId + '/around*', route =>
+        data
+          ? route.fulfill({ json: data })
+          : route.fulfill({ status: 403, body: '' })
+      );
+      await openDraftSession(page, '[Открыть обсуждение](' + path + ')');
+      await editor(page).fill('Только в моём диалоге');
+      await page.getByRole('link', { name: 'Открыть обсуждение' }).click();
+      await expect(
+        page.getByText('Исходное сообщение недоступно.').first()
+      ).toBeVisible();
+      await expect(editor(page)).toHaveText('Только в моём диалоге');
+      await expect(page).toHaveURL(new RegExp('/ai/' + first + '$'));
+      await expect(source(page)).toHaveCount(0);
+    });
+  }
+});
+
+test('после смены аккаунта черновик ИИ не виден другому сотруднику', async ({
+  page
+}): Promise<void> => {
+  await openDraftSession(page);
+  await editor(page).fill('Черновик первого сотрудника');
+  let account = 'local-ui-test-user';
+
+  await page.route('**/users/me/access', route =>
+    route.fulfill({
+      json: {
+        userId: account,
+        erpUserId: null,
+        erpRoleId: null,
+        access: { client: true, ai: true },
+        effective: { client: true, ai: true }
+      }
+    })
+  );
+
+  const changeUser = async (id: string): Promise<void> => {
+    account = id;
+    await page.evaluate(
+      userId => sessionStorage.setItem('qa-draft-owner', userId),
+      id
+    );
+    await page.reload();
+    await expect(editor(page)).toBeVisible({ timeout: 30_000 });
+  };
+
+  await changeUser('local-ui-test-second-user');
+  await expect(editor(page)).toHaveText('');
+  await changeUser('local-ui-test-user');
+  await expect(editor(page)).toHaveText('Черновик первого сотрудника');
 });
 
 async function open(page: Page) {
@@ -421,10 +867,13 @@ test('очищает отправленный текст, когда внешн�
   }
 });
 
-for (const kind of ['chat', 'task'] as const) {
-  test(`первое сообщение создаёт ${kind} без потери следующего черновика и смены раздела`, async ({
-    page
-  }) => {
+for (const kind of ['chat', 'agent'] as const) {
+  test(`первое сообщение в ${kind} сохраняет следующий черновик и выбранный раздел`, async ({
+    page, isMobile
+  }): Promise<void> => {
+    test.skip(kind === 'agent' && isMobile, 'Локальные папки доступны в настольном Tauri');
+    if (kind === 'agent') await mockDesktopAiWorkspace(page);
+
     const delayed = hold();
     let runs = 0;
     let submittedThread = '';
@@ -457,12 +906,19 @@ for (const kind of ['chat', 'task'] as const) {
               }
       });
     });
-    await page.route('**/api/agents/generalAgent/stream*', async route => {
+    const endpoint = kind === 'agent' ? '**/desktop-workspace/stream' : '**/api/agents/generalAgent/stream*';
+    await page.route(endpoint, async route => {
       runs++;
       const body = route.request().postDataJSON();
-      submittedThread = body.memory.thread;
-      expect(initializations).toBe(1);
-      expect(body.requestContext.conversationProtocol).toBe(1);
+      submittedThread = body.requestContext.threadId;
+      if (kind === 'agent') {
+        expect(body.requestContext.desktopWorkspaceId).toMatch(/^[a-f0-9-]{36}$/);
+        expect(initializations).toBe(0);
+      } else {
+        expect(body.memory.thread).toBe(submittedThread);
+        expect(initializations).toBe(1);
+        expect(body.requestContext.conversationProtocol).toBe(1);
+      }
       expect(body.messages).toEqual([
         { role: 'user', content: 'Первое поручение' }
       ]);
@@ -486,9 +942,12 @@ for (const kind of ['chat', 'task'] as const) {
     await page.evaluate(async value => {
       const path = '/src/composables/useAiAssistant.ts';
       const api = (await import(path)).useAiAssistant();
-      if (value === 'task') api.startNewTask();
-      else api.startNewSession();
+      api.startNewSession(value);
     }, kind);
+    if (kind === 'agent') {
+      await page.getByRole('button', { name: 'Выбрать папку проекта' }).click();
+      await expect(page.getByRole('button', { name: 'Сменить папку проекта' })).toContainText('Example');
+    }
     await editor(page).fill('Первое поручение');
     await page
       .locator('.ai-assistant__editor .toolbar-button.right:visible')
@@ -514,7 +973,7 @@ for (const kind of ['chat', 'task'] as const) {
       const api = (await import(path)).useAiAssistant();
       return { tab: api.activeTab.value, kind: api.activeSession.value?.kind };
     });
-    expect(context).toEqual({ tab: kind === 'task' ? 'tasks' : 'chats', kind });
+    expect(context).toEqual({ tab: kind === 'agent' ? 'agents' : 'chats', kind });
     expect(runs).toBe(1);
   });
 }
@@ -579,7 +1038,7 @@ test('отказ начала нового чата сохраняет черн�
       })
       .first()
   ).toBeVisible();
-  expect(initializations).toBeGreaterThan(0);
+  expect(initializations).toBe(1);
   expect(runs).toBe(0);
   await expect(editor(page)).toHaveText('Не потерять первое сообщение');
   available = true;
@@ -587,6 +1046,7 @@ test('отказ начала нового чата сохраняет черн�
     .locator('.ai-assistant__editor .toolbar-button.right:visible')
     .click();
   await expect.poll(() => runs).toBe(1);
+  expect(initializations).toBe(2);
   await expect(editor(page)).toHaveText('');
 });
 
