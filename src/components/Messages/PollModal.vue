@@ -17,10 +17,13 @@
             v-if="fullscreen"
             type="button"
             class="poll-modal__back"
+            :class="{ 'poll-modal__back--label': mobileBackLabel }"
             aria-label="Назад"
             @click="dismiss"
           >
+            <template v-if="mobileBackLabel">{{ mobileBackLabel }}</template>
             <Icon
+              v-else
               :name="IconNameEnum.arrowLeft"
               :width="20"
               :height="20"
@@ -62,6 +65,7 @@ const props = defineProps<{
   title: string;
   busy?: boolean;
   fullscreen?: boolean;
+  mobileBackLabel?: string;
   confirm?: boolean;
 }>();
 const emit = defineEmits<{ close: [] }>();

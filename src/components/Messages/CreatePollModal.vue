@@ -49,7 +49,6 @@
         </div>
       </div>
       <button
-        v-if="rows.length < 10"
         class="poll-button poll-button--secondary poll-create__add"
         type="button"
         :disabled="sending"

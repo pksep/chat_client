@@ -3,7 +3,6 @@ import type { Message } from '@pksep/zod-shared-chat';
 import { parseMessageEx } from '../../utils/messageReplyQuote';
 import { withNetworkTimeout } from '../../utils/network-timeout';
 
-export const MAX_CHECKLIST_ITEMS = 30;
 export const MAX_CHECKLIST_TEXT = 300;
 
 export interface ChecklistItem {

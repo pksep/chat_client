@@ -49,10 +49,10 @@ index 24358e1..34bd6cb 100644
      layout?: 'auto' | 'desktop';
      /** Hides attachment dialogs while an embedding surface is collapsed. Keeps files. */
 diff --git a/dist/sep-yui.mjs b/dist/sep-yui.mjs
-index 821b5a5..9a8725b 100644
+index e7c780b..388ddff 100644
 --- a/dist/sep-yui.mjs
 +++ b/dist/sep-yui.mjs
-@@ -10931,7 +10931,7 @@ const BAg = ["data-testid"], YAg = ["data-testid"], yAg = ["open", "data-testid"
+@@ -10943,7 +10943,7 @@ const YAg = ["data-testid"], yAg = ["data-testid"], VAg = ["open", "data-testid"
      dataTestid: { default: "Tooltip" }
    },
    setup(e) {
@@ -61,7 +61,7 @@ index 821b5a5..9a8725b 100644
        isShow: !1
      }), l = $(
        () => g.isCanShow && (g.isShow || A.isShow)
-@@ -10983,18 +10983,18 @@ const BAg = ["data-testid"], YAg = ["data-testid"], yAg = ["open", "data-testid"
+@@ -10995,18 +10995,18 @@ const YAg = ["data-testid"], yAg = ["data-testid"], VAg = ["open", "data-testid"
            "--tooltip-height": "0",
            "--hint-visibility": "visible"
          };
@@ -83,7 +83,7 @@ index 821b5a5..9a8725b 100644
        });
      }, h = () => {
        requestAnimationFrame(() => {
-@@ -11055,7 +11055,7 @@ const BAg = ["data-testid"], YAg = ["data-testid"], yAg = ["open", "data-testid"
+@@ -11067,7 +11067,7 @@ const YAg = ["data-testid"], yAg = ["data-testid"], VAg = ["open", "data-testid"
          u();
        }
      })), V), M = () => {
@@ -92,22 +92,22 @@ index 821b5a5..9a8725b 100644
      }, F = () => {
        Y && (window.removeEventListener("scroll", u, !0), window.removeEventListener("resize", u), Y = !1);
      }, x = () => {
-@@ -81779,7 +81779,7 @@ const PgI = (e) => {
- }, aII = ["src"], dII = { class: "slider-modal__bottom" }, cII = { class: "slider-modal__nav-block" }, mII = ["disabled"], rII = ["src", "alt"], ZII = {
+@@ -81791,7 +81791,7 @@ const _gI = (e) => {
+ }, dII = ["src"], cII = { class: "slider-modal__bottom" }, mII = { class: "slider-modal__nav-block" }, rII = ["disabled"], ZII = ["src", "alt"], uII = {
    key: 3,
    class: "slider-modal__slide-extension"
--}, uII = ["src"], bII = ["disabled"], hII = { class: "slider-modal__nav-block" }, GII = { class: "slider-modal__sub-nav" }, WII = ["disabled"], wII = ["disabled"], pII = ["disabled"], BII = { class: "slider-modal__sub-nav" }, YII = ["disabled"], yII = ["aria-label", "disabled"], VII = ["disabled"], M9 = 80, YF = 20, NII = 80, XII = 20, RII = 3, f9 = 6, HII = 200, MII = /* @__PURE__ */ Xg({
-+}, uII = ["src"], bII = ["disabled"], hII = { class: "slider-modal__nav-block" }, GII = { class: "slider-modal__sub-nav" }, WII = ["disabled"], wII = ["disabled"], pII = ["disabled"], BII = { class: "slider-modal__sub-nav" }, YII = ["disabled", "aria-disabled", "aria-busy"], yII = ["aria-label", "disabled", "aria-disabled", "aria-busy"], VII = ["disabled"], M9 = 80, YF = 20, NII = 80, XII = 20, RII = 3, f9 = 6, HII = 200, MII = /* @__PURE__ */ Xg({
+-}, bII = ["src"], hII = ["disabled"], GII = { class: "slider-modal__nav-block" }, WII = { class: "slider-modal__sub-nav" }, wII = ["disabled"], pII = ["disabled"], BII = ["disabled"], YII = { class: "slider-modal__sub-nav" }, yII = ["disabled"], VII = ["aria-label", "disabled"], NII = ["disabled"], M9 = 80, YF = 20, XII = 80, RII = 20, HII = 3, f9 = 6, MII = 200, fII = /* @__PURE__ */ Xg({
++}, bII = ["src"], hII = ["disabled"], GII = { class: "slider-modal__nav-block" }, WII = { class: "slider-modal__sub-nav" }, wII = ["disabled"], pII = ["disabled"], BII = ["disabled"], YII = { class: "slider-modal__sub-nav" }, yII = ["disabled", "aria-disabled", "aria-busy", "aria-label"], VII = ["aria-label", "disabled", "aria-disabled", "aria-busy"], NII = ["disabled"], M9 = 80, YF = 20, XII = 80, RII = 20, HII = 3, f9 = 6, MII = 200, fII = /* @__PURE__ */ Xg({
    name: "SliderModal",
    __name: "SliderModal",
    props: {
-@@ -82184,14 +82184,19 @@ const PgI = (e) => {
+@@ -82196,14 +82196,19 @@ const _gI = (e) => {
          style: wg,
          imageStyle: Og
        });
 -    }, Xl = () => {
 -      var gg;
--      (gg = i.file) != null && gg.path && SgI(
+-      (gg = i.file) != null && gg.path && DgI(
 -        i.file.path,
 -        i.file.name,
 -        i.file.file,
@@ -118,7 +118,7 @@ index 821b5a5..9a8725b 100644
 +      chatDownloadPending.value = true;
 +      const feedback = window.__CHAT_NATIVE_FILE__?.beginDownload?.();
 +      try {
-+        await SgI(i.file.path, i.file.name, i.file.file, i.file.downloadPath);
++        await DgI(i.file.path, i.file.name, i.file.file, i.file.downloadPath);
 +        feedback?.success();
 +      } catch (error) {
 +        feedback?.error(error);
@@ -129,7 +129,7 @@ index 821b5a5..9a8725b 100644
      }, Bn = (gg, wg = !1) => {
        var Eg;
        const Og = gg.target;
-@@ -82494,12 +82499,23 @@ const PgI = (e) => {
+@@ -82506,12 +82511,23 @@ const _gI = (e) => {
          const XI = OI(i.file);
          return XI && typeof document.execCommand == "function" && Cd(XI) ? !0 : (console.error("Clipboard write failed", Eg), !1);
        }
@@ -159,7 +159,7 @@ index 821b5a5..9a8725b 100644
      }, ys = (gg) => {
        var Eg;
        if (!((gg.ctrlKey || gg.metaKey) && (gg.code === "KeyC" || gg.key.toLowerCase() === "c")) || TZ(gg.target)) return;
-@@ -82855,6 +82871,9 @@ const PgI = (e) => {
+@@ -82867,6 +82883,9 @@ const _gI = (e) => {
                      P("button", {
                        class: "slider-modal__side-button",
                        disabled: Qg.value,
@@ -169,7 +169,7 @@ index 821b5a5..9a8725b 100644
                        onClick: Xl
                      }, [
                        dg(Lg, {
-@@ -82868,6 +82887,8 @@ const PgI = (e) => {
+@@ -82880,6 +82899,8 @@ const _gI = (e) => {
                        class: "slider-modal__side-button",
                        "aria-label": Se.value,
                        disabled: jC.value,
@@ -178,7 +178,7 @@ index 821b5a5..9a8725b 100644
                        onClick: td
                      }, [
                        dg(Lg, {
-@@ -121693,6 +121714,7 @@ const xo = (e) => {
+@@ -121705,6 +121726,7 @@ const xo = (e) => {
    props: /* @__PURE__ */ Lt({
      stickers: {},
      attachmentDraftKey: {},
@@ -186,7 +186,7 @@ index 821b5a5..9a8725b 100644
      layout: {},
      suspended: { type: Boolean },
      attachmentMode: {},
-@@ -122306,6 +122328,7 @@ const xo = (e) => {
+@@ -122318,6 +122340,7 @@ const xo = (e) => {
          T.files.map((_) => Pt(_))
        ), eA(T.files, T.onlyMedia);
      }, td = () => {
@@ -194,7 +194,7 @@ index 821b5a5..9a8725b 100644
        eI != null && eI.value && (o("unmount-send", {
          content: eI.value.getHTML(),
          files: W.value.length ? yn(W.value) : void 0,
-@@ -122679,7 +122702,8 @@ const xo = (e) => {
+@@ -122691,7 +122714,8 @@ const xo = (e) => {
        editor: eI,
        emitAttachFiles: Ht,
        queueAttachFiles: eA,
@@ -204,7 +204,7 @@ index 821b5a5..9a8725b 100644
      }), (T, _) => (k(), O(nI, null, [
        P("div", {
          ref_key: "mainMentionAnchorRef",
-@@ -123182,8 +123206,11 @@ const xo = (e) => {
+@@ -123194,8 +123218,11 @@ const xo = (e) => {
                        _: 1
                      }, 8, ["type", "size"])) : Yg("", !0)
                    ]),

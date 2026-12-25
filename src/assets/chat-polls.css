@@ -499,6 +499,22 @@
   .poll-modal--full .poll-modal__back {
     display: block;
   }
+  .poll-modal--full .poll-modal__header:has(.poll-modal__back--label) {
+    grid-template-columns: 48px minmax(0, 1fr) 48px;
+    min-height: 48px;
+    border-bottom: 1px solid var(--surface-input-secondary);
+  }
+  .poll-modal__header:has(.poll-modal__back--label) h2 {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .poll-modal--full .poll-modal__back--label {
+    width: auto;
+    height: 44px;
+    color: var(--poll-secondary-label);
+    font-size: 14px;
+    text-align: start;
+  }
   .poll-modal--full .poll-modal__body {
     flex: 1;
   }

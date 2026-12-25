@@ -110,7 +110,6 @@ import {
 import { parseMessageEx } from '../../utils/messageReplyQuote';
 import {
   type ChatChecklist,
-  MAX_CHECKLIST_ITEMS,
   MAX_CHECKLIST_TEXT
 } from '../../services/useChatSDK/checklists';
 
@@ -150,10 +149,7 @@ const canCheck = computed(
   () => !props.readOnly && (props.outgoing || checklist.value.allowCheck)
 );
 const canAdd = computed(
-  () =>
-    !props.readOnly &&
-    items.value.length < MAX_CHECKLIST_ITEMS &&
-    (props.outgoing || checklist.value.allowAdd)
+  () => !props.readOnly && (props.outgoing || checklist.value.allowAdd)
 );
 
 const stopAction = (event: Event) => {

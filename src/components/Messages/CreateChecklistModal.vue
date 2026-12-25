@@ -2,6 +2,7 @@
   <PollModal
     title="Создать список задач"
     fullscreen
+    mobile-back-label="Назад"
     :busy="sending"
     @close="$emit('close')"
   >
@@ -47,7 +48,6 @@
         </div>
       </div>
       <button
-        v-if="rows.length < MAX_CHECKLIST_ITEMS"
         class="poll-button poll-button--secondary poll-create__add"
         type="button"
         :disabled="sending"
@@ -99,10 +99,7 @@ import { Icon, IconNameEnum } from '@pksep/yui';
 import { computed, nextTick, ref } from 'vue';
 import { getChatSDK } from '../../services/useChat';
 import { addMessageToLocal } from '../../services/useMessages';
-import {
-  MAX_CHECKLIST_ITEMS,
-  MAX_CHECKLIST_TEXT
-} from '../../services/useChatSDK/checklists';
+import { MAX_CHECKLIST_TEXT } from '../../services/useChatSDK/checklists';
 import PollModal from './PollModal.vue';
 
 const props = defineProps<{ topicId: string }>();

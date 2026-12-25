@@ -73,16 +73,15 @@ test('чек-лист создаётся из скрепки, обновляет
     .locator('.attach-file-popover .popover-yui-kit__content:visible')
     .getByText('Список задач', { exact: true });
   await expect(attachOption).toBeVisible();
-  expect(
-    await attachOption.evaluate(
-      el => getComputedStyle(el, '::before').maskImage
-    )
-  ).toContain('url(');
+  await expect(attachOption.locator('svg.icon-yui-kit rect')).toHaveCount(1);
   await attachOption.click();
   const dialog = page.getByRole('dialog', { name: 'Создать список задач' });
   const create = dialog.getByRole('button', { name: 'Создать список' });
   await expect(create).toBeDisabled();
   const narrow = await page.evaluate(() => innerWidth <= 768);
+  if (narrow) {
+    await expect(dialog.getByRole('button', { name: 'Назад' })).toHaveText('Назад');
+  }
   const bounds = await dialog.boundingBox();
   expect(bounds?.width).toBe(
     narrow ? await page.evaluate(() => innerWidth) : 500

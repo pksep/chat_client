@@ -258,7 +258,6 @@
 <script lang="ts" setup>
 import CreatePollModal from './CreatePollModal.vue';
 import CreateChecklistModal from './CreateChecklistModal.vue';
-import checklistIcon from '../../assets/checklist-icon.svg';
 import {
   computed,
   nextTick,
@@ -397,7 +396,7 @@ const attachmentMenu = computed(() => {
     ...(props.allowPoll ? [{ value: 'Опрос', iconName: IconNameEnum.poll, function: () => { attachmentDialog.value = 'poll'; } }] : []),
     ...(props.allowChecklist ? [{
       value: 'Список задач',
-      style: { '--chat-attachment-checklist-icon': `url("${checklistIcon}")` },
+      iconName: IconNameEnum.checklist,
       function: () => { attachmentDialog.value = 'checklist'; }
     }] : [])
   ];

@@ -107,15 +107,6 @@
   font: inherit;
 }
 
-.popover-yui-kit__options__item[style*='--chat-attachment-checklist-icon']::before {
-  content: '';
-  flex: none;
-  inline-size: 16px;
-  block-size: 16px;
-  background-color: currentColor;
-  mask: var(--chat-attachment-checklist-icon) center / contain no-repeat;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .chat-checklist__progress > div {
     transition: none;
