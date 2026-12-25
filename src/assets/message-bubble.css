@@ -1573,8 +1573,17 @@ div.message-content__file {
   margin-top: 0;
 }
 
-.message__article__text > .message-content--text + .message-footer-row {
+.message__article__text > .message-content--text + .message-footer-row,
+.message__article__file > .message-footer-row {
   margin-top: 2px;
+}
+
+.message-media__caption > .message-footer-row {
+  margin-top: 6px;
+}
+
+.message-bubble-stack:has(> .message__article__media) {
+  row-gap: 6px;
 }
 
 .message-file-stack {

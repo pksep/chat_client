@@ -20,6 +20,7 @@
 </template>
 <script setup lang="ts">
 import { stripHtml } from '../../utils/stripHtml';
+import { getNotificationAttachmentPreview } from '../../utils/notification-attachments';
 import { useUrlWatcher } from '../../composables/navigation';
 import {
   editMessageFromLocal,
@@ -114,9 +115,14 @@ const currentPinnedMessage = computed(() => {
   );
 });
 
-const pinnedPreviewText = computed(() =>
-  stripHtml(currentPinnedMessage.value?.text || 'Вложение')
-);
+const pinnedPreviewText = computed(() => {
+  const message = currentPinnedMessage.value;
+  return (
+    stripHtml(message?.text || '').trim() ||
+    getNotificationAttachmentPreview(message?.media || []) ||
+    'Вложение'
+  );
+});
 
 watch(
   () => currentPinnedMessage.value?.id,
@@ -156,7 +162,7 @@ const handleCloseUnpinModal = () => {
   unpinModalOpen.value = false;
 };
 
-const handleConfirmUnpinMessage = async () => {
+const handleConfirmUnpinMessage = () => {
   const message = currentPinnedMessage.value;
   if (message && pinComments.pending(activeTopicId.value, message.id)) return;
   if (!message) {
@@ -173,24 +179,16 @@ const handleConfirmUnpinMessage = async () => {
 
   handleCloseUnpinModal();
 
-  if (!message.isPinnedOnlyMe) {
-    editMessageFromLocal(topicId, {
-      ...message,
-      isPin: false
-    });
-
-    await togglePinMessageChat({
-      topicId,
-      messageId: message.id,
-      scope: 'ALL'
-    });
-  } else {
+  const sent = togglePinMessageChat({
+    topicId,
+    messageId: message.id,
+    scope: message.isPinnedOnlyMe ? 'SELF' : 'ALL'
+  });
+  if (!sent) return;
+  if (message.isPinnedOnlyMe) {
     unpinLocalMessageForMe(topicId, message.id);
-    await togglePinMessageChat({
-      topicId,
-      messageId: message.id,
-      scope: 'SELF'
-    });
+  } else {
+    editMessageFromLocal(topicId, { ...message, isPin: false });
   }
 };
 </script>

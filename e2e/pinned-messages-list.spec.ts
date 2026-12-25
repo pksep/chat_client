@@ -741,6 +741,130 @@ test('переход с базы v6 сохраняет закрепления и
   });
 });
 
+test('закрепление большого файла передаёт только идентификаторы и переживает потерю связи при откреплении', async ({
+  page
+}) => {
+  const api = createPinFixtureApi();
+  const errors = await openPinnedFixture(page, { api });
+  const message = api.rows[24];
+  message.text = '<p></p>';
+  message.media = [
+    {
+      ...api.rows[2].media![0],
+      path: '/e2e/fixtures/large-archive.zip',
+      originName: 'Архив.zip',
+      size: 600 * 1024 * 1024
+    }
+  ];
+  const requests: string[] = [];
+  await page.route('**/large-archive.zip*', route => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  for (const row of api.rows) row.isPin = false;
+  await page.evaluate(row => {
+    const { pins } = window as any;
+    pins.seed([]);
+    pins.edit(row);
+  }, message);
+  const file = page
+    .locator(`[data-message-id="${message.id}"] .message-content__file`)
+    .first();
+  await file.click({ button: 'right' });
+  await page.getByRole('button', { name: 'Закрепить', exact: true }).click();
+  await page.getByRole('button', { name: 'Да', exact: true }).click();
+  const banner = page.getByTestId('Pinned-Messages');
+  await expect(banner).toContainText('Архив.zip');
+  const command = api.requests.find(request =>
+    request.path.endsWith('/fixture/toggle-pin')
+  );
+  expect(command?.body).toEqual({
+    messageId: message.id,
+    topicId: message.topicId,
+    userId: api.rows[1].senderUserId,
+    scope: 'ALL'
+  });
+  await page.evaluate(() => {
+    (window as any).pins.sdk.sendWebSocketEvent = () => false;
+  });
+  await page.getByTestId('Pinned-Messages-CloseButton').click();
+  await page.getByRole('button', { name: 'Да', exact: true }).click();
+  await expect(page.locator('.app-notification-stack')).toContainText(
+    'Не удалось изменить закрепление'
+  );
+  await expect(banner).toContainText('Архив.zip');
+  expect(requests).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('между содержимым сообщения и реакциями остаётся 6 px, в том числе под подписью к фото', async ({
+  page
+}) => {
+  const api = createPinFixtureApi();
+  const errors = await openPinnedFixture(page, { api });
+  const image = {
+    ...api.rows[2].media![0],
+    type: 'IMAGE' as const,
+    path: new URL('/e2e/fixtures/sticker-assets/preview.png', page.url()).href,
+    originName: 'photo.png',
+    ex: { width: 220, height: 220 }
+  };
+  const cases = [
+    { media: [], text: 'Текст', selector: '.message-content--text' },
+    {
+      media: [image],
+      text: 'Во',
+      selector: '.message-media__caption > .message-content--text'
+    },
+    { media: [image], text: '', selector: '.message__article__media' },
+    {
+      media: api.rows[2].media,
+      text: 'Подпись',
+      selector: '.message-file__caption'
+    },
+    { media: api.rows[2].media, text: '', selector: '.message-content__file' }
+  ];
+  const messages = cases.map(({ media, text }, index) => {
+    const row = api.rows[index];
+    return {
+      ...row,
+      media,
+      text,
+      isPin: true,
+      isPinnedForAll: true,
+      isPinnedForMe: true,
+      reactions: [
+        {
+          id: row.id,
+          messageId: row.id,
+          senderUserId: row.senderUserId,
+          text: '🔥',
+          createdAt: row.createdAt,
+          updatedAt: row.updatedAt,
+          deletedAt: null
+        }
+      ]
+    };
+  });
+  api.rows.splice(0, api.rows.length, ...messages);
+  await page.evaluate(rows => (window as any).pins.seed(rows), messages);
+  await page.getByTestId('Pinned-Messages-ListButton').click();
+  for (const [index, { selector }] of cases.entries()) {
+    const item = page.getByTestId(`PinnedList-Item-${messages[index].id}`);
+    await expect(item.locator('.reaction')).toBeVisible();
+    await expect(item.locator(selector)).toBeVisible();
+    const gap = await item.evaluate((element, selector) => {
+      const content = element.querySelector(selector)!.getBoundingClientRect();
+      const reaction = element
+        .querySelector('.reaction')!
+        .getBoundingClientRect();
+      return reaction.top - content.bottom;
+    }, selector);
+    expect.soft(gap, selector).toBeCloseTo(6, 0);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('фотография, видео, файл и стикер используют прежние компоненты и действия', async ({
   page
 }) => {

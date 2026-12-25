@@ -24,6 +24,7 @@ import {
 } from '../../src/services/useChat';
 import * as telemetry from '../../src/services/useTelemetry';
 import { ChatSDK } from '../../src/services/useChatSDK';
+import { readChatChecklist } from '../../src/services/useChatSDK/checklists';
 import { navigateToNotificationTarget } from '../../src/services/useNotificationNavigation';
 import * as messages from '../../src/services/useMessages';
 import * as shadow from '../../src/services/useShadowChatSync';
@@ -140,6 +141,7 @@ export async function initializeTopicPerformanceFixture(
   return {
     topics,
     messages,
+    readChatChecklist,
     telemetry,
     deleteMessageChat,
     shadow,

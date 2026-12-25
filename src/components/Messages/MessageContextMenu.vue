@@ -1202,7 +1202,7 @@ const handlePinMessage = async () => {
   handleOpenPinModal();
 };
 
-const handleConfirmPinMessage = async () => {
+const handleConfirmPinMessage = () => {
   if (
     pinCommentState.value.support === 'available' &&
     pinCommentText.value.trim()
@@ -1226,45 +1226,32 @@ const handleConfirmPinMessage = async () => {
     pinCommentError.value = 'Сначала дождитесь сохранения комментария';
     return;
   }
-  if (pinForEveryone.value) {
-    await togglePinMessageChat({
-      messageId: props.messageId,
-      topicId: props.topicId,
-      scope: 'ALL'
-    });
-  } else {
+  const sent = togglePinMessageChat({
+    messageId: props.messageId,
+    topicId: props.topicId,
+    scope: pinForEveryone.value ? 'ALL' : 'SELF'
+  });
+  if (sent && !pinForEveryone.value) {
     pinMessageOnlyForMe(props.topicId, props.messageId);
-    await togglePinMessageChat({
-      messageId: props.messageId,
-      topicId: props.topicId,
-      scope: 'SELF'
-    });
   }
 
   handleClosePinModal();
   handleClosePopover();
 };
 
-const handleConfirmUnpinMessage = async () => {
+const handleConfirmUnpinMessage = () => {
   if (pinComments.pending(props.topicId, props.messageId)) return;
-  if (currentMessage.value?.isPin && !isPinnedOnlyForMe.value) {
-    editMessageFromLocal(props.topicId, {
-      ...currentMessage.value,
-      isPin: false
-    });
-
-    await togglePinMessageChat({
-      messageId: props.messageId,
-      topicId: props.topicId,
-      scope: 'ALL'
-    });
-  } else {
+  const message = currentMessage.value;
+  const forAll = message?.isPin && !isPinnedOnlyForMe.value;
+  const sent = togglePinMessageChat({
+    messageId: props.messageId,
+    topicId: props.topicId,
+    scope: forAll ? 'ALL' : 'SELF'
+  });
+  if (sent && forAll) {
+    editMessageFromLocal(props.topicId, { ...message, isPin: false });
+  } else if (sent) {
     unpinLocalMessageForMe(props.topicId, props.messageId);
-    await togglePinMessageChat({
-      messageId: props.messageId,
-      topicId: props.topicId,
-      scope: 'SELF'
-    });
   }
 
   handleCloseUnpinModal();

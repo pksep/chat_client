@@ -3075,30 +3075,29 @@ export const sendTypingStatus = async (params: {
   }
 };
 
-export const togglePinMessageChat = async (params: {
+export const togglePinMessageChat = (params: {
   topicId: string;
-  messageId?: string;
-  scope?: 'ALL' | 'SELF';
-}): Promise<void> => {
-  if (
-    params.messageId &&
-    pinComments.pending(params.topicId, params.messageId)
-  ) {
+  messageId: string;
+  scope: 'ALL' | 'SELF';
+}): boolean => {
+  if (pinComments.pending(params.topicId, params.messageId)) {
     showErrorNotification('Сначала дождитесь сохранения комментария');
-    return;
+    return false;
   }
-  const sdk = getChatSDK();
 
   try {
-    sdk.sendWebSocketEvent(WebSocketEventType.TOGGLE_PIN_MESSAGE, {
-      topicId: params.topicId,
-      messageId: params.messageId,
-      userId: authedUser.value.id,
-      scope: params.scope
-    });
+    const sent = getChatSDK().sendWebSocketEvent(
+      WebSocketEventType.TOGGLE_PIN_MESSAGE,
+      { ...params, userId: authedUser.value.id }
+    );
+    if (sent) return true;
   } catch (error) {
-    console.error('[ChatSDK] Failed to send message via WebSocket:', error);
+    console.error('[ChatSDK] Не удалось изменить закрепление:', error);
   }
+  showErrorNotification(
+    'Не удалось изменить закрепление. Проверьте подключение и повторите попытку.'
+  );
+  return false;
 };
 
 export const deleteMessageChat = async (params: {

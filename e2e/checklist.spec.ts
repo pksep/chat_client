@@ -175,17 +175,14 @@ test('входящий список сохраняет свежие обновл
     'aria-valuenow',
     '2'
   );
-  const version = await page.evaluate(async row => {
-    (window as any).topicPerformance.emitChatEvent({
+  const version = await page.evaluate(row => {
+    const fixture = (window as any).topicPerformance;
+    fixture.emitChatEvent({
       type: 'changeMessage',
       payload: { type: 'CHANGE', topicId: row.topicId, data: row }
     });
-    const messagesPath = '/src/services/useMessages.ts';
-    const listsPath = '/src/services/useChatSDK/checklists.ts';
-    const { getClientMessageById } = await import(/* @vite-ignore */ messagesPath);
-    const { readChatChecklist } = await import(/* @vite-ignore */ listsPath);
-    return readChatChecklist(getClientMessageById(row.topicId, row.id)?.ex)
-      ?.version;
+    const saved = fixture.messages.getClientMessageById(row.topicId, row.id);
+    return fixture.readChatChecklist(saved?.ex)?.version;
   }, message);
   expect(version).toBe(1);
   await expect(card.getByRole('checkbox').first()).toBeChecked();
