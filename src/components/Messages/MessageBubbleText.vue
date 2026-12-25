@@ -57,7 +57,7 @@
       </slot>
       <div
         class="message-content message-content--text"
-        :class="{ 'message-content--poll': $slots.poll }"
+        :class="{ 'message-content--poll': $slots.poll || $slots.checklist }"
         :data-testid="`${props.dataTestid}-Content`"
       >
         <div
@@ -74,7 +74,7 @@
         </div>
         <template v-else>
           <div
-            v-if="!$slots.poll"
+            v-if="!$slots.poll && !$slots.checklist"
             ref="messageHtmlRef"
             class="message-content__html"
             v-emoji
@@ -84,6 +84,7 @@
             @copy="copyMessageSelection"
           ></div>
           <slot name="poll" />
+          <slot name="checklist" />
           <slot name="after-message" />
           <MessageLinkPreview
             v-if="props.linkPreview"
@@ -256,7 +257,7 @@ const messageArticleStyles = computed(() => [
   {
     'message__no-author': props.isMeSender,
     message__article__text: true,
-    'message__article--poll': Boolean(slots.poll),
+    'message__article--poll': Boolean(slots.poll || slots.checklist),
     'message__article__text--emoji':
       isSingleEmojiMessage.value && !slots.reference
   }

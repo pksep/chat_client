@@ -373,7 +373,8 @@
     :suspended="props.suspended"
     :inert="props.suspended || undefined"
     :topic-id="activeTopic?.id"
-    :allow-poll="canCreatePoll"
+    :allow-poll="canCreateInteractiveMessage"
+    :allow-checklist="canCreateInteractiveMessage"
     enable-link-preview
     v-model="composerInputText"
     ref="messageListInputRef"
@@ -748,11 +749,8 @@ const shouldShowInlineCallTopicActions = computed(
 const isFavoriteMessageTopic = computed(() =>
   isFavoriteTopic(activeTopic.value, authUserId.value)
 );
-const canCreatePoll = computed(
-  () =>
-    activeTopic.value?.type === TopicType.Group &&
-    !isFavoriteMessageTopic.value &&
-    !isActiveCallTopic.value
+const canCreateInteractiveMessage = computed(
+  () => activeTopic.value?.type === TopicType.DM || activeTopic.value?.type === TopicType.Group
 );
 const getRenderedTopicMessages = (
   topicId: string,

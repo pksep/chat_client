@@ -32,7 +32,7 @@
             :disabled="sending"
           />
           <button
-            v-if="index > 0 && rows.length > 2"
+            v-if="index > 0"
             class="poll-create__remove"
             type="button"
             :aria-label="`Удалить вариант ${index + 1}`"
@@ -49,7 +49,6 @@
         </div>
       </div>
       <button
-        v-if="rows.length < 10"
         class="poll-button poll-button--secondary poll-create__add"
         type="button"
         :disabled="sending"
@@ -117,12 +116,8 @@ const props = defineProps<{ topicId: string }>();
 const emit = defineEmits<{ close: [] }>();
 const clientId = crypto.randomUUID();
 const question = ref('');
-const rows = ref([
-  { id: 1, text: '' },
-  { id: 2, text: '' },
-  { id: 3, text: '' }
-]);
-let lastId = 3;
+const rows = ref([{ id: 1, text: '' }]);
+let lastId = 1;
 const anonymous = ref(true);
 const multiple = ref(true);
 const sending = ref(false);

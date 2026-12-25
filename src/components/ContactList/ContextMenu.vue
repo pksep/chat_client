@@ -14,7 +14,7 @@
     <div class="template" :style="contentStyle">
       <slot />
     </div>
-    <p class="tip">
+    <p v-if="props.showNativeMenuTip" class="tip">
       Зажмите <kbd>Alt</kbd> для того чтобы показать системное меню
     </p>
   </div>
@@ -38,12 +38,14 @@ const props = withDefaults(
     fixedPosition?: boolean;
     forceFlipY?: boolean;
     topOverflow?: number;
+    showNativeMenuTip?: boolean;
   }>(),
   {
     dataTestid: () => 'ContextMenu',
     fixedPosition: false,
     forceFlipY: false,
-    topOverflow: 0
+    topOverflow: 0,
+    showNativeMenuTip: true
   }
 );
 

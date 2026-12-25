@@ -3,6 +3,7 @@ import { createPinia } from 'pinia';
 import { useThemeStore } from '../../src/stores/theme';
 import Chat from '../../src/components/Chat.vue';
 import Header from '../../src/components/Header/Header.vue';
+import NotificationStack from '../../src/components/UI/NotificationStack.vue';
 import { authedUser } from '../../src/composables/useAuth';
 import { setTopics } from '../../src/composables/useTopics';
 import { navigateToDialogs } from '../../src/composables/navigation';
@@ -78,9 +79,9 @@ sdk.sendWebSocketEvent = (event, payload) => {
       editMessageFromLocal(topicId, message);
       savePinnedMessagesToLocal(topicId, pins, { skipCache: true });
     });
-    return;
+    return true;
   }
-  if (event === 'togglePresence') return;
+  if (event === 'togglePresence') return true;
   return sendFixtureEvent(event, payload);
 };
 const defaultPins = rows.filter(row => row.isPin);
@@ -112,6 +113,7 @@ const app = createApp({
       },
       [
         ...(isTauri() ? [h(DesktopTitleBar)] : []),
+        h(NotificationStack),
         h(Header, { user, dataTestid: 'PinFixture' }),
         h(Chat, {
           user,

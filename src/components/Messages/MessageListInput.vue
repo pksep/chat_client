@@ -11,7 +11,9 @@
     @pointerdown.capture="handleContentEditorPointerDown"
     @click.capture="handleContentEditorPopoverClick"
     @keydown.capture="handleDraftMediaKeydown"
+    @keydown.esc="closeComposerMenu"
     @paste.capture="handleWebLinkPaste"
+    @contextmenu.capture="openComposerMenu"
   >
     <button
       v-if="!isEditorReady"
@@ -40,7 +42,7 @@
         ref="contentEditorRef"
         :attachment-draft-key="composerDraftKey"
         :active-attach-file="props.allowAttachFile"
-        :attachment-actions="pollMenu"
+        :attachment-actions="attachmentMenu"
         :active-select-user="allowMentionUsers"
         :active-select-slash="isBotChat && botCommands.length > 0"
         :mention-items="users"
@@ -210,6 +212,22 @@
         </template>
       </ContentEditor>
     </div>
+    <ContextMenu
+      :visible="!!composerMenuPosition"
+      :position="composerMenuPosition"
+      :show-native-menu-tip="false"
+      :data-testid="`${props.dataTestid}-ComposerPaste`"
+      @unmount-close="closeComposerMenu"
+    >
+      <Button
+        :type="ButtonTypeEnum.ghost"
+        :size="SizesEnum.small"
+        @mousedown.prevent
+        @click="pasteIntoComposer"
+      >
+        Вставить
+      </Button>
+    </ContextMenu>
     <ChatStickerPicker
       ref="stickerPickerRef"
       :host="inputContainerRef"
@@ -232,12 +250,14 @@
         @close="closeDraftMediaViewer"
       />
     </Teleport>
-    <CreatePollModal v-if="pollOpen && props.topicId" :topic-id="props.topicId" @close="pollOpen = false" />
+    <CreatePollModal v-if="attachmentDialog === 'poll' && props.topicId" :topic-id="props.topicId" @close="attachmentDialog = null" />
+    <CreateChecklistModal v-if="attachmentDialog === 'checklist' && props.topicId" :topic-id="props.topicId" @close="attachmentDialog = null" />
   </div>
 </template>
 
 <script lang="ts" setup>
 import CreatePollModal from './CreatePollModal.vue';
+import CreateChecklistModal from './CreateChecklistModal.vue';
 import {
   computed,
   nextTick,
@@ -263,6 +283,7 @@ import EditIcon from '../UI/EditIcon.vue';
 import AiDictationButton from '../AI/AiDictationButton.vue';
 import ForwardIcon from '../UI/ForwardIcon.vue';
 import SkeletonBlock from '../UI/SkeletonBlock.vue';
+import ContextMenu from '../ContactList/ContextMenu.vue';
 import MessageDraftLinkPreview from './MessageDraftLinkPreview.vue';
 import { useDraftLinkPreview } from './composables/useDraftLinkPreview';
 import {
@@ -313,6 +334,7 @@ import { useManagerRouteSubscription } from '../../composables/useManagerRoutes'
 import { useComposerKeyboard } from '../../composables/useComposerKeyboard';
 import { useComposerDictation } from '../../composables/useComposerDictation';
 import { useChatAccess } from '../../composables/useChatAccess';
+import { showErrorNotification } from '../../composables/useNotifications';
 import { useResizeState } from '../../composables/useResizeState';
 import { MAX_W_MD } from '../../utils/constants';
 import { useIosPwaFilePicker } from '../../composables/useIosPwaFilePicker';
@@ -335,6 +357,7 @@ interface Props {
   allowEmptySend?: boolean;
   allowAttachFile?: boolean;
   allowPoll?: boolean;
+  allowChecklist?: boolean;
   allowSelectUser?: boolean;
   enableLinkPreview?: boolean;
   customActionTitle?: string;
@@ -366,27 +389,19 @@ const managerTopicId = computed(() => props.topicId);
 useManagerRouteSubscription(managerTopicId);
 const { byTopic: managerInquiriesByTopic } = useManagerInquiries();
 
-const pollOpen = ref(false);
-const pollMenu = computed(() => {
-  const canCreate =
-    props.allowPoll &&
-    !props.editMessage &&
-    !props.forwardMessages.length &&
-    !managerInquiriesByTopic.value.has(managerTopicId.value || '');
-  return canCreate
-    ? [
-        {
-          value: 'Опрос',
-          iconName: IconNameEnum.poll,
-          function: () => { pollOpen.value = true; }
-        }
-      ]
-    : [];
+const attachmentDialog = ref<'poll' | 'checklist' | null>(null);
+const attachmentMenu = computed(() => {
+  if (props.editMessage || props.forwardMessages.length || managerInquiriesByTopic.value.has(managerTopicId.value || '')) return [];
+  return [
+    ...(props.allowPoll ? [{ value: 'Опрос', iconName: IconNameEnum.poll, function: () => { attachmentDialog.value = 'poll'; } }] : []),
+    ...(props.allowChecklist ? [{
+      value: 'Список задач',
+      iconName: IconNameEnum.checklist,
+      function: () => { attachmentDialog.value = 'checklist'; }
+    }] : [])
+  ];
 });
-watch(
-  () => props.topicId,
-  () => { pollOpen.value = false; }
-);
+watch(() => props.topicId, () => { attachmentDialog.value = null; });
 
 const TYPING_IDLE_TIMEOUT_MS = 2500;
 const TYPING_PING_INTERVAL_MS = 2000;
@@ -988,6 +1003,67 @@ const readClipboardText = async (): Promise<string> => {
   }
 
   return trimEditorPasteText((await navigator.clipboard?.readText?.()) || '');
+};
+
+const composerMenuPosition = ref<{ x: number; y: number }>();
+const closeComposerMenu = () => {
+  composerMenuPosition.value = undefined;
+};
+
+const openComposerMenu = (event: MouseEvent) => {
+  const editor = contentEditorRef.value?.editor;
+  if (
+    event.defaultPrevented ||
+    event.altKey ||
+    (event.button !== 2 && isMobile.value) ||
+    props.suspended ||
+    !editor?.isEditable ||
+    !(event.target instanceof Node) ||
+    !editor.view.dom.contains(event.target)
+  )
+    return;
+
+  event.preventDefault();
+  event.stopPropagation();
+  composerMenuPosition.value = { x: event.clientX, y: event.clientY };
+};
+
+watch([composerDraftKey, () => props.suspended], closeComposerMenu);
+
+const pasteIntoComposer = async () => {
+  const editor = contentEditorRef.value?.editor;
+  closeComposerMenu();
+  if (!editor?.isEditable || props.suspended) return;
+
+  const draft = composerDraftKey.value;
+  const { doc, selection } = editor.state;
+  let text: string;
+  try {
+    text = await readClipboardText();
+  } catch {
+    showErrorNotification('Не удалось прочитать буфер обмена');
+    return;
+  }
+  if (
+    !text ||
+    props.suspended ||
+    draft !== composerDraftKey.value ||
+    editor !== contentEditorRef.value?.editor ||
+    !editor.isEditable ||
+    editor.state.doc !== doc ||
+    !editor.state.selection.eq(selection)
+  )
+    return;
+
+  // Отдельный абзац для каждой строки сохраняет пустые строки при вставке.
+  const container = document.createElement('div');
+  for (const line of text.split('\n')) {
+    const paragraph = document.createElement('p');
+    paragraph.textContent = line;
+    container.append(paragraph);
+  }
+  editor.view.focus();
+  editor.view.pasteHTML(container.innerHTML);
 };
 
 const reportInputHeight = (): void => {
