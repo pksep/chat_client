@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { mock } from 'bun:test';
+import { aiAccess, setupAiAccess } from './ai-access-fixture';
+
+await setupAiAccess();
 
 let cookie: string | null = null;
 let stored: string | null = 'restored-session';
@@ -7,6 +10,7 @@ mock.module('../src/composables/useLogin', () => ({
   getAuthToken: () => cookie
 }));
 mock.module('../src/composables/useAuth', () => ({
+  ...aiAccess,
   getStoredChatAccessToken: () => stored
 }));
 const nativeFetch = globalThis.fetch;

@@ -219,6 +219,32 @@ describe('useMastra stream lifecycle', () => {
     }
   });
 
+  test('после finish завершает ответ даже при открытом соединении и отбрасывает поздний текст', async (): Promise<void> => {
+    const stream = createControlledStream();
+    streamFactory = () => stream.response;
+    const runtime = createRuntime();
+    let completed = 0;
+    const sending = runtime.sendMessage('Проверь результат', () => {
+      completed++;
+    });
+
+    await waitFor(() => Boolean(streamSignal));
+    stream.push({ type: 'step-finish' });
+    stream.push({ type: 'text-delta', payload: { text: 'Готово' } });
+    stream.push({ type: 'finish' });
+    stream.push({ type: 'text-delta', payload: { text: 'Лишний текст' } });
+
+    await waitFor(() => completed === 1);
+    expect(await sending).toEqual({ accepted: true, responseText: 'Готово' });
+    expect(savedHistories.at(-1)?.at(-1)).toMatchObject({
+      content: 'Готово',
+      loading: false
+    });
+    expect(stream.wasCancelled()).toBe(true);
+    expect(stream.response.body?.locked).toBe(false);
+    expect(streamSignal?.aborted).toBe(false);
+  });
+
   test('буферизует текст, сохраняет его с debounce и не пишет loading-placeholder', async () => {
     const stream = createControlledStream();
     streamFactory = () => stream.response;

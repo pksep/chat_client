@@ -105,11 +105,11 @@ export const processMastraEventStream = async (
   let buffer = '';
   let stopped = false;
   let cancellation: Promise<void> | undefined;
-  const cancel = () => {
+  const cancel = (): Promise<void> => {
     cancellation ??= reader.cancel().catch(() => undefined);
     return cancellation;
   };
-  const onAbort = () => {
+  const onAbort = (): void => {
     void cancel();
   };
   signal?.addEventListener('abort', onAbort, { once: true });
@@ -122,7 +122,13 @@ export const processMastraEventStream = async (
       .join('\n')
       .trim();
 
-    if (!data || data === '[DONE]') return;
+    if (!data) return;
+
+    if (data === '[DONE]') {
+      stopped = true;
+
+      return;
+    }
 
     let event: MastraStreamEvent;
     try {
@@ -133,7 +139,9 @@ export const processMastraEventStream = async (
       );
     }
     signal?.throwIfAborted();
-    stopped = (await onEvent(event)) === false;
+    const proceed = await onEvent(event);
+
+    stopped = proceed === false || event.type === 'finish';
   };
 
   let streamEnded = false;
@@ -156,10 +164,15 @@ export const processMastraEventStream = async (
 
     if (!stopped && buffer.trim()) await processBlock(buffer);
   } finally {
-    // Терминальная ошибка закрывает чтение: поздние события не меняют уже
-    // завершённое сообщение и не конкурируют со следующим запросом.
     signal?.removeEventListener('abort', onAbort);
-    if (!streamEnded) await cancel();
+
+    // Даём SDK завершить текущую отправку. Зависшее закрытие транспорта
+    // не должно удерживать кнопку отправки после последнего события.
+    if (!streamEnded) {
+      if (stopped) await new Promise<void>(resolve => setTimeout(resolve, 0));
+      void cancel();
+    }
+
     reader.releaseLock();
   }
 };

@@ -1501,10 +1501,6 @@ const useMastra = (options?: UseMastraOptions | false) => {
               ) {
                 bufferTextUpdate(event.payload.text);
               }
-            } else if (event.type === 'finish') {
-              // SDK закрывает body сразу после finish; дочитывание до EOF не
-              // даёт отмене reader конкурировать с этим штатным закрытием.
-              return;
             } else if (event.type === 'error') {
               throw new Error(getAiErrorMessage(event.payload));
             }

@@ -64,6 +64,41 @@ describe('Mastra stream lifecycle', () => {
     }
   });
 
+  for (const end of ['[DONE]', '{"type":"finish"}']) {
+    test('завершает ответ по ' + end + ' даже при зависшем закрытии', async () => {
+      const events: string[] = [];
+      let cancelled = false;
+      const response = new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              new TextEncoder().encode(
+                'data: {"type":"text-delta"}\n\ndata: ' +
+                  end +
+                  '\n\ndata: {"type":"error"}\n\n'
+              )
+            );
+          },
+          cancel() {
+            cancelled = true;
+
+            return new Promise<void>(() => {});
+          }
+        })
+      );
+
+      await processMastraEventStream(response, event => {
+        events.push(event.type ?? '');
+      });
+
+      expect(events).toEqual(
+        end === '[DONE]' ? ['text-delta'] : ['text-delta', 'finish']
+      );
+      expect(cancelled).toBe(true);
+      expect(response.body?.locked).toBe(false);
+    }, 1500);
+  }
+
   test('очищает таймаут после завершения stream', async () => {
     const lifecycle = createMastraStreamLifecycle(undefined, 10);
     const response = new Response('data: {"type":"finish"}\n\n', {
