@@ -612,6 +612,7 @@ const messageListInputRef = useTemplateRef<any>('messageListInputRef');
 const route = useUrlWatcher();
 
 let linkedMessage = chatMessageAtLocation(window.location);
+let activeLinkedMessage: typeof linkedMessage = null;
 
 const { state: isMobile } = useResizeState(MAX_W_MD);
 const { state: isCompactMessageInput } = useResizeState(481, {
@@ -4059,6 +4060,25 @@ watch(
       return;
     }
 
+    // После проверки личная ссылка может вести в «Избранное» того же чата.
+    // Передаём новой странице только уже проверенный адрес сообщения.
+    const favoriteTarget =
+      routeType === RouteTypes.FAVORITES &&
+      previousRouteType !== routeType &&
+      topicId === previousTopicId &&
+      !isNotificationRefreshRequestForTopic
+        ? getPendingSearchNavigation()
+        : null;
+
+    if (
+      !favoriteTarget?.linkedType ||
+      favoriteTarget.topicId !== topicId ||
+      favoriteTarget.id !== activeLinkedMessage?.messageId
+    ) {
+      activeLinkedMessage = source;
+      discardCancelledSearchNavigation();
+    }
+
     cancelInitialHistoryRecovery?.();
     let cancelled = false;
     let finishRetryWait: (() => void) | undefined;
@@ -4068,7 +4088,6 @@ watch(
 
     cancelInitialHistoryRecovery = () => {
       cancelled = true;
-      if (source) discardCancelledSearchNavigation();
       cancelLinkedMessage?.();
       finishPageWait?.();
       finishRetryWait?.();
@@ -4133,7 +4152,10 @@ watch(
 
       // Позицию мог выбрать сам сотрудник во время подключения или загрузки сообщения.
       const canNavigate = (): boolean =>
-        stillCurrent() && !scrollAnchor.hasUserScrollIntentAfter(requestedAt);
+        activeLinkedMessage === source &&
+        route.value.id === topicId &&
+        (!owner || authUserId.value === owner) &&
+        !scrollAnchor.hasUserScrollIntentAfter(requestedAt);
 
       linkedMessage = null;
       if (sdk) {
@@ -4146,6 +4168,7 @@ watch(
             const target = getPendingSearchNavigation();
 
             if (
+              !stillCurrent() ||
               !canNavigate() ||
               target?.topicId !== topicId ||
               target.id !== source.messageId
@@ -5140,6 +5163,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  activeLinkedMessage = null;
+  discardCancelledSearchNavigation();
   cancelInitialHistoryRecovery?.();
   desktopBeforeInstall.delete(updateLocalStorageInputText);
   if (route.value?.id) {

@@ -2710,6 +2710,17 @@ export const saveMessagesToLocal = (
   replaceFullMessagesForTopic(topicId, sortedMessages);
   if (opts?.updateVisible !== false) {
     messagesStore[topicId] = boundedMessages;
+
+    if (
+      windowMode === 'around-anchor' &&
+      opts?.anchorMessageId &&
+      boundedMessages.some(message => message.id === opts.anchorMessageId)
+    ) {
+      for (const hydration of messageHydrationsInFlight.values()) {
+        if (hydration.topicId === topicId)
+          hydration.selection.preserveWindow = true;
+      }
+    }
   }
   touchTopicMemory(topicId);
   if (!opts?.skipPersist) {
@@ -2912,7 +2923,13 @@ export const setVisibleMessagesLimitForTopic = (
   return nextVisibleMessages;
 };
 
-const messageHydrationsInFlight = new Map<string, Promise<IMessage[]>>();
+type CacheHydration = {
+  topicId: string;
+  selection: { preserveWindow: boolean };
+  promise: Promise<IMessage[]>;
+};
+
+const messageHydrationsInFlight = new Map<string, CacheHydration>();
 const pendingMessageHydrationsInFlight = new Map<string, Promise<IMessage[]>>();
 
 export const hydratePendingMessagesFromCache = (
@@ -2996,16 +3013,29 @@ export const hydrateMessagesFromCache = async (
 
   const hydrationKey = JSON.stringify([resolvedUserId, topicId]);
   let hydration = messageHydrationsInFlight.get(hydrationKey);
+
   if (!hydration) {
-    hydration = loadMessagesFromCache(topicId, resolvedUserId, opts).finally(
-      () => {
-        messageHydrationsInFlight.delete(hydrationKey);
-      }
-    );
+    const selection = { preserveWindow: false };
+    const promise = loadMessagesFromCache(
+      topicId,
+      resolvedUserId,
+      selection,
+      opts
+    ).finally(() => {
+      messageHydrationsInFlight.delete(hydrationKey);
+    });
+
+    hydration = { topicId, selection, promise };
     messageHydrationsInFlight.set(hydrationKey, hydration);
   }
-  const result = await hydration;
-  if (opts?.visibleLimit && !recentTopicFetches.has(topicId)) {
+
+  const result = await hydration.promise;
+
+  if (
+    opts?.visibleLimit &&
+    !hydration.selection.preserveWindow &&
+    !recentTopicFetches.has(topicId)
+  ) {
     setVisibleMessagesLimitForTopic(topicId, opts.visibleLimit, {
       allowShrink: opts.allowVisibleShrink
     });
@@ -3094,7 +3124,8 @@ export const hydrateNotificationMessagePreview = async (
 
 const loadMessagesFromCache = async (
   topicId: string,
-  userId?: string,
+  userId: string,
+  selection: CacheHydration['selection'],
   opts?: { visibleLimit?: number; allowVisibleShrink?: boolean }
 ): Promise<IMessage[]> => {
   if (!topicId) {
@@ -3104,8 +3135,9 @@ const loadMessagesFromCache = async (
   const resolvedUserId = userId || authedUser.value?.id;
   const networkReadAtStart = recentTopicFetches.get(topicId);
   const saveRestoredMessages = (messages: IMessage[]): void => {
-    // Позднее чтение кеша восстанавливает отправку, сохраняя историю и окно HTTP.
+    // Пока читали кэш, могли открыть старую реплику или получить свежую страницу.
     const preserveNetworkHistory =
+      selection.preserveWindow ||
       recentTopicFetches.has(topicId) ||
       recentTopicFetches.get(topicId) !== networkReadAtStart;
     const visibleMessages = preserveNetworkHistory

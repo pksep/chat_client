@@ -204,7 +204,9 @@ interface MastraRuntime {
   deleteConversation: () => Promise<void>;
   dispose: () => void;
   stopResponse: () => void;
+  wasResponseStopped: () => boolean;
   waitForHistory: () => Promise<void>;
+  recheckApproval: () => Promise<void>;
   toggleMessagePin: (messageIndex: number) => Promise<void>;
   deleteMessages: (messageIndexes: number[]) => Promise<void>;
   editMessageAndResend: (
@@ -831,6 +833,13 @@ const syncSessionActivity = (
     runtime.messages.value.some(message => message.loading)
   ) {
     setActivityStatus(activity, 'running', 'Выполняется…');
+    return;
+  }
+
+  if (!plan && runtime.wasResponseStopped()) {
+    restoringActivityIds.delete(sessionId);
+    setActivityStatus(activity, 'attention', 'Ответ остановлен');
+
     return;
   }
 
@@ -1589,7 +1598,10 @@ const selectSession = (sessionId: string): void => {
           }
           if (chat.project?.workspaceId) await ensureRuntime(chat.id);
         })
-      : ensureRuntime(sessionId);
+      : ensureRuntime(sessionId).then(async (runtime): Promise<void> => {
+          if (!runtime.isInitializing.value) await runtime.recheckApproval();
+        });
+
   void history.catch(error => {
     console.error('Failed to load AI runtime:', error);
   });
@@ -1781,9 +1793,19 @@ const updateApproval = async (
 
   approvalStates[messageId] = state;
   syncSession(sessionId, runtime);
-  const result = await runtime.resolveToolApproval(
-    state === 'approved' ? 'approve' : 'decline'
-  );
+  let result: Awaited<ReturnType<typeof runtime.resolveToolApproval>>;
+
+  try {
+    result = await runtime.resolveToolApproval(
+      state === 'approved' ? 'approve' : 'decline'
+    );
+  } finally {
+    if (runtime.pendingApproval.value || runtime.lastError.value) {
+      delete approvalStates[messageId];
+      syncSession(sessionId, runtime);
+    }
+  }
+
   await refreshAutomations();
 
   return result.responseText;

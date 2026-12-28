@@ -37,7 +37,11 @@ export type AiHistoryMutation = AiConversationReset &
 const endpoint = (baseUrl: string, chatId: string) =>
   `${baseUrl.replace(/\/+$/, '').replace(/\/api$/, '')}/conversations/${encodeURIComponent(chatId)}`;
 
-async function requestBody(url: string, input?: unknown): Promise<unknown> {
+async function requestBody(
+  url: string,
+  input?: unknown,
+  timeout = 30_000
+): Promise<unknown> {
   const token = getAuthToken() || getStoredChatAccessToken();
   if (!token) throw new Error('Требуется авторизация.');
   const response = await fetchWithAiAccess(url, {
@@ -48,7 +52,7 @@ async function requestBody(url: string, input?: unknown): Promise<unknown> {
     },
     ...(input ? { body: JSON.stringify(input) } : {}),
     cache: 'no-store',
-    signal: AbortSignal.timeout(30_000)
+    signal: AbortSignal.timeout(timeout)
   });
   const body = await response.json().catch(() => null);
   if (!response.ok)
@@ -71,6 +75,44 @@ async function request(
 /** Сверяет версию истории, не создавая чат повторно после его удаления. */
 export const fetchAiConversationState = (baseUrl: string, chatId: string) =>
   request(endpoint(baseUrl, chatId));
+
+/** Проверяет только доставку исходного решения. Повторной отправки команды здесь нет. */
+export async function fetchAiApprovalStatus(
+  baseUrl: string,
+  chatId: string,
+  check: {
+    generation: number;
+    requestId: string;
+    runId: string;
+    toolCallId: string;
+  }
+): Promise<'pending' | 'accepted' | 'unknown'> {
+  const params = new URLSearchParams({
+    ...check,
+    generation: String(check.generation)
+  });
+  const response = stateSchema
+    .extend({
+      approvalStatus: z.enum(['pending', 'accepted', 'unknown'])
+    })
+    .safeParse(
+      await requestBody(
+        `${endpoint(baseUrl, chatId)}?${params}`,
+        undefined,
+        4500
+      )
+    );
+
+  if (
+    !response.success ||
+    response.data.deleted ||
+    response.data.protocol !== 0 ||
+    response.data.generation !== check.generation
+  )
+    return 'unknown';
+
+  return response.data.approvalStatus;
+}
 
 /** Вызывается только для нового чата. Проверять отсутствие старой истории обязан сервер. */
 export async function initializeAiConversation(

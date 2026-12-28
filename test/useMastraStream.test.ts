@@ -8,6 +8,7 @@ import {
   test
 } from 'bun:test';
 import { AI_STREAM_TIMEOUT_MS } from '../src/services/mastraStreamLifecycle';
+import type { AIMessage } from '../src/types/messages';
 import { ref } from 'vue';
 
 type StreamFactory = (signal: AbortSignal) => Response | Promise<Response>;
@@ -17,19 +18,36 @@ let streamFactory: StreamFactory = () => {
 };
 let streamSignal: AbortSignal | undefined;
 let streamContext: Record<string, unknown> | undefined;
-const savedHistories: Array<Array<Record<string, unknown>>> = [];
+const savedHistories: AIMessage[][] = [];
 const runtimes: Array<{ dispose: () => void }> = [];
 
 const saveChatMessages = mock(
-  async (_chatId: string, history: Array<Record<string, unknown>>) => {
+  async (_chatId: string, history: AIMessage[]): Promise<void> => {
     savedHistories.push(JSON.parse(JSON.stringify(history)));
+  }
+);
+
+const appendChatMessages = mock(
+  async (
+    ...args: Parameters<
+      typeof import('../src/services/useChatDb').appendChatMessages
+    >
+  ): Promise<number> => {
+    const [id, incoming, , select] = args;
+    const history = savedHistories.at(-1) ?? [];
+    const fresh = select(history, incoming);
+
+    if (fresh.length) await saveChatMessages(id, [...history, ...fresh]);
+
+    return fresh.length;
   }
 );
 
 mock.module('../src/services/useChatDb', () => ({
   saveMessages: saveChatMessages,
+  appendChatMessages,
   getChatHistorySnapshot: async () => ({
-    messages: [],
+    messages: savedHistories.at(-1) ?? [],
     conversationGeneration: 0,
     conversationProtocol: 0
   })
@@ -78,8 +96,12 @@ mock.module('../src/composables/useNotifications', () => ({
 
 let serverProtocol: 0 | 1 = 0;
 let answerCard = false;
+let approvalStatus: 'accepted' | 'pending' | 'unknown' = 'unknown';
+
+const checkApproval = mock(async (): Promise<string> => approvalStatus);
 
 mock.module('../src/services/aiConversationHistory', () => ({
+  fetchAiApprovalStatus: checkApproval,
   fetchAiConversationState: async () => ({
     deleted: false,
     generation: 0,
@@ -197,6 +219,8 @@ const shortenStreamTimeout = (milliseconds: number) => {
 beforeEach(() => {
   serverProtocol = 0;
   answerCard = false;
+  approvalStatus = 'unknown';
+  checkApproval.mockClear();
   savedHistories.length = 0;
   streamSignal = undefined;
   streamContext = undefined;
@@ -216,8 +240,10 @@ describe('useMastra stream lifecycle', () => {
     await runtime.waitForHistory();
     const incoming = [{ role: 'assistant' as const, sourceId: 'automation:1:run1', content: 'Готово' }];
 
-    saveChatMessages.mockImplementationOnce(async () => {
+    appendChatMessages.mockImplementationOnce(async (): Promise<number> => {
       runtime.messages.value.push({ role: 'user', content: 'Следующий вопрос' });
+      await saveChatMessages('chat', runtime.messages.value);
+
       throw new Error('Диск заполнен');
     });
 
@@ -226,6 +252,78 @@ describe('useMastra stream lifecycle', () => {
     expect(await runtime.appendExternalMessages(incoming, () => true)).toBe(1);
     expect(await runtime.appendExternalMessages(incoming, () => true)).toBe(0);
     expect(savedHistories.at(-1)?.map(message => message.content)).toEqual(['Следующий вопрос', 'Готово']);
+  });
+
+  test('закрепление во время доставки сохраняет результат и ответ другой вкладки', async (): Promise<void> => {
+    const first: AIMessage = { id: 'a', role: 'user', content: 'Отчёт' };
+    const second: AIMessage = { id: 'b', role: 'assistant', content: 'Готово' };
+    const incoming: AIMessage = {
+      sourceId: 'automation:1:report',
+      role: 'assistant',
+      content: 'Новые данные'
+    };
+
+    await saveChatMessages('chat', [first]);
+    const runtime = useMastra({ agentId: 'test-agent', chatId: 'chat' });
+
+    runtimes.push(runtime);
+    await runtime.waitForHistory();
+    let release: (() => void) | undefined;
+
+    appendChatMessages.mockImplementationOnce(async (): Promise<number> => {
+      await new Promise<void>(resolve => {
+        release = resolve;
+      });
+
+      await saveChatMessages('chat', [first, second, incoming]);
+
+      return 1;
+    });
+
+    const append = runtime.appendExternalMessages([incoming], () => true);
+
+    await waitFor(() => Boolean(release));
+    const pin = runtime.toggleMessagePin(0);
+
+    release?.();
+    expect(await append).toBe(1);
+    await pin;
+
+    expect(savedHistories.at(-1)?.map(item => item.content)).toEqual([
+      'Отчёт',
+      'Готово',
+      'Новые данные'
+    ]);
+    expect(savedHistories.at(-1)?.[0].pinned).toBe(true);
+    expect(runtime.messages.value[0].pinned).toBe(true);
+    expect(runtime.messages.value.map(item => item.content)).toEqual([
+      'Отчёт',
+      'Готово',
+      'Новые данные'
+    ]);
+  });
+
+  test('закрытый чат не меняет экран при завершении фоновой записи', async (): Promise<void> => {
+    const runtime = useMastra({ agentId: 'test-agent', chatId: 'chat' });
+    runtimes.push(runtime);
+    await runtime.waitForHistory();
+
+    const incoming: AIMessage = {
+      sourceId: 'automation:1:late',
+      role: 'assistant',
+      content: 'Готово'
+    };
+    appendChatMessages.mockImplementationOnce(async (): Promise<number> => {
+      runtime.dispose();
+      await saveChatMessages('chat', [incoming]);
+
+      return 1;
+    });
+
+    expect(await runtime.appendExternalMessages([incoming], () => true)).toBe(
+      0
+    );
+    expect(runtime.messages.value).toEqual([]);
   });
 
   test('получает из истории карточку без текста вместо ошибки пустого ответа', async (): Promise<void> => {
@@ -290,6 +388,219 @@ describe('useMastra stream lifecycle', () => {
       }
     });
   }
+
+  for (const decision of ['approve', 'decline'] as const) {
+    for (const status of ['pending', 'accepted', 'unknown'] as const) {
+      test(`после остановки ${decision} без результата сверяет исходное решение, ${status}`, async (): Promise<void> => {
+        const request = spyOn(globalThis, 'fetch')
+          .mockImplementationOnce(
+            async (_url, init) =>
+              new Promise<Response>((_, reject) => {
+                init?.signal?.addEventListener(
+                  'abort',
+                  () => reject(init.signal?.reason),
+                  { once: true }
+                );
+              })
+          )
+          .mockResolvedValueOnce(
+            status === 'pending'
+              ? new Response(null, { status: 503 })
+              : Response.json({ aborted: true })
+          );
+        const runtime = useMastra({ agentId: 'test-agent', chatId: 'chat' });
+        runtimes.push(runtime);
+        await runtime.waitForHistory();
+
+        const approval = {
+          runId: 'run',
+          toolCallId: 'tool',
+          toolName: 'create',
+          args: {}
+        };
+
+        runtime.messages.value.push({
+          id: 'approval',
+          requestId: 'original',
+          role: 'assistant',
+          content: 'Сохранить?',
+          pendingToolApproval: approval
+        });
+        runtime.pendingApproval.value = approval;
+        approvalStatus = status;
+
+        try {
+          const response = runtime.resolveToolApproval(decision);
+          await waitFor(() => request.mock.calls.length === 1);
+          expect(
+            savedHistories.at(-1)?.some(item => item.pendingToolApproval)
+          ).toBe(false);
+          expect(savedHistories.at(-1)?.at(-1)?.approvalCheck?.promptId).toBe(
+            'approval'
+          );
+          runtime.stopResponse();
+          const result = await response;
+
+          expect(request).toHaveBeenCalledTimes(2);
+          expect(checkApproval).toHaveBeenCalledTimes(1);
+          expect(checkApproval).toHaveBeenCalledWith(
+            expect.any(String),
+            'chat',
+            {
+              runId: 'run',
+              toolCallId: 'tool',
+              generation: 0,
+              requestId: 'original'
+            }
+          );
+          expect(result.responseText).toBeNull();
+          expect(runtime.messages.value.some(message => message.loading)).toBe(
+            false
+          );
+          if (status === 'pending') {
+            expect(runtime.pendingApproval.value).toEqual(approval);
+            expect(savedHistories.at(-1)?.[0]?.pendingToolApproval).toEqual(
+              approval
+            );
+          } else {
+            expect(runtime.lastError.value).toContain(
+              status === 'accepted'
+                ? 'Сервер получил решение'
+                : 'получил ли сервер решение'
+            );
+            expect(runtime.pendingApproval.value).toBeNull();
+            expect(
+              savedHistories
+                .at(-1)
+                ?.some(message => message.pendingToolApproval)
+            ).toBe(false);
+            expect(savedHistories.at(-1)?.at(-1)?.content).toBe(
+              runtime.lastError.value
+            );
+          }
+
+          runtime.dispose();
+          approvalStatus = 'pending';
+          const reopened = useMastra({ agentId: 'test-agent', chatId: 'chat' });
+          runtimes.push(reopened);
+          await reopened.waitForHistory();
+
+          expect(reopened.pendingApproval.value).toEqual(
+            status === 'accepted' ? null : approval
+          );
+          expect(checkApproval).toHaveBeenCalledTimes(
+            status === 'unknown' ? 2 : 1
+          );
+          expect(request).toHaveBeenCalledTimes(2);
+        } finally {
+          request.mockRestore();
+        }
+      });
+    }
+  }
+
+  for (const failure of ['offline', 'empty', 'busy'] as const) {
+    test(`после отправки решения при сбое ${failure} повторно проверяет только статус`, async (): Promise<void> => {
+      const request = spyOn(globalThis, 'fetch');
+
+      if (failure === 'offline')
+        request.mockRejectedValueOnce(new TypeError('offline'));
+      else if (failure === 'busy')
+        request.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      else {
+        const stream = createControlledStream();
+
+        stream.push({ type: 'finish' });
+        stream.close();
+        request.mockResolvedValueOnce(stream.response);
+      }
+
+      const runtime = useMastra({ agentId: 'test-agent', chatId: 'chat' });
+      runtimes.push(runtime);
+      await runtime.waitForHistory();
+      const approval = {
+        runId: 'run',
+        toolCallId: 'tool',
+        toolName: 'create',
+        args: {}
+      };
+
+      runtime.messages.value.push({
+        id: 'approval',
+        requestId: 'original',
+        role: 'assistant',
+        content: 'Сохранить?',
+        pendingToolApproval: approval
+      });
+      runtime.pendingApproval.value = approval;
+
+      try {
+        const result = await runtime.resolveToolApproval('approve');
+
+        expect(request).toHaveBeenCalledTimes(1);
+        expect(result.responseText).toBeNull();
+        expect(runtime.pendingApproval.value).toBeNull();
+        expect(runtime.lastError.value).toContain('получил ли сервер решение');
+        expect(checkApproval).toHaveBeenCalledTimes(1);
+
+        approvalStatus = 'pending';
+        await runtime.recheckApproval();
+
+        expect(runtime.pendingApproval.value).toEqual(approval);
+        expect(runtime.lastError.value).toBeNull();
+        expect(runtime.messages.value).toHaveLength(1);
+        expect(checkApproval).toHaveBeenCalledTimes(2);
+        expect(request).toHaveBeenCalledTimes(1);
+      } finally {
+        request.mockRestore();
+      }
+    });
+  }
+
+  test('после получения заголовков остановка не превращает пустой ответ в успех', async (): Promise<void> => {
+    const stream = createControlledStream();
+    const request = spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(stream.response)
+      .mockResolvedValueOnce(Response.json({ aborted: true }));
+    const runtime = useMastra({ agentId: 'test-agent', chatId: 'chat' });
+    runtimes.push(runtime);
+    await runtime.waitForHistory();
+
+    const approval = {
+      runId: 'run',
+      toolCallId: 'tool',
+      toolName: 'create',
+      args: {}
+    };
+
+    runtime.messages.value.push({
+      id: 'approval',
+      requestId: 'original',
+      role: 'assistant',
+      content: 'Сохранить?',
+      pendingToolApproval: approval
+    });
+    runtime.pendingApproval.value = approval;
+    approvalStatus = 'accepted';
+
+    try {
+      const response = runtime.resolveToolApproval('approve');
+      await waitFor(() => stream.response.body?.locked === true);
+      runtime.stopResponse();
+      await response;
+
+      expect(runtime.pendingApproval.value).toBeNull();
+      expect(runtime.lastError.value).toContain('Сервер получил решение');
+      expect(savedHistories.at(-1)?.at(-1)?.content).toBe(
+        runtime.lastError.value
+      );
+      expect(
+        savedHistories.at(-1)?.some(item => item.pendingToolApproval)
+      ).toBe(false);
+    } finally {
+      request.mockRestore();
+    }
+  });
 
   test('при остановке до ответа на подтверждение не предлагает повторить запись', async (): Promise<void> => {
     const request = spyOn(globalThis, 'fetch')
@@ -570,6 +881,7 @@ describe('useMastra stream lifecycle', () => {
       expect(abort).toHaveBeenCalledTimes(2);
       expect(abort.mock.calls[0][1]?.body).toBe(abort.mock.calls[1][1]?.body);
       expect(streamSignal?.aborted).toBe(true);
+      expect(runtime.wasResponseStopped()).toBe(true);
       expect(runtime.lastError.value).toBeNull();
       expect(runtime.messages.value.map(message => message.role)).toEqual([
         'user'
@@ -577,6 +889,17 @@ describe('useMastra stream lifecycle', () => {
       expect(savedHistories.at(-1)?.map(message => message.role)).toEqual([
         'user'
       ]);
+
+      const next = createControlledStream();
+      streamFactory = () => next.response;
+      next.push({ type: 'text-delta', payload: { text: 'Карточка открыта' } });
+      next.push({ type: 'finish' });
+      next.close();
+
+      await runtime.sendMessage('Покажи деталь');
+
+      expect(runtime.wasResponseStopped()).toBe(false);
+      expect(runtime.messages.value.at(-1)?.content).toBe('Карточка открыта');
     } finally {
       abort.mockRestore();
     }

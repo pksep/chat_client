@@ -373,6 +373,136 @@ test('фоновая доставка сохраняет режим истори
   }
 });
 
+test('в открытом диалоге фоновый результат сохраняет ответ второй вкладки', async ({
+  page,
+  context,
+  isMobile
+}): Promise<void> => {
+  const id = randomUUID();
+  const first = {
+    runId: 'first',
+    completedAt: Date.now() - 2000,
+    text: 'Запрос принят',
+    outcome: 'success'
+  };
+  const next = {
+    runId: 'second',
+    completedAt: Date.now(),
+    text: 'Заготовки готовы',
+    outcome: 'success'
+  };
+  let lastResult = first;
+  const answer = 'Новое сообщение из второго окна';
+
+  await page.route('**/automations', route =>
+    route.fulfill({
+      json: {
+        automations: [
+          {
+            id: 'delivery',
+            title: 'Проверка заготовок',
+            task: 'Проверить остаток',
+            sessionId: id,
+            timezone: 'Europe/Moscow',
+            schedule: 'Ежедневно',
+            status: 'active',
+            lastRunAt: lastResult.completedAt,
+            nextRunAt: Date.now() + 60_000,
+            lastResult,
+            watchResults: [first, lastResult]
+          }
+        ]
+      }
+    })
+  );
+  await page.goto('/ai');
+  if (isMobile) {
+    await page
+      .getByTestId('ChatContainer-ChatContainer-Header-Header-BackButton')
+      .click({ timeout: 60_000 });
+  }
+  await expectChatMenu(page);
+  await page
+    .getByRole('button', { name: /Проверка заготовок/ })
+    .first()
+    .click();
+
+  const messages = page.locator(
+    '.ai-assistant__message .message-content__html'
+  );
+  await expect(messages).toHaveText([first.text], { timeout: 30_000 });
+
+  const second = await context.newPage();
+
+  try {
+    await second.route('**/second-history', route =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><title>История</title>'
+      })
+    );
+    await second.goto('/second-history');
+    const stored = (): Promise<string[]> =>
+      second.evaluate(async id => {
+        const path = '/src/services/useChatDb.ts';
+        const db: typeof import('../src/services/useChatDb') = await import(
+          path
+        );
+
+        return (await db.getChatHistorySnapshot(id)).messages.map(
+          row => row.content
+        );
+      }, id);
+
+    await second.evaluate(
+      async ({ id, answer }) => {
+        const path = '/src/services/useChatDb.ts';
+        const db: typeof import('../src/services/useChatDb') = await import(
+          path
+        );
+        const value = await db.getChatHistorySnapshot(id);
+
+        await db.saveMessages(
+          id,
+          [
+            ...value.messages,
+            {
+              id: 'parallel',
+              role: 'assistant',
+              content: answer,
+              timestamp: Date.now() - 1000
+            }
+          ],
+          value.conversationGeneration,
+          value.conversationProtocol
+        );
+      },
+      { id, answer }
+    );
+    expect(await stored()).toEqual([first.text, answer]);
+
+    lastResult = next;
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect.poll(stored, { timeout: 30_000 }).toContain(next.text);
+
+    const expected = [first.text, answer, next.text];
+
+    expect(await stored()).toEqual(expected);
+    await expect(messages).toHaveText(expected);
+    // То же выполнение с более поздней отметкой доставки.
+    lastResult = { ...next, completedAt: next.completedAt + 500 };
+    const repeated = page.waitForResponse('**/automations');
+
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await repeated;
+    await page.reload();
+    await expect(messages).toHaveText(expected, { timeout: 30_000 });
+    expect(await stored()).toEqual(expected);
+  } finally {
+    await second.close();
+  }
+});
+
 test('наблюдение возвращает изменения за время отсутствия один раз и в правильном порядке', async ({
   page, isMobile
 }): Promise<void> => {

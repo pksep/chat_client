@@ -685,6 +685,115 @@ test.describe('Ссылка на сообщение в чате', () => {
     });
   }
 
+  test('позднее чтение кэша не скрывает найденное сообщение', async ({
+    page
+  }): Promise<void> => {
+    const calls = await readOnce(page);
+    const last = hold();
+    const cache = Array.from({ length: 100 }, (_, i) => ({
+      ...newer,
+      id: 'cached-' + i,
+      createdAt: new Date(Date.parse(newer.createdAt) + i * 1000).toISOString(),
+      text: '<p>Сохранённое сообщение ' + i + '</p>'
+    }));
+
+    await page.route(latestPath, async route => {
+      await last.promise;
+      await route.fulfill({ json: [newer] });
+    });
+    await page.route(
+      /\/src\/services\/useTopicMessagesCache\.ts(?:\?t=\d+)?$/u,
+      route =>
+        route.fulfill({
+          contentType: 'application/javascript',
+          body: `
+          export * from '/src/services/useTopicMessagesCache.ts?late';
+          import { loadCachedTopicMessages as read } from '/src/services/useTopicMessagesCache.ts?late';
+          export async function loadCachedTopicMessages(id, user) {
+            if (id !== ${JSON.stringify(threadId)}) return read(id, user);
+            performance.mark('qa:cache-reading');
+            await new Promise(resolve => window.addEventListener('qa:cache-read', resolve, { once: true }));
+            return ${JSON.stringify(cache)};
+          }
+        `
+        })
+    );
+    try {
+      await openBeforeConnection(page);
+      await page.waitForFunction(
+        () => performance.getEntriesByName('qa:cache-reading').length > 0
+      );
+      await page.evaluate(() =>
+        window.dispatchEvent(new Event('qa-sdk-ready'))
+      );
+      await expectContext(page, calls);
+
+      await page.evaluate(async id => {
+        const mod = '/src/services/useMessages.ts';
+        const {
+          hydrateMessagesFromCache
+        }: typeof import('../src/services/useMessages') = await import(mod);
+        const pending = hydrateMessagesFromCache(id);
+
+        window.dispatchEvent(new Event('qa:cache-read'));
+        await pending;
+        await new Promise<void>(resolve =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        );
+      }, threadId);
+      await expect(source(page)).toBeInViewport({ timeout: 5000 });
+      await expectContext(page, calls);
+    } finally {
+      last.resolve();
+    }
+  });
+
+  test('ссылка из личной переписки открывает старую реплику в избранном', async ({
+    page
+  }): Promise<void> => {
+    const calls = await readOnce(page);
+    const favorite = {
+      id: threadId,
+      type: 'DM',
+      name: 'Избранное',
+      isFavorite: true,
+      members: [{ id: 'local-ui-test-user' }],
+      info: { isPin: true }
+    };
+
+    await page.route(latestPath, route => route.fulfill({ json: [newer] }));
+    await page.route('**/topics/' + threadId, route =>
+      route.fulfill({ json: favorite })
+    );
+    await page.route(/\/topics\?[^/]*$/u, route =>
+      route.fulfill({
+        json: { data: [favorite], meta: { totalItems: 1, totalPages: 1 } }
+      })
+    );
+    await openBeforeConnection(page);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async id => {
+            const mod = '/src/composables/useMessageSearch.ts';
+            const {
+              getTopicById
+            }: typeof import('../src/composables/useMessageSearch') =
+              await import(mod);
+
+            return getTopicById(id)?.isFavorite;
+          }, threadId),
+        { timeout: 12_000 }
+      )
+      .toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new Event('qa-sdk-ready')));
+
+    await expect(page).toHaveURL(new RegExp('/favorites/' + threadId + '$'), {
+      timeout: 15_000
+    });
+    await expectContext(page, calls);
+  });
+
   test('позднее подключение, прокрутка после постановки перехода в очередь', async ({
     page,
     isMobile

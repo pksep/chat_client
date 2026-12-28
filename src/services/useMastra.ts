@@ -9,11 +9,13 @@ import {
 import { ref, watch, type Ref } from 'vue';
 import { observeAiSubmission, type AiSubmissionObserver } from './aiSubmission';
 import {
+  appendChatMessages,
   saveMessages as saveChatMessages,
   getChatHistorySnapshot
 } from './useChatDb';
 import {
   fetchAiConversationState,
+  fetchAiApprovalStatus,
   initializeAiConversation,
   fetchAiConversationTranscript,
   setAiConversationMessagePin,
@@ -101,10 +103,48 @@ interface UseMastraOptions {
 interface ToolApprovalRequestError extends Error {
   status: number;
   stale: boolean;
+  code?: string;
 }
 
 const AI_STREAM_UI_FLUSH_MS = 50;
 const AI_STREAM_SAVE_DEBOUNCE_MS = 250;
+
+/** Новые записи с диска без повторов и без восстановления удалённых данных. */
+const unseenMessages = (local: Message[], stored: Message[]): Message[] => {
+  if (!stored.length) return [];
+
+  const ids = new Set(local.map(message => message.id));
+  const sources = new Set(local.map(message => message.sourceId));
+
+  return stored.filter(message => {
+    if (message.sourceId) return !sources.has(message.sourceId);
+    if (message.id) return !ids.has(message.id);
+
+    // У сообщений из старой локальной истории может ещё не быть идентификатора.
+    return !local.some(
+      item =>
+        item.role === message.role &&
+        item.timestamp === message.timestamp &&
+        item.content === message.content
+    );
+  });
+};
+
+/** Оставляем незаконченный ответ и его локальные файлы на месте. */
+const mergeDeliveredHistory = (
+  local: Message[],
+  stored: Message[]
+): Message[] => {
+  const added = unseenMessages(local, stored);
+
+  if (!added.length) return local;
+
+  const streaming = local.findIndex(message => message.loading);
+
+  if (streaming < 0) return [...local, ...added];
+
+  return [...local.slice(0, streaming), ...added, ...local.slice(streaming)];
+};
 
 const useMastra = (options?: UseMastraOptions | false) => {
   if (!options) {
@@ -123,7 +163,9 @@ const useMastra = (options?: UseMastraOptions | false) => {
       deleteConversation: async () => {},
       dispose: () => {},
       stopResponse: () => {},
+      wasResponseStopped: (): boolean => false,
       waitForHistory: async () => {},
+      recheckApproval: async (): Promise<void> => {},
       toggleMessagePin: async () => {},
       deleteMessages: async () => {},
       editMessageAndResend: async () => {},
@@ -176,10 +218,23 @@ const useMastra = (options?: UseMastraOptions | false) => {
         identity: string;
       }
     | undefined;
-  const saveMessages = (id: string, history: Message[]) => {
-    if (!historySnapshotLoaded)
-      return Promise.reject(new Error(historyLoadError));
-    const persistedHistory = history.flatMap(message => {
+  let pendingDelivery: Promise<Message[]> | undefined;
+
+  const saveMessages = async (
+    id: string,
+    history: Message[]
+  ): Promise<void> => {
+    if (!historySnapshotLoaded) throw new Error(historyLoadError);
+
+    const version = historyVersion;
+    // Снимок, подготовленный при доставке, не должен затереть её следующей записью.
+    const added = pendingDelivery ? await pendingDelivery.catch(() => []) : [];
+
+    if (disposed || version !== historyVersion) return;
+
+    const combined = mergeDeliveredHistory(history, added);
+
+    const persistedHistory = combined.flatMap(message => {
       if (!message.loading) return [message];
       if (
         !message.content.trim() &&
@@ -205,6 +260,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
   let disposed = false;
   let historyVersion = 0;
   const manualStop = new DOMException('Ответ остановлен', 'AbortError');
+  let responseStopped = false;
   let activeResponse:
     | {
         messageId: string;
@@ -388,7 +444,9 @@ const useMastra = (options?: UseMastraOptions | false) => {
 
   const clearStoredPendingApproval = (approval: PendingToolApproval): void => {
     const messageIndex = messages.value.findLastIndex(
-      message => message.pendingToolApproval?.toolCallId === approval.toolCallId
+      message =>
+        message.pendingToolApproval?.toolCallId === approval.toolCallId &&
+        message.pendingToolApproval?.runId === approval.runId
     );
     if (messageIndex < 0) return;
 
@@ -598,6 +656,8 @@ const useMastra = (options?: UseMastraOptions | false) => {
       Object.assign(error, {
         status: response.status,
         stale,
+        code:
+          typeof parsedBody?.code === 'string' ? parsedBody.code : undefined,
         body: parsedBody
       });
       throw error;
@@ -722,7 +782,9 @@ const useMastra = (options?: UseMastraOptions | false) => {
       activeAttachments = nextAttachments!;
       pendingApproval.value = findPendingToolApproval(messages.value);
     }
-    if (chatId) await saveMessages(chatId, messages.value);
+    if (chatId && (changed || snapshot))
+      await saveMessages(chatId, messages.value);
+
     return changed;
   };
 
@@ -808,6 +870,108 @@ const useMastra = (options?: UseMastraOptions | false) => {
     }
   };
 
+  const approvalWarning = (
+    decision: 'approve' | 'decline',
+    received: boolean
+  ): string => {
+    if (decision === 'decline') {
+      return received
+        ? 'Сервер получил решение. Отмена действия не подтверждена. Проверьте результат в СЭП.'
+        : 'Не удалось проверить, получил ли сервер решение об отмене. Проверьте результат в СЭП.';
+    }
+
+    const receipt = received
+      ? 'Сервер получил решение. Результат не подтверждён.'
+      : 'Не удалось проверить, получил ли сервер решение.';
+
+    return `${receipt} Остановка ответа не отменяет действие. Проверьте результат в СЭП.`;
+  };
+
+  // При обрыве связи можно проверить исходный запрос, но нельзя отправить решение ещё раз.
+  const verifyStoppedApproval = async (reply: Message): Promise<void> => {
+    const check = reply.approvalCheck;
+    const { requestId } = reply;
+
+    if (
+      !chatId ||
+      disposed ||
+      localWorkspace ||
+      !check ||
+      !requestId ||
+      conversationProtocol !== 0 ||
+      conversationDeleted ||
+      pendingApproval.value
+    )
+      return;
+
+    const version = historyVersion;
+    const { runId, toolCallId } = check.approval;
+    const status = await fetchAiApprovalStatus(baseUrl, chatId, {
+      generation: conversationGeneration ?? 0,
+      requestId,
+      runId,
+      toolCallId
+    }).catch(() => 'unknown');
+
+    if (
+      disposed ||
+      version !== historyVersion ||
+      pendingApproval.value ||
+      messages.value.findLast(item => !item.sourceId)?.id !== reply.id
+    )
+      return;
+
+    const prompt = messages.value.find(
+      message =>
+        message.id === check.promptId &&
+        message.role === 'assistant' &&
+        message.requestId === requestId
+    );
+
+    if (status === 'pending' && prompt) {
+      messages.value = messages.value
+        .filter(item => item.id !== reply.id)
+        .map(item =>
+          item.id === prompt.id
+            ? { ...item, pendingToolApproval: check.approval }
+            : item
+        );
+      pendingApproval.value = check.approval;
+      lastError.value = null;
+    } else {
+      const received = status === 'accepted';
+      const content = received
+        ? approvalWarning(check.decision, true)
+        : reply.content;
+
+      lastError.value = content;
+      messages.value = messages.value.map(item =>
+        item.id === reply.id
+          ? { ...item, content, approvalCheck: received ? undefined : check }
+          : item
+      );
+    }
+
+    if (!activeResponse && status !== 'unknown')
+      await saveMessages(chatId, messages.value);
+  };
+
+  const recheckApproval = async (): Promise<void> => {
+    if (activeResponse || historyBusy.value || disposed) return;
+
+    const reply = messages.value.findLast(item => !item.sourceId);
+
+    if (!reply?.approvalCheck) return;
+
+    historyBusy.value = true;
+
+    try {
+      await verifyStoppedApproval(reply);
+    } finally {
+      historyBusy.value = false;
+    }
+  };
+
   const synchronizeConversation = async (
     purpose: 'read' | 'submit' = 'read'
   ): Promise<boolean> => {
@@ -858,6 +1022,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
 
   if (chatId) {
     initializationPromise = synchronizeConversation()
+      .then(recheckApproval)
       .then(() => {
         isInitializing.value = false;
         if (!disposed && !conversationDeleted)
@@ -1109,16 +1274,20 @@ const useMastra = (options?: UseMastraOptions | false) => {
       }
     }
 
+    const decisionApproval = approvalDecision ? pendingApproval.value : null;
+    const approvalPrompt = decisionApproval
+      ? messages.value.findLast(
+          message =>
+            message.pendingToolApproval?.toolCallId ===
+              decisionApproval.toolCallId &&
+            message.pendingToolApproval?.runId === decisionApproval.runId
+        )
+      : undefined;
+
     const assistantMessage: Message = {
       id: generateUUID(),
       requestId:
-        (pendingApproval.value && approvalDecision
-          ? messages.value.findLast(
-              message =>
-                message.pendingToolApproval?.toolCallId ===
-                pendingApproval.value?.toolCallId
-            )?.requestId
-          : undefined) ??
+        approvalPrompt?.requestId ??
         aiMessageRequestId(
           messages.value.findLast(message => message.role === 'user')
         ),
@@ -1127,6 +1296,24 @@ const useMastra = (options?: UseMastraOptions | false) => {
       loading: true,
       timestamp: Date.now()
     };
+    const checkpoint: Message | undefined =
+      decisionApproval &&
+      approvalDecision &&
+      approvalPrompt?.id &&
+      approvalPrompt.requestId &&
+      conversationProtocol === 0 &&
+      !localWorkspace
+        ? {
+            ...assistantMessage,
+            loading: false,
+            content: approvalWarning(approvalDecision, false),
+            approvalCheck: {
+              promptId: approvalPrompt.id,
+              approval: decisionApproval,
+              decision: approvalDecision
+            }
+          }
+        : undefined;
     const streamLifecycle = createMastraStreamLifecycle(abortSignal);
     let cancelGeneration: (() => Promise<boolean>) | undefined;
     let stopRequest: Promise<boolean> | undefined;
@@ -1138,10 +1325,12 @@ const useMastra = (options?: UseMastraOptions | false) => {
       stop(): void {
         if (streamLifecycle.controller.signal.aborted) return;
 
+        responseStopped = true;
         stopRequest = cancelGeneration?.().catch(() => false);
         streamLifecycle.controller.abort(manualStop);
       }
     };
+    responseStopped = false;
     activeResponse = run;
     const responseIndex = () =>
       !disposed && activeResponse === run
@@ -1295,6 +1484,22 @@ const useMastra = (options?: UseMastraOptions | false) => {
 
       if (pendingApproval.value && approvalDecision) {
         const approval = pendingApproval.value;
+
+        // Перезагрузка во время отправки должна начать со сверки, а не со старой кнопки.
+        if (checkpoint) {
+          const snapshot = messages.value.map(item => {
+            if (item.id === run.messageId) return checkpoint;
+            if (item.id === approvalPrompt?.id)
+              return { ...item, pendingToolApproval: undefined };
+
+            return item;
+          });
+
+          await saveMessages(chatId, snapshot);
+          if (!isCurrentResponse()) return;
+          run.controller.signal.throwIfAborted();
+        }
+
         pendingApproval.value = null;
 
         try {
@@ -1327,7 +1532,25 @@ const useMastra = (options?: UseMastraOptions | false) => {
             approvalError as Partial<ToolApprovalRequestError>;
 
           if (!requestError.stale) {
-            pendingApproval.value = approval;
+            if (
+              requestError.code === 'AI_REQUEST_ALREADY_ACCEPTED' ||
+              requestError.code === 'AI_REQUEST_CONFLICT'
+            ) {
+              clearStoredPendingApproval(approval);
+            } else if (
+              checkpoint &&
+              (!requestError.status ||
+                requestError.status === 408 ||
+                requestError.status >= 500)
+            ) {
+              clearStoredPendingApproval(approval);
+              await verifyStoppedApproval(checkpoint);
+
+              return;
+            } else {
+              pendingApproval.value = approval;
+            }
+
             throw approvalError;
           }
 
@@ -1595,6 +1818,12 @@ const useMastra = (options?: UseMastraOptions | false) => {
         !completedMessage.actionTask &&
         !pendingApproval.value
       ) {
+        if (approvalSent && checkpoint) {
+          await verifyStoppedApproval(checkpoint);
+
+          return;
+        }
+
         if (conversationProtocol !== 1)
           throw new Error(
             'ИИ не вернул результат. Попробуйте повторить запрос.'
@@ -1611,32 +1840,52 @@ const useMastra = (options?: UseMastraOptions | false) => {
         const stopped = await stopRequest;
         if (!isCurrentResponse()) return;
 
-        if (stopped === false || (approvalSent && !stopped)) {
-          lastError.value =
-            'Вывод остановлен. Сервер не подтвердил остановку ответа.';
-        }
-
-        if (approvalSent && approvalDecision === 'approve') {
-          const notice =
-            'Остановка ответа не отменяет подтверждённое действие. Проверьте результат.';
-          if (stopped) options.onApprovalStopped?.(notice);
-          else
-            lastError.value = [lastError.value, notice]
-              .filter(Boolean)
-              .join(' ');
-        }
+        const stopError =
+          stopped === false || (approvalSent && !stopped)
+            ? 'Вывод остановлен. Сервер не подтвердил остановку ответа.'
+            : null;
 
         const index = responseIndex();
         const message = messages.value[index];
-
-        if (
+        const empty =
           message &&
           !message.content.trim() &&
+          !message.pendingToolApproval &&
           !message.actionTask &&
           !message.productionActivity &&
           !message.projectFiles?.length &&
-          !message.outputAttachments?.length
-        ) {
+          !message.outputAttachments?.length;
+
+        if (empty && approvalSent && approvalDecision) {
+          // Подтверждение остановки относится к ответу, а не к выполнению операции.
+          const content = [stopError, approvalWarning(approvalDecision, false)]
+            .filter(Boolean)
+            .join(' ');
+
+          if (checkpoint) {
+            await verifyStoppedApproval({ ...checkpoint, content });
+
+            return;
+          }
+
+          lastError.value = content;
+          if (conversationProtocol === 0) {
+            messages.value[index] = { ...message, content };
+
+            return;
+          }
+        } else {
+          lastError.value = stopError;
+          if (approvalSent && approvalDecision === 'approve') {
+            const notice =
+              'Остановка ответа не отменяет подтверждённое действие. Проверьте результат.';
+            if (stopped) options.onApprovalStopped?.(notice);
+            else
+              lastError.value = [stopError, notice].filter(Boolean).join(' ');
+          }
+        }
+
+        if (empty) {
           messages.value = messages.value.filter(
             item => item.id !== run.messageId
           );
@@ -1708,7 +1957,14 @@ const useMastra = (options?: UseMastraOptions | false) => {
       }
       await streamSavePromise;
       try {
-        if (isCurrentResponse() && chatId) {
+        if (
+          chatId &&
+          submissionSaved &&
+          !disposed &&
+          activeResponse === run &&
+          run.historyVersion === historyVersion &&
+          (isCurrentResponse() || approvalDecision)
+        ) {
           await saveMessages(chatId, messages.value);
         }
         if (isCurrentResponse()) {
@@ -2099,24 +2355,55 @@ const useMastra = (options?: UseMastraOptions | false) => {
     await initializationPromise;
     await loadHistorySnapshot();
     if (disposed || !current()) return 0;
-    const newMessages = undeliveredMessages(messages.value, incoming);
-    if (!newMessages.length) return 0;
 
-    messages.value = [...messages.value, ...newMessages];
+    const key = options.localHistoryKey ?? chatId;
+    const generation = conversationGeneration ?? 0;
+    const version = historyVersion;
+    const initial = [...messages.value];
+    let added = 0;
 
-    try {
-      await saveMessages(chatId, messages.value);
-    } catch (error) {
-      // Снимаем только доставку этого запуска. За время записи мог прийти новый ввод.
-      const pending = new Set(newMessages.map(message => message.sourceId));
-      messages.value = messages.value.filter(
-        message => !pending.has(message.sourceId)
+    const deliver = async (): Promise<Message[]> => {
+      added = await appendChatMessages(
+        key,
+        incoming,
+        generation,
+        undeliveredMessages
       );
 
-      throw error;
-    }
+      const snapshot = await getChatHistorySnapshot(key);
 
-    return newMessages.length;
+      if (
+        disposed ||
+        version !== historyVersion ||
+        !current() ||
+        (snapshot.conversationGeneration ?? 0) !== generation
+      ) {
+        added = 0;
+
+        return [];
+      }
+
+      // Ввод, закрепление или удаление во время записи сохраняют приоритет.
+      const extra = unseenMessages(initial, snapshot.messages).map(message => ({
+        ...message,
+        id: message.id || generateUUID()
+      }));
+
+      messages.value = mergeDeliveredHistory(messages.value, extra);
+
+      return extra;
+    };
+
+    const delivery = deliver();
+    pendingDelivery = delivery;
+
+    try {
+      await delivery;
+
+      return added;
+    } finally {
+      if (pendingDelivery === delivery) pendingDelivery = undefined;
+    }
   };
 
   return {
@@ -2133,7 +2420,9 @@ const useMastra = (options?: UseMastraOptions | false) => {
     deleteConversation,
     dispose,
     stopResponse: (): void => activeResponse?.stop(),
+    wasResponseStopped: (): boolean => responseStopped,
     waitForHistory: (): Promise<void> => initializationPromise,
+    recheckApproval,
     toggleMessagePin,
     deleteMessages,
     editMessageAndResend,
