@@ -520,55 +520,57 @@ test.describe('Ссылка на сообщение в чате', () => {
     await expect(editor(page)).toHaveText('Проверить ещё один вопрос');
   });
 
-  for (const action of [
-    'ждём',
-    'уходим',
-    'прокручиваем историю',
-    'прокручиваем во время загрузки'
-  ]) {
-    test(`таймаут подключения к сообщению, ${action}`, async ({
-      page,
-      isMobile
-    }): Promise<void> => {
-      const calls = await readOnce(page);
-      await page.route(/\/src\/services\/useChat\.ts(?:\?t=\d+)?$/u, route =>
-        route.fulfill({
-          contentType: 'application/javascript',
-          body: `
-              export * from '/src/services/useChat.ts?delayed';
-              import { getChatSDK } from '/src/services/useChat.ts?delayed';
-              export const waitForChatSDK = async () => null;
-              export function onChatSDKReady(ready) {
-                const resume = () => ready(getChatSDK());
-                window.addEventListener('qa-sdk-ready', resume, { once: true });
-                performance.mark('qa:waiting-for-sdk');
-                return () => window.removeEventListener('qa-sdk-ready', resume);
-              }
-            `
-        })
-      );
-      await page.goto(path);
-      await page.waitForFunction(
-        () => performance.getEntriesByName('qa:waiting-for-sdk').length > 0
-      );
-      await expect(page.getByText('Исходное сообщение недоступно.')).toHaveCount(
-        0
-      );
-      expect(calls()).toBe(0);
+  const openBeforeConnection = async (page: Page): Promise<void> => {
+    await page.route(/\/src\/services\/useChat\.ts(?:\?t=\d+)?$/u, route =>
+      route.fulfill({
+        contentType: 'application/javascript',
+        body: `
+            export * from '/src/services/useChat.ts?delayed';
+            import { getChatSDK } from '/src/services/useChat.ts?delayed';
+            export const waitForChatSDK = async () => null;
+            export function onChatSDKReady(ready) {
+              const resume = () => ready(getChatSDK());
+              window.addEventListener('qa-sdk-ready', resume, { once: true });
+              performance.mark('qa:waiting-for-sdk');
+              return () => window.removeEventListener('qa-sdk-ready', resume);
+            }
+          `
+      })
+    );
+    await page.goto(path);
+    await page.waitForFunction(
+      () => performance.getEntriesByName('qa:waiting-for-sdk').length > 0
+    );
+  };
 
-      const scroll = async (): Promise<void> => {
-        // Окно начального позиционирования уже истекло.
-        const list = page.locator(
-          '[data-testid$="-MessageList-UserMessagesWrapper"]:visible'
-        );
-        await expect(list).toBeVisible();
-        await page.waitForFunction(
-          () =>
-            performance.now() -
-              performance.getEntriesByName('qa:waiting-for-sdk')[0].startTime >
-            2500
-        );
-        await list.evaluate((element, mobile) => {
+  const latestPath = '**/messages/topic/' + threadId + '*';
+  const newer = {
+    ...message,
+    id: '656b6385-5073-4296-a336-4013364745cf',
+    text: '<p>Сообщение с последней страницы.</p>',
+    createdAt: '2026-07-03T11:40:00.000Z'
+  };
+
+  const scrollHistory = async (
+    page: Page,
+    isMobile: boolean,
+    queued = false
+  ): Promise<void> => {
+    const list = page.locator(
+      '[data-testid$="-MessageList-UserMessagesWrapper"]:visible'
+    );
+    await expect(list).toBeVisible();
+    // Окно начального позиционирования уже истекло.
+    await page.waitForFunction(
+      () =>
+        performance.now() -
+          performance.getEntriesByName('qa:waiting-for-sdk')[0].startTime >
+        2500
+    );
+
+    await list.evaluate(
+      (element, { mobile, onQueue }) => {
+        const scrollNow = (): void => {
           const gesture = mobile
             ? new TouchEvent('touchmove', {
                 bubbles: true,
@@ -579,47 +581,213 @@ test.describe('Ссылка на сообщение в чате', () => {
             : new WheelEvent('wheel', { deltaY: -300, bubbles: true });
 
           element.dispatchEvent(gesture);
-        }, isMobile);
-      };
+        };
 
-      if (action === 'прокручиваем историю') await scroll();
-      if (action === 'прокручиваем во время загрузки') {
-        await page.route('**/messages/' + messageId + '/around*', async route => {
-          await scroll();
-          await route.fallback();
+        if (!onQueue) return scrollNow();
+
+        return new Promise<void>(resolve => {
+          window.addEventListener(
+            'qa-queued',
+            () => {
+              scrollNow();
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => resolve())
+              );
+            },
+            { once: true }
+          );
+          window.dispatchEvent(new Event('qa-sdk-ready'));
         });
+      },
+      { mobile: isMobile, onQueue: queued }
+    );
+  };
+
+  test('позднее подключение, отказ по ссылке не блокирует повтор загрузки истории', async ({
+    page
+  }): Promise<void> => {
+    let attempts = 0;
+    const resume = hold();
+    const failed = page.waitForResponse(latestPath);
+
+    await page.route('**/messages/' + messageId + '/around*', route =>
+      route.fulfill({ status: 403, body: '' })
+    );
+    await page.route(latestPath, async route => {
+      if (++attempts === 1) {
+        await route.fulfill({ status: 503, body: '' });
+        return;
       }
-      if (action === 'уходим') {
+
+      await resume.promise;
+      await route.fulfill({ json: [newer] });
+    });
+    await openBeforeConnection(page);
+    await (await failed).finished();
+
+    try {
+      await page.evaluate(() =>
+        window.dispatchEvent(new Event('qa-sdk-ready'))
+      );
+      await expect(
+        page.getByText('Исходное сообщение недоступно.').first()
+      ).toBeVisible();
+    } finally {
+      resume.resolve();
+    }
+
+    await expect(
+      page.getByText('Сообщение с последней страницы.').first()
+    ).toBeVisible({ timeout: 20_000 });
+    await expect(source(page)).toHaveCount(0);
+    expect(attempts).toBeGreaterThan(1);
+  });
+
+  for (const state of ['недоступна', 'задерживается']) {
+    test(`позднее подключение, последняя страница ${state}`, async ({
+      page
+    }): Promise<void> => {
+      const calls = await readOnce(page);
+      const last = hold();
+      const requested = page.waitForRequest(latestPath);
+      const response = page.waitForResponse(latestPath);
+
+      await page.route(latestPath, async route => {
+        if (state === 'недоступна') {
+          await route.fulfill({ status: 503, body: '' });
+          return;
+        }
+
+        await last.promise;
+        await route.fulfill({ json: [newer] });
+      });
+      await openBeforeConnection(page);
+      await requested;
+      if (state === 'недоступна') await (await response).finished();
+
+      try {
+        await page.evaluate(() =>
+          window.dispatchEvent(new Event('qa-sdk-ready'))
+        );
+        await expectContext(page, calls);
+      } finally {
+        last.resolve();
+        await (await response).finished();
+      }
+
+      await page.evaluate(
+        () =>
+          new Promise<void>(resolve =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          )
+      );
+      await expectContext(page, calls);
+    });
+  }
+
+  test('позднее подключение, прокрутка после постановки перехода в очередь', async ({
+    page,
+    isMobile
+  }): Promise<void> => {
+    const calls = await readOnce(page);
+
+    // Имитируем жест точно между проверкой ссылки и первой отрисовкой перехода.
+    await page.route(
+      /\/src\/composables\/useMessageSearch\.ts(?:\?t=\d+)?$/u,
+      route =>
+        route.fulfill({
+          contentType: 'application/javascript',
+          body: `
+          export * from '/src/composables/useMessageSearch.ts?queue';
+          import { navigateToSearchResult as enqueue } from '/src/composables/useMessageSearch.ts?queue';
+          export function navigateToSearchResult(result) {
+            enqueue(result);
+            window.dispatchEvent(new Event('qa-queued'));
+          }
+        `
+        })
+    );
+    await page.route(latestPath, route => route.fulfill({ json: [newer] }));
+    await openBeforeConnection(page);
+    const current = page.getByText('Сообщение с последней страницы.').first();
+    await expect(current).toBeVisible({ timeout: 20_000 });
+
+    await scrollHistory(page, isMobile, true);
+
+    expect(calls()).toBe(1);
+    await expect(source(page)).toHaveCount(0);
+    await expect(current).toBeInViewport();
+  });
+
+  for (const action of [
+    'ждём',
+    'уходим',
+    'уходим во время загрузки',
+    'прокручиваем историю',
+    'прокручиваем во время загрузки'
+  ]) {
+    test(`таймаут подключения к сообщению, ${action}`, async ({
+      page,
+      isMobile
+    }): Promise<void> => {
+      const calls = await readOnce(page);
+      await openBeforeConnection(page);
+      await expect(
+        page.getByText('Исходное сообщение недоступно.')
+      ).toHaveCount(0);
+      expect(calls()).toBe(0);
+
+      const leave = async (): Promise<void> => {
         await page.evaluate(async id => {
           const navigation = '/src/composables/navigation/index.ts';
           (await import(navigation)).navigateToAI(id);
         }, first);
         await expect(editor(page)).toBeVisible();
-      }
-      const pendingReply =
-        action === 'прокручиваем во время загрузки'
-          ? page.waitForResponse('**/messages/' + messageId + '/around*')
-          : undefined;
+      };
 
-      await page.evaluate(() => window.dispatchEvent(new Event('qa-sdk-ready')));
+      if (action === 'прокручиваем историю')
+        await scrollHistory(page, isMobile);
+      if (action === 'уходим') await leave();
+
+      const duringLoad = action.endsWith('во время загрузки');
+      if (duringLoad) {
+        await page.route(
+          '**/messages/' + messageId + '/around*',
+          async route => {
+            if (action.startsWith('уходим')) await leave();
+            else await scrollHistory(page, isMobile);
+
+            await route.fallback();
+          }
+        );
+      }
+      const pendingReply = duringLoad
+        ? page.waitForResponse('**/messages/' + messageId + '/around*')
+        : undefined;
+
+      await page.evaluate(() =>
+        window.dispatchEvent(new Event('qa-sdk-ready'))
+      );
       if (action === 'ждём') {
         await expectContext(page, calls);
       } else {
-        if (action === 'уходим') {
-          await expect(page).toHaveURL(new RegExp('/ai/' + first + '$'));
-        } else {
-          if (pendingReply) await (await pendingReply).finished();
-          await page.evaluate(
-            () =>
-              new Promise<void>(resolve =>
-                requestAnimationFrame(() =>
-                  requestAnimationFrame(() => resolve())
-                )
+        if (pendingReply) await (await pendingReply).finished();
+        await page.evaluate(
+          () =>
+            new Promise<void>(resolve =>
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => resolve())
               )
-          );
-          await expect(source(page)).toHaveCount(0);
+            )
+        );
+
+        if (action.startsWith('уходим')) {
+          await expect(page).toHaveURL(new RegExp('/ai/' + first + '$'));
+          await expect(editor(page)).toBeVisible();
         }
-        expect(calls()).toBe(action === 'прокручиваем во время загрузки' ? 1 : 0);
+
+        await expect(source(page)).toHaveCount(0);
+        expect(calls()).toBe(duringLoad ? 1 : 0);
       }
     });
   }

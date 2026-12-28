@@ -1536,6 +1536,7 @@ export const fetchMessagesForTopic = async (
     skipShadowSnapshot?: boolean;
     allowStaleFallback?: boolean;
     onNetworkApplied?: () => void;
+    shouldApplyPage?: () => boolean;
     maxAgeMs?: number;
   }
 ): Promise<IMessage[]> => {
@@ -1860,6 +1861,10 @@ export const fetchMessagesForTopic = async (
           }),
       opts
     );
+    // Поздний ответ последней страницы уже не должен вытеснять контекст ссылки.
+    if (opts?.shouldApplyPage && !opts.shouldApplyPage())
+      return reportHistoryResult('discarded-navigation-changed', []);
+
     let messages = networkMessages;
     if (initialRead) {
       const networkTail = networkMessages.reduce<IMessage | undefined>(
@@ -2065,6 +2070,7 @@ export const fetchAroundMessage = async (
   opts?: {
     updateVisible?: boolean;
     forceNetwork?: boolean;
+    canNavigate?: () => boolean;
     getLinkedContext?: () => IMessage[] | undefined;
   }
 ): Promise<IMessage[]> => {
@@ -2072,6 +2078,7 @@ export const fetchAroundMessage = async (
     if (!messageId) return;
 
     await ensureShadowLoadedRangesLoaded(topicId);
+    if (opts?.canNavigate && !opts.canNavigate()) return [];
 
     if (
       isShadowSyncEnabled() &&
@@ -2093,6 +2100,8 @@ export const fetchAroundMessage = async (
           topicId,
           shadowMessages
         );
+
+        if (opts?.canNavigate && !opts.canNavigate()) return [];
 
         void recordShadowChatEvent({
           topicId,
@@ -2124,8 +2133,11 @@ export const fetchAroundMessage = async (
 
     if (!sdk) return;
 
-    const messages =
-      opts?.getLinkedContext?.() ?? (await sdk.getAroundMessage(messageId));
+    const messages = opts?.getLinkedContext
+      ? opts.getLinkedContext()
+      : await sdk.getAroundMessage(messageId);
+
+    if (!messages || (opts?.canNavigate && !opts.canNavigate())) return [];
 
     void recordShadowChatEvent({
       topicId,

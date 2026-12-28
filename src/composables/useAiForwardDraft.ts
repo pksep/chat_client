@@ -163,13 +163,12 @@ export async function openForwardOrigin(
         getTopicById(origin.threadId) ??
         (linkedType ? null : await sdk?.getTopicById(origin.threadId));
 
-      if (
-        !canNavigate() ||
-        scope !== currentHistoryScope() ||
-        from !== window.location.href ||
-        (received && sdk !== getChatSDK())
-      )
-        return;
+      const isCurrent = (): boolean =>
+        canNavigate() &&
+        scope === currentHistoryScope() &&
+        (!received || sdk === getChatSDK());
+
+      if (!isCurrent() || from !== window.location.href) return;
       if (topic ? topic.id !== origin.threadId : !linkedType) throw new Error();
 
       navigateToSearchResult({
@@ -178,13 +177,11 @@ export async function openForwardOrigin(
         message,
         topic,
         linkedType,
+        canNavigate: linkedType ? isCurrent : undefined,
         // Страница уже прочитана для проверки ссылки. Она нужна только текущему переходу.
         getLinkedContext:
           linkedType && received && scope
-            ? (): IMessage[] | undefined =>
-                scope === currentHistoryScope() && sdk === getChatSDK()
-                  ? received
-                  : undefined
+            ? (): IMessage[] | undefined => (isCurrent() ? received : undefined)
             : undefined,
         previewText: getMessageText(message),
         createdAt: message.createdAt
