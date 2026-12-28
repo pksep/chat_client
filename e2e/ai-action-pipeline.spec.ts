@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixtures/ai-history';
+import { productionSnapshot, productionTask } from '../test/fixtures/ai-production';
 import type { AiActionTask } from '../src/services/aiActionTasks';
 
 test.use({ dismissDesktopInstall: true });
@@ -633,6 +634,160 @@ for (const theme of ['theme-light', 'theme-dark']) {
       path: info.outputPath('pipeline-completed.png'),
       fullPage: true
     });
+  });
+}
+
+for (const kind of [
+  'незавершённый ответ',
+  'задача',
+  'карточка без текста',
+  'нет результата'
+]) {
+  test(`пустой поток с серверной историей, ${kind}`, async ({
+    page
+  }): Promise<void> => {
+    const sessionId = 'qa-result-' + Date.now();
+    const complete = 'Выполнено 3 из 3. Деталь создана, оба файла прикреплены.';
+    const input = 'Проверить состояние заказа';
+    let requestId = '';
+    let polls = 0;
+    let reported = false;
+    let whileChecking: string | undefined;
+    const plan = makePlan('before-request');
+    const active = (): Promise<string | undefined> =>
+      page.evaluate(id => {
+        const saved: { activities?: { sessionId: string; status: string }[] } =
+          JSON.parse(localStorage.getItem('sep:chat:ai-assistant:v1') || '{}');
+
+        return saved.activities?.find(item => item.sessionId === id)?.status;
+      }, sessionId);
+
+    await prepare(page, sessionId);
+    await page.route('**/action-tasks/**', route => {
+      polls++;
+      if (!reported || kind !== 'задача')
+        return route.fulfill({ json: { tasks: [] } });
+
+      return route.fulfill({
+        json: {
+          tasks: [
+            {
+              ...plan,
+              approved: true,
+              version: 2,
+              requestId,
+              status: 'completed',
+              summary: complete,
+              completed: 3,
+              steps: plan.steps.map(step => ({ ...step, status: 'completed' }))
+            }
+          ]
+        }
+      });
+    });
+    await page.route('**/conversations/**', async route => {
+      if (!new URL(route.request().url()).pathname.endsWith('/messages')) {
+        return route.fulfill({
+          json: { generation: 0, deleted: false, protocol: 1 }
+        });
+      }
+
+      if (requestId && !reported) whileChecking = await active();
+      reported = Boolean(requestId);
+      const messages =
+        reported && kind === 'карточка без текста'
+          ? [
+              {
+                id: 'only-card',
+                role: 'assistant',
+                requestId,
+                content: '',
+                timestamp: Date.now(),
+                attachments: [],
+                outputAttachments: [],
+                pendingToolApprovals: [],
+                activity: productionSnapshot('only-card', productionTask, [
+                  'ProductionTask',
+                  'Positions'
+                ])
+              }
+            ]
+          : [];
+      const incompleteMessages =
+        reported && kind === 'незавершённый ответ'
+          ? [{ id: 'incomplete', requestId }]
+          : [];
+      const tasks =
+        reported && kind === 'задача'
+          ? [
+              {
+                ...plan,
+                approved: true,
+                requestId,
+                status: 'running',
+                steps: plan.steps.map((step, index) => ({
+                  ...step,
+                  status: index === 0 ? 'running' : 'pending'
+                }))
+              }
+            ]
+          : [];
+
+      return route.fulfill({
+        json: {
+          protocol: 1,
+          generation: 0,
+          messages,
+          incompleteMessages,
+          tasks,
+          nextCursor: null
+        }
+      });
+    });
+    await page.route('**/api/agents/generalAgent/stream*', route => {
+      requestId = route.request().postDataJSON().requestContext.requestId;
+
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'data: {"type":"finish"}\n\n'
+      });
+    });
+
+    await page.goto('/ai/' + sessionId);
+    // При открытии список пуст. Первый таймер уже завершился и продолжать опрос было нечего.
+    await expect
+      .poll(() => polls, { timeout: 30_000 })
+      .toBeGreaterThanOrEqual(2);
+    await send(page, input);
+    await expect.poll(() => reported).toBe(true);
+
+    if (kind === 'задача') {
+      await expect(page.getByTestId('AI-ActionPipeline-Summary')).toHaveText(
+        complete,
+        { timeout: 10_000 }
+      );
+      await expect.poll(active).toBe('success');
+    } else if (kind === 'незавершённый ответ') {
+      await expect(
+        page
+          .locator('.ai-assistant')
+          .getByText(/Не удалось получить итоговый ответ/)
+      ).toHaveCount(1);
+      await expect.poll(active).toBe('error');
+    } else if (kind === 'карточка без текста') {
+      await expect(page.getByTestId('AI-Production')).toContainText('Корпус');
+      await expect.poll(active).toBe('success');
+    } else {
+      await expect(page.locator('.ai-assistant [role="alert"]')).toContainText(
+        'ИИ не вернул результат'
+      );
+      await expect.poll(active).toBe('error');
+    }
+
+    expect(whileChecking).toBe('running');
+    await expect(page.locator('.ai-assistant__message--user')).toContainText(
+      input
+    );
   });
 }
 

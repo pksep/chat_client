@@ -637,6 +637,29 @@ const useMastra = (options?: UseMastraOptions | false) => {
 
   let confirmedAnswerRequests = new Set<string>();
 
+  /** Предупреждение, добавленное клиентом, не подтверждает ответ сервера. */
+  const confirmedRequests = (
+    snapshot: Awaited<ReturnType<typeof fetchAiConversationTranscript>>
+  ): Set<string> => {
+    const incomplete = new Set(
+      snapshot.incompleteMessages.map(message => message.requestId)
+    );
+
+    return new Set(
+      snapshot.messages
+        .filter(
+          message =>
+            message.role === 'assistant' &&
+            !incomplete.has(message.requestId) &&
+            message.pendingToolApprovals.length === 0 &&
+            (message.content.trim() ||
+              message.outputAttachments.length > 0 ||
+              message.activity)
+        )
+        .map(message => message.requestId)
+    );
+  };
+
   const applyConversationState = async (
     state: AiConversationState,
     snapshot?: Awaited<ReturnType<typeof fetchAiConversationTranscript>>
@@ -694,22 +717,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
       messages.value = [];
     }
     if (snapshot) {
-      const incomplete = new Set(
-        snapshot.incompleteMessages.map(message => message.requestId)
-      );
-      confirmedAnswerRequests = new Set(
-        snapshot.messages
-          .filter(
-            message =>
-              message.role === 'assistant' &&
-              !incomplete.has(message.requestId) &&
-              message.pendingToolApprovals.length === 0 &&
-              (message.content.trim() ||
-                message.outputAttachments.length > 0 ||
-                message.activity)
-          )
-          .map(message => message.requestId)
-      );
+      confirmedAnswerRequests = confirmedRequests(snapshot);
       messages.value = next;
       activeAttachments = nextAttachments!;
       pendingApproval.value = findPendingToolApproval(messages.value);
@@ -718,7 +726,9 @@ const useMastra = (options?: UseMastraOptions | false) => {
     return changed;
   };
 
-  const refreshServerHistory = async () => {
+  const refreshServerHistory = async (waitingFor?: {
+    requestId?: string;
+  }): Promise<void> => {
     if (
       !chatId ||
       disposed ||
@@ -746,9 +756,42 @@ const useMastra = (options?: UseMastraOptions | false) => {
       )
         return;
       const next = createAiConversationView(snapshot, messages.value);
+      confirmedAnswerRequests = confirmedRequests(snapshot);
+
+      if (waitingFor) {
+        const { requestId } = waitingFor;
+        const confirmed =
+          requestId &&
+          (confirmedAnswerRequests.has(requestId) ||
+            snapshot.tasks.some(task => task.requestId === requestId) ||
+            snapshot.messages.some(
+              item =>
+                item.role === 'assistant' &&
+                item.requestId === requestId &&
+                item.pendingToolApprovals.length > 0
+            ));
+
+        if (!confirmed) {
+          lastError.value = snapshot.incompleteMessages.some(
+            item => item.requestId === requestId
+          )
+            ? AI_TOOL_RESULT_UNCONFIRMED
+            : 'ИИ не вернул результат. Попробуйте повторить запрос.';
+        }
+      }
+
       messages.value = next;
       activeAttachments = restoreMessageAttachments(next);
       pendingApproval.value = findPendingToolApproval(next);
+
+      // После пустого потока задача может впервые появиться в истории сервера.
+      if (
+        snapshot.tasks.some(task =>
+          ['running', 'needs_review'].includes(task.status)
+        )
+      )
+        pollActionTasks();
+
       await saveMessages(chatId, next);
     } catch (error) {
       // Завершение старой загрузки не сообщает ошибку новому запросу или очищенному чату.
@@ -1631,8 +1674,16 @@ const useMastra = (options?: UseMastraOptions | false) => {
       clearTimeout(saveDebounceTimer);
       saveDebounceTimer = undefined;
       const assistantMessageIndex = responseIndex();
+      const checkResult = assistantMessageIndex >= 0 && waitingForServerAnswer;
+      const ownsHistoryCheck = checkResult && !historyBusy.value;
       let finalMessage: Message | undefined;
-      if (assistantMessageIndex >= 0 && waitingForServerAnswer) {
+      if (checkResult) {
+        // Снятие индикатора потока ещё не означает успешный ответ.
+        if (ownsHistoryCheck) {
+          historyBusy.value = true;
+          preparationStatus.value = 'Проверяю результат';
+        }
+
         messages.value = messages.value.filter(
           item => item.id !== run.messageId
         );
@@ -1669,30 +1720,13 @@ const useMastra = (options?: UseMastraOptions | false) => {
           activeResponse = undefined;
           if (submissionSaved && conversationProtocol === 1 && !disposed) {
             try {
-              await refreshServerHistory();
-              if (
-                waitingForServerAnswer &&
-                !disposed &&
-                !activeResponse &&
-                run.historyVersion === historyVersion &&
-                !messages.value.some(
-                  item =>
-                    item.role === 'assistant' &&
-                    item.requestId === run.requestId &&
-                    (item.productionActivity ||
-                      item.content.trim() ||
-                      item.outputAttachments?.length ||
-                      item.actionTask)
-                )
-              ) {
-                lastError.value =
-                  'ИИ не вернул результат. Попробуйте повторить запрос.';
-              }
+              await refreshServerHistory(checkResult ? run : undefined);
             } catch (error) {
               if (!disposed) lastError.value = getAiErrorMessage(error);
             }
           }
         }
+        if (ownsHistoryCheck) historyBusy.value = false;
       }
       submission?.respond(
         !disposed && run.historyVersion === historyVersion ? responseText : null
