@@ -302,7 +302,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
   let disposed = false;
   let historyVersion = 0;
   const manualStop = new DOMException('Ответ остановлен', 'AbortError');
-  let responseStopped = false;
+  const responseStopped = ref(false);
   let activeResponse: ActiveResponse | undefined;
 
   const invalidateResponse = () => {
@@ -1367,12 +1367,13 @@ const useMastra = (options?: UseMastraOptions | false) => {
       stop(): void {
         if (streamLifecycle.controller.signal.aborted) return;
 
-        responseStopped = true;
+        responseStopped.value = true;
+        preparationStatus.value = 'Останавливаю ответ';
         stopRequest = cancelGeneration?.().catch(() => false);
         streamLifecycle.controller.abort(manualStop);
       }
     };
-    responseStopped = false;
+    responseStopped.value = false;
     activeResponse = run;
     const responseIndex = () =>
       !disposed && activeResponse === run
@@ -1901,6 +1902,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
             .join(' ');
 
           if (checkpoint) {
+            preparationStatus.value = 'Проверяю, получено ли решение';
             await verifyStoppedApproval({ ...checkpoint, content });
 
             return;
@@ -2526,7 +2528,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
     deleteConversation,
     dispose,
     stopResponse: (): void => activeResponse?.stop(),
-    wasResponseStopped: (): boolean => responseStopped,
+    wasResponseStopped: (): boolean => responseStopped.value,
     waitForHistory: (): Promise<void> => initializationPromise,
     recheckApproval,
     toggleMessagePin,

@@ -735,6 +735,9 @@ describe('useMastra stream lifecycle', () => {
             'approval'
           );
           runtime.stopResponse();
+
+          expect(runtime.preparationStatus.value).toBe('Останавливаю ответ');
+
           const result = await response;
 
           expect(request).toHaveBeenCalledTimes(2);
@@ -1172,6 +1175,8 @@ describe('useMastra stream lifecycle', () => {
 
       await waitFor(() => Boolean(streamSignal));
       runtime.stopResponse();
+
+      expect(runtime.preparationStatus.value).toBe('Останавливаю ответ');
       await sending;
 
       expect(abort).toHaveBeenCalledTimes(2);
@@ -1195,6 +1200,7 @@ describe('useMastra stream lifecycle', () => {
       await runtime.sendMessage('Покажи деталь');
 
       expect(runtime.wasResponseStopped()).toBe(false);
+      expect(runtime.preparationStatus.value).not.toBe('Останавливаю ответ');
       expect(runtime.messages.value.at(-1)?.content).toBe('Карточка открыта');
     } finally {
       abort.mockRestore();

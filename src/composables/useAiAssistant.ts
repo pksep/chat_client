@@ -1439,8 +1439,16 @@ const streamingAnswerId = computed((): string | undefined => {
 const canStopResponse = computed<boolean>(() => {
   if (activeView.value === 'agents') return !!activeAgentChat.value?.running;
 
-  return activeView.value === 'chat' && !!activeRuntime.value?.messages.value.some(
-    message => message.role === 'assistant' && message.loading && !message.actionTask
+  const runtime = activeRuntime.value;
+
+  return (
+    activeView.value === 'chat' &&
+    !!runtime &&
+    !runtime.wasResponseStopped() &&
+    runtime.messages.value.some(
+      message =>
+        message.role === 'assistant' && message.loading && !message.actionTask
+    )
   );
 });
 

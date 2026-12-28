@@ -312,6 +312,10 @@ for (const [interrupt, status] of [
     const toolCallId = 'time-entry-tool-call';
     const attempts: string[] = [];
     const checks: string[] = [];
+    const slowStop =
+      interrupt === 'остановка подтверждения' && status === 'pending';
+    const abortReply = Promise.withResolvers<void>();
+    const statusReply = Promise.withResolvers<void>();
     let release!: () => void;
     const held = new Promise<void>(resolve => {
       release = resolve;
@@ -400,14 +404,19 @@ for (const [interrupt, status] of [
         });
       }
     );
-    await page.route('**/api/agents/generalAgent/threads/abort', route =>
-      route.fulfill(
-        status === 'pending'
-          ? { status: 503, body: '' }
-          : { json: { aborted: true } }
-      )
+    await page.route(
+      '**/api/agents/generalAgent/threads/abort',
+      async route => {
+        if (slowStop) await abortReply.promise;
+
+        return route.fulfill(
+          status === 'pending'
+            ? { status: 503, body: '' }
+            : { json: { aborted: true } }
+        );
+      }
     );
-    await page.route('**/conversations/' + id + '*', route => {
+    await page.route('**/conversations/' + id + '*', async route => {
       const url = new URL(route.request().url());
 
       if (!url.search) return route.fallback();
@@ -420,6 +429,7 @@ for (const [interrupt, status] of [
         generation: '0'
       });
       checks.push(requestId);
+      if (slowStop) await statusReply.promise;
 
       const approvalStatus = checks.length === 1 ? status : 'pending';
 
@@ -463,6 +473,19 @@ for (const [interrupt, status] of [
       } else {
         await stop.click();
         await expect(stop).toHaveCount(0);
+
+        if (slowStop) {
+          const stage = page.locator('.ai-assistant__current-stage:visible');
+
+          await expect(stage).toContainText('Останавливаю ответ');
+          expect(checks).toHaveLength(0);
+          abortReply.resolve();
+
+          await expect(stage).toContainText('Проверяю, получено ли решение');
+          await expect(stop).toHaveCount(0);
+          expect(attempts).toHaveLength(1);
+          statusReply.resolve();
+        }
       }
 
       expect(requestId).toBeTruthy();
@@ -525,6 +548,8 @@ for (const [interrupt, status] of [
       ).toHaveCount(0);
       expect(responses).toBe(1);
     } finally {
+      abortReply.resolve();
+      statusReply.resolve();
       release();
     }
   });
