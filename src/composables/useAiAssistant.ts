@@ -1949,11 +1949,13 @@ const refreshAutomations = (): Promise<void> => {
   const scope = JSON.stringify([owner, baseUrl]);
   if (automationRefresh?.scope === scope) return automationRefresh.promise;
 
-  const current = (): boolean =>
-    automationRefresh?.promise === promise &&
+  const ownsHistory = (): boolean =>
     useChatAccess().access.value.ai &&
     currentHistoryScope() === owner &&
     getConfig().CHAT_MASTRA_URL === baseUrl;
+
+  const current = (): boolean =>
+    automationRefresh?.promise === promise && ownsHistory();
 
   const promise: Promise<void> = afterStartupPaint()
     .then(() => (current() ? fetchAiAutomations() : null))
@@ -1990,7 +1992,12 @@ const refreshAutomations = (): Promise<void> => {
         if (!delivery) continue;
 
         try {
-          await syncAutomationResult(automation, delivery, current);
+          await syncAutomationResult(
+            automation,
+            delivery,
+            current,
+            ownsHistory
+          );
         } catch (error) {
           // Другие расписания всё ещё можно доставить. Это повторим при обновлении.
           console.warn('Failed to save AI automation result:', error);
@@ -2012,7 +2019,8 @@ const refreshAutomations = (): Promise<void> => {
 const syncAutomationResult = async (
   automation: AiAutomationSummary,
   delivery: AutomationDelivery,
-  current: () => boolean
+  current: () => boolean,
+  ownsHistory: () => boolean
 ): Promise<void> => {
   const result = automation.lastResult;
   if (!current() || !result) return;
@@ -2046,7 +2054,11 @@ const syncAutomationResult = async (
 
       const runtime = runtimes.get(sessionId);
       if (runtime) {
-        const count = await runtime.appendExternalMessages(incoming, current);
+        // Сверка после ошибки чтения может завершиться после текущего опроса.
+        const count = await runtime.appendExternalMessages(
+          incoming,
+          () => runtimes.get(sessionId) === runtime && ownsHistory()
+        );
         if (current() && runtimes.get(sessionId) === runtime)
           syncSession(sessionId, runtime);
 

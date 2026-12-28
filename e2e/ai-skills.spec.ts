@@ -373,47 +373,68 @@ test('фоновая доставка сохраняет режим истори
   }
 });
 
-/** Задерживаем чтение после записи, пока второе окно работает с той же базой. */
-async function delayDeliveryRead(page: Page, id: string): Promise<void> {
-  await page.evaluate(key => {
-    const read = IDBObjectStore.prototype.get;
+/** Управляем чтением после записи, пока второе окно работает с той же базой. */
+async function interceptDeliveryRead(
+  page: Page,
+  id: string,
+  abort: boolean
+): Promise<void> {
+  await page.evaluate(
+    ({ key, abort }) => {
+      const read = IDBObjectStore.prototype.get;
 
-    IDBObjectStore.prototype.get = function (...args): ReturnType<typeof read> {
-      const request = read.apply(this, args);
+      IDBObjectStore.prototype.get = function (
+        ...args
+      ): ReturnType<typeof read> {
+        const request = read.apply(this, args);
 
-      if (args[0] !== key || this.transaction.mode !== 'readonly')
-        return request;
+        if (args[0] !== key || this.transaction.mode !== 'readonly')
+          return request;
 
-      IDBObjectStore.prototype.get = read;
-      Object.defineProperty(request, 'onsuccess', {
-        configurable: true,
-        set(handler: (this: IDBRequest, event: Event) => void) {
+        IDBObjectStore.prototype.get = read;
+        if (abort) {
           request.addEventListener(
-            'success',
-            event => {
-              performance.mark('qa:stored');
-
-              window.addEventListener(
-                'qa:release',
-                () => handler.call(request, event),
-                { once: true }
-              );
-            },
+            'error',
+            () => performance.mark('qa:stored'),
             { once: true }
           );
-        }
-      });
+          this.transaction.abort();
 
-      return request;
-    };
-  }, id);
+          return request;
+        }
+
+        Object.defineProperty(request, 'onsuccess', {
+          configurable: true,
+          set(handler: (this: IDBRequest, event: Event) => void) {
+            request.addEventListener(
+              'success',
+              event => {
+                performance.mark('qa:stored');
+
+                window.addEventListener(
+                  'qa:release',
+                  () => handler.call(request, event),
+                  { once: true }
+                );
+              },
+              { once: true }
+            );
+          }
+        });
+
+        return request;
+      };
+    },
+    { key: id, abort }
+  );
 }
 
 async function checkOpenDelivery(
   page: Page,
   isMobile: boolean,
-  removeOld: boolean
+  mode: 'deliver' | 'delete' | 'failed-read' | 'approval' | 'closed'
 ): Promise<void> {
+  const removeOld = mode === 'delete' || mode === 'failed-read';
   const id = randomUUID();
   const first = {
     runId: 'first',
@@ -428,7 +449,19 @@ async function checkOpenDelivery(
     outcome: 'success'
   };
   let lastResult = first;
-  const answer = 'Новое сообщение из второго окна';
+  const plan = {
+    runId: 'external-run',
+    toolCallId: 'external-task',
+    toolName: 'skill_save',
+    args: {}
+  };
+  const approval = mode === 'approval' ? plan : undefined;
+  const questionText = 'Сохранить навык?';
+  const parallel = approval ? questionText : 'Новое сообщение из второго окна';
+  const confirm = page.getByRole('button', {
+    name: 'Подтвердить',
+    exact: true
+  });
 
   await page.route('**/automations', route =>
     route.fulfill({
@@ -463,11 +496,14 @@ async function checkOpenDelivery(
     await second.goto('/second-history');
     const initial = [first.text];
 
-    if (removeOld) {
-      const question = 'Когда придут заготовки?';
+    if (removeOld || mode === 'closed') {
+      const initialApproval = mode === 'closed' ? plan : undefined;
+      const question = initialApproval
+        ? questionText
+        : 'Когда придут заготовки?';
 
       await second.evaluate(
-        async ({ id, question }) => {
+        async ({ id, question, initialApproval }) => {
           const path = '/src/services/useChatDb.ts';
           const db: typeof import('../src/services/useChatDb') = await import(
             path
@@ -478,8 +514,14 @@ async function checkOpenDelivery(
             [
               {
                 id: 'question',
-                role: 'user',
+                role: initialApproval ? 'assistant' : 'user',
                 content: question,
+                ...(initialApproval
+                  ? {
+                      requestId: 'review',
+                      pendingToolApproval: initialApproval
+                    }
+                  : {}),
                 timestamp: Date.now() - 5000
               }
             ],
@@ -487,7 +529,7 @@ async function checkOpenDelivery(
             0
           );
         },
-        { id, question }
+        { id, question, initialApproval }
       );
       initial.unshift(question);
     }
@@ -520,8 +562,10 @@ async function checkOpenDelivery(
         );
       }, id);
 
+    if (mode === 'closed') await expect(confirm).toBeEnabled();
+
     await second.evaluate(
-      async ({ id, answer }) => {
+      async ({ id, parallel, approval, closed }) => {
         const path = '/src/services/useChatDb.ts';
         const db: typeof import('../src/services/useChatDb') = await import(
           path
@@ -531,11 +575,17 @@ async function checkOpenDelivery(
         await db.saveMessages(
           id,
           [
-            ...value.messages,
+            ...value.messages.map(row =>
+              closed && row.id === 'question'
+                ? { ...row, pendingToolApproval: undefined }
+                : row
+            ),
             {
               id: 'parallel',
               role: 'assistant',
-              content: answer,
+              content: parallel,
+              requestId: closed || approval ? 'review' : undefined,
+              pendingToolApproval: approval,
               timestamp: Date.now() - 1000
             }
           ],
@@ -543,17 +593,18 @@ async function checkOpenDelivery(
           value.conversationProtocol
         );
       },
-      { id, answer }
+      { id, parallel, approval, closed: mode === 'closed' }
     );
-    expect(await stored()).toEqual([...initial, answer]);
+    expect(await stored()).toEqual([...initial, parallel]);
 
-    if (removeOld) await delayDeliveryRead(page, id);
+    if (removeOld)
+      await interceptDeliveryRead(page, id, mode === 'failed-read');
 
     lastResult = next;
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect
       .poll(stored, { timeout: 30_000 })
-      .toEqual([...initial, answer, next.text]);
+      .toEqual([...initial, parallel, next.text]);
 
     if (removeOld) {
       await page.waitForFunction(
@@ -572,13 +623,51 @@ async function checkOpenDelivery(
       ).toBeVisible();
       await page.getByRole('button', { name: 'Да', exact: true }).click();
       await expect(page.locator('.ai-assistant__message--user')).toHaveCount(0);
-      await page.evaluate(() => window.dispatchEvent(new Event('qa:release')));
+      if (mode === 'delete')
+        await page.evaluate(() =>
+          window.dispatchEvent(new Event('qa:release'))
+        );
     }
 
-    const expected = [first.text, answer, next.text];
+    const expected = [
+      ...(removeOld ? [first.text] : initial),
+      parallel,
+      next.text
+    ];
 
     await expect.poll(stored).toEqual(expected);
     await expect(messages).toHaveText(expected);
+
+    if (mode === 'closed') await expect(confirm).toHaveCount(0);
+
+    if (approval) {
+      const decisions: string[] = [];
+
+      await page.route(
+        '**/api/agents/generalAgent/approve-tool-call**',
+        route => {
+          const body = route.request().postDataJSON();
+
+          decisions.push(body.toolCallId);
+          expect(body).toMatchObject({
+            runId: approval.runId,
+            requestContext: { requestId: 'review' }
+          });
+
+          return route.fulfill({
+            contentType: 'text/event-stream',
+            body: answer('Навык сохранён')
+          });
+        }
+      );
+      await expect(confirm).toBeEnabled();
+      expect(decisions).toEqual([]);
+      await confirm.click();
+      expected.push('Навык сохранён');
+      await expect(messages).toHaveText(expected);
+      await expect(confirm).toHaveCount(0);
+      expect(decisions).toEqual([approval.toolCallId]);
+    }
     // То же выполнение с более поздней отметкой доставки.
     lastResult = { ...next, completedAt: next.completedAt + 500 };
     const repeated = page.waitForResponse('**/automations');
@@ -587,6 +676,7 @@ async function checkOpenDelivery(
     await repeated;
     await page.reload();
     await expect(messages).toHaveText(expected, { timeout: 30_000 });
+    await expect(confirm).toHaveCount(0);
     expect(await stored()).toEqual(expected);
   } finally {
     await second.close();
@@ -597,14 +687,35 @@ test('в открытом диалоге фоновый результат со�
   page,
   isMobile
 }): Promise<void> => {
-  await checkOpenDelivery(page, isMobile, false);
+  await checkOpenDelivery(page, isMobile, 'deliver');
 });
 
 test('удаление вопроса до показа сводки сохраняет сводку и ответ второй вкладки', async ({
   page,
   isMobile
 }): Promise<void> => {
-  await checkOpenDelivery(page, isMobile, true);
+  await checkOpenDelivery(page, isMobile, 'delete');
+});
+
+test('сбой чтения после доставки не теряет ответ и сводку при удалении вопроса', async ({
+  page,
+  isMobile
+}): Promise<void> => {
+  await checkOpenDelivery(page, isMobile, 'failed-read');
+});
+
+test('план из второй вкладки можно подтвердить сразу после получения сводки', async ({
+  page,
+  isMobile
+}): Promise<void> => {
+  await checkOpenDelivery(page, isMobile, 'approval');
+});
+
+test('сводка убирает кнопку действия, уже согласованного во второй вкладке', async ({
+  page,
+  isMobile
+}): Promise<void> => {
+  await checkOpenDelivery(page, isMobile, 'closed');
 });
 
 test('наблюдение возвращает изменения за время отсутствия один раз и в правильном порядке', async ({

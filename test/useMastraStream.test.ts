@@ -9,6 +9,7 @@ import {
 } from 'bun:test';
 import { AI_STREAM_TIMEOUT_MS } from '../src/services/mastraStreamLifecycle';
 import type { AIMessage } from '../src/types/messages';
+import type { AiActionTask } from '../src/services/aiActionTasks';
 import { ref } from 'vue';
 
 type StreamFactory = (signal: AbortSignal) => Response | Promise<Response>;
@@ -43,17 +44,23 @@ const appendChatMessages = mock(
   }
 );
 
+const readSnapshot = mock(
+  async (): ReturnType<
+    typeof import('../src/services/useChatDb').getChatHistorySnapshot
+  > => ({
+    messages: savedHistories.at(-1) ?? [],
+    conversationGeneration: 0,
+    conversationProtocol: 0
+  })
+);
+
 mock.module('../src/services/useChatDb', () => ({
   saveMessages: saveChatMessages,
   ensureInitialChatHistory: async (id: string): Promise<void> => {
     if (savedHistories.length === 0) await saveChatMessages(id, []);
   },
   appendChatMessages,
-  getChatHistorySnapshot: async () => ({
-    messages: savedHistories.at(-1) ?? [],
-    conversationGeneration: 0,
-    conversationProtocol: 0
-  })
+  getChatHistorySnapshot: readSnapshot
 }));
 
 mock.module('../src/services/useConfig', () => ({
@@ -143,8 +150,8 @@ mock.module('../src/services/aiActionTasks', () => ({
   controlAiActionTask: async (
     _baseUrl: string,
     _chatId: string,
-    task: unknown
-  ) => task,
+    task: AiActionTask
+  ): Promise<AiActionTask> => ({ ...task, version: task.version + 1 }),
   fetchAiActionTasks: async () => []
 }));
 
@@ -237,6 +244,292 @@ afterEach(() => {
 });
 
 describe('useMastra stream lifecycle', () => {
+  const prompt: AIMessage = {
+    id: 'approval',
+    role: 'assistant',
+    requestId: 'original',
+    content: 'Сохранить изменения?',
+    pendingToolApproval: {
+      runId: 'run',
+      toolCallId: 'tool',
+      toolName: 'create',
+      args: {}
+    }
+  };
+  const report: AIMessage = {
+    sourceId: 'automation:1:summary',
+    role: 'assistant',
+    content: 'Сводка'
+  };
+  const question: AIMessage = { id: 'q', role: 'user', content: 'Вопрос' };
+  const answer: AIMessage = { id: 'r', role: 'assistant', content: 'Ответ' };
+
+  const openHistory = async (): Promise<ReturnType<typeof useMastra>> => {
+    const runtime = useMastra({ agentId: 'test-agent', chatId: 'chat' });
+
+    runtimes.push(runtime);
+    await runtime.waitForHistory();
+
+    return runtime;
+  };
+
+  for (const decision of ['approve', 'decline'] as const) {
+    test(`обновление другой задачи во время ${decision} сохраняет проверку решения после перезагрузки`, async (): Promise<void> => {
+      const task: AiActionTask = {
+        id: 'other',
+        requestId: 'other-request',
+        title: 'Обновить карточку',
+        version: 1,
+        revision: 1,
+        approved: true,
+        digest: 'd'.repeat(64),
+        status: 'running',
+        steps: [],
+        completed: 0,
+        createdAt: 1,
+        updatedAt: 1
+      };
+
+      await saveChatMessages('chat', [
+        {
+          id: 'previous',
+          role: 'assistant',
+          content: task.title,
+          actionTask: task
+        },
+        prompt
+      ]);
+      const runtime = await openHistory();
+      let release: ((value: Response) => void) | undefined;
+      const request = spyOn(globalThis, 'fetch').mockImplementationOnce(
+        () =>
+          new Promise<Response>(resolve => {
+            release = resolve;
+          })
+      );
+      const response = runtime.resolveToolApproval(decision);
+
+      try {
+        await waitFor(() => Boolean(release));
+        await runtime.resolveActionTask(task.id, 'cancel');
+        const stored = savedHistories.at(-1) ?? [];
+
+        expect(stored[0].actionTask?.version).toBe(2);
+        expect(stored.some(row => row.pendingToolApproval)).toBe(false);
+        expect(stored.at(-1)?.approvalCheck).toEqual({
+          promptId: prompt.id,
+          approval: prompt.pendingToolApproval,
+          decision
+        });
+        expect(runtime.messages.value.at(-1)?.loading).toBe(true);
+        expect(runtime.messages.value.at(-1)?.content).toBe('');
+
+        approvalStatus = 'accepted';
+        const restored = await openHistory();
+
+        expect(restored.pendingApproval.value).toBeNull();
+        expect(checkApproval).toHaveBeenCalledTimes(1);
+        expect(request).toHaveBeenCalledTimes(1);
+        expect((await restored.resolveToolApproval(decision)).accepted).toBe(
+          false
+        );
+      } finally {
+        const stream = createControlledStream();
+
+        stream.push({ type: 'text-delta', payload: { text: 'Готово' } });
+        stream.push({ type: 'finish' });
+        stream.close();
+        release?.(stream.response);
+        await response;
+        request.mockRestore();
+      }
+
+      expect(savedHistories.at(-1)?.at(-1)?.content).toBe('Готово');
+      expect(savedHistories.at(-1)?.some(item => item.approvalCheck)).toBe(
+        false
+      );
+    });
+  }
+
+  test('сводка закрывает решённый в другой вкладке запрос даже при одновременном закреплении', async (): Promise<void> => {
+    await saveChatMessages('chat', [question, prompt]);
+    const runtime = await openHistory();
+    const closed = { ...prompt, pendingToolApproval: undefined };
+    const completed = { ...answer, requestId: prompt.requestId };
+    let release: (() => void) | undefined;
+
+    readSnapshot.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => {
+        release = resolve;
+      });
+
+      return {
+        messages: savedHistories.at(-1) ?? [],
+        conversationGeneration: 0,
+        conversationProtocol: 0
+      };
+    });
+    await saveChatMessages('chat', [question, closed, completed]);
+
+    const append = runtime.appendExternalMessages([report], () => true);
+
+    await waitFor(() => Boolean(release));
+    const pin = runtime.toggleMessagePin(0);
+
+    release?.();
+    await Promise.all([append, pin]);
+
+    expect(runtime.pendingApproval.value).toBeNull();
+    expect(runtime.messages.value.some(row => row.pendingToolApproval)).toBe(
+      false
+    );
+    expect(savedHistories.at(-1)?.some(row => row.pendingToolApproval)).toBe(
+      false
+    );
+    expect(savedHistories.at(-1)?.[0].pinned).toBe(true);
+    expect(savedHistories.at(-1)?.map(row => row.content)).toEqual([
+      question.content,
+      prompt.content,
+      completed.content,
+      report.content
+    ]);
+    expect((await openHistory()).pendingApproval.value).toBeNull();
+  });
+
+  test('локальная доставка не включает кнопки из кэша серверной переписки', async (): Promise<void> => {
+    serverProtocol = 1;
+    const runtime = await openHistory();
+
+    await saveChatMessages('chat', [prompt]);
+    await runtime.appendExternalMessages([report], () => true);
+
+    expect(runtime.pendingApproval.value).toBeNull();
+    expect((await runtime.resolveToolApproval('approve')).accepted).toBe(false);
+  });
+
+  test('при отправке подтверждения фоновая сводка не возвращает прежние кнопки', async (): Promise<void> => {
+    await saveChatMessages('chat', [question, prompt]);
+    const runtime = await openHistory();
+    let release: ((value: Response) => void) | undefined;
+    const request = spyOn(globalThis, 'fetch').mockImplementationOnce(
+      () =>
+        new Promise<Response>(resolve => {
+          release = resolve;
+        })
+    );
+    const response = runtime.resolveToolApproval('approve');
+
+    try {
+      await waitFor(() => Boolean(release));
+      await runtime.appendExternalMessages([report], () => true);
+      await runtime.toggleMessagePin(0);
+
+      expect(runtime.pendingApproval.value).toBeNull();
+      expect(savedHistories.at(-1)?.at(-1)?.approvalCheck?.promptId).toBe(
+        prompt.id
+      );
+      expect(savedHistories.at(-1)?.some(row => row.pendingToolApproval)).toBe(
+        false
+      );
+      expect(savedHistories.at(-1)?.filter(row => row.sourceId)).toHaveLength(
+        1
+      );
+      expect((await runtime.resolveToolApproval('approve')).accepted).toBe(
+        false
+      );
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      release?.(new Response(null, { status: 403 }));
+      await response;
+      request.mockRestore();
+    }
+
+    expect(runtime.pendingApproval.value).toEqual(prompt.pendingToolApproval);
+    expect(savedHistories.at(-1)?.some(row => row.approvalCheck)).toBe(false);
+  });
+
+  test('после сбоя чтения сводки подтверждение из другой вкладки доступно без перезапуска', async (): Promise<void> => {
+    await saveChatMessages('chat', [question]);
+    const runtime = await openHistory();
+
+    await saveChatMessages('chat', [question, prompt]);
+    readSnapshot.mockRejectedValueOnce(new Error('Сбой чтения'));
+
+    await expect(
+      runtime.appendExternalMessages([report], () => true)
+    ).rejects.toThrow('Сбой чтения');
+    expect(await runtime.appendExternalMessages([report], () => true)).toBe(0);
+    expect(runtime.messages.value.map(m => m.content)).toEqual([
+      question.content,
+      prompt.content,
+      report.content
+    ]);
+    expect(runtime.pendingApproval.value).toEqual(prompt.pendingToolApproval);
+  });
+
+  test('повторный сбой чтения после доставки не разрешает потерять ответ при закреплении', async (): Promise<void> => {
+    await saveChatMessages('chat', [question]);
+    const runtime = await openHistory();
+
+    await saveChatMessages('chat', [question, answer]);
+    readSnapshot.mockRejectedValueOnce(new Error('Сбой чтения'));
+
+    await expect(
+      runtime.appendExternalMessages([report], () => true)
+    ).rejects.toThrow('Сбой чтения');
+    readSnapshot.mockRejectedValueOnce(new Error('Повторный сбой'));
+    await expect(runtime.toggleMessagePin(0)).rejects.toThrow('Повторный сбой');
+    expect(savedHistories.at(-1)).toEqual([question, answer, report]);
+    expect(runtime.messages.value[0].pinned).toBeFalsy();
+
+    await runtime.toggleMessagePin(0);
+    expect(savedHistories.at(-1)?.[0].pinned).toBe(true);
+    expect(runtime.messages.value.map(m => m.content)).toEqual([
+      'Вопрос',
+      'Ответ',
+      'Сводка'
+    ]);
+    expect(savedHistories.at(-1)?.map(m => m.content)).toEqual([
+      'Вопрос',
+      'Ответ',
+      'Сводка'
+    ]);
+    expect(await runtime.appendExternalMessages([report], () => true)).toBe(0);
+  });
+
+  test('закрепление, ожидающее неудачного чтения сводки, не перезаписывает ответ другой вкладки', async (): Promise<void> => {
+    await saveChatMessages('chat', [question]);
+    const runtime = await openHistory();
+
+    await saveChatMessages('chat', [question, answer]);
+    let fail: ((reason: Error) => void) | undefined;
+
+    readSnapshot.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        })
+    );
+    const append = runtime.appendExternalMessages([report], () => true);
+
+    await waitFor(() => Boolean(fail));
+    const pin = runtime.toggleMessagePin(0);
+    const result = Promise.allSettled([append, pin]);
+
+    fail?.(new Error('Сбой чтения'));
+    expect((await result).map(row => row.status)).toEqual([
+      'rejected',
+      'rejected'
+    ]);
+    expect(savedHistories.at(-1)).toEqual([question, answer, report]);
+    expect(runtime.messages.value[0].pinned).toBeFalsy();
+    await runtime.deleteMessages([0]);
+    expect(savedHistories.at(-1)?.map(m => m.content)).toEqual([
+      'Ответ',
+      'Сводка'
+    ]);
+  });
+
   test('при отказе записи повторяет только фоновый результат и сохраняет параллельное сообщение', async (): Promise<void> => {
     const runtime = useMastra({ agentId: 'test-agent', chatId: 'chat' });
     runtimes.push(runtime);
@@ -352,7 +645,7 @@ describe('useMastra stream lifecycle', () => {
       const request = spyOn(globalThis, 'fetch')
         .mockResolvedValueOnce(stream.response)
         .mockResolvedValueOnce(Response.json({ aborted: true }));
-      const onApprovalStopped = mock((_text: string): void => {});
+      const onApprovalStopped = mock<(text: string) => void>(() => {});
       const runtime = useMastra({ agentId: 'test-agent', chatId: 'chat', onApprovalStopped });
       runtimes.push(runtime);
       await runtime.waitForHistory();

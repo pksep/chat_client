@@ -3134,25 +3134,65 @@ const loadMessagesFromCache = async (
 
   const resolvedUserId = userId || authedUser.value?.id;
   const networkReadAtStart = recentTopicFetches.get(topicId);
+  const uploadPreviews = new Map<string, IMessage>();
+
   const saveRestoredMessages = (messages: IMessage[]): void => {
     // Пока читали кэш, могли открыть старую реплику или получить свежую страницу.
     const preserveNetworkHistory =
       selection.preserveWindow ||
       recentTopicFetches.has(topicId) ||
       recentTopicFetches.get(topicId) !== networkReadAtStart;
+    const restored = new Map<string, IMessage>();
+
+    if (preserveNetworkHistory && uploadPreviews.size) {
+      for (const row of messages) {
+        if (uploadPreviews.has(row.id) && isPendingOutgoingMessage(row))
+          restored.set(row.id, row);
+      }
+    }
+
+    const restorePreview = (row: IMessage): IMessage => {
+      const preview = uploadPreviews.get(row.id);
+      const pending = restored.get(row.id);
+
+      // При возобновлении отправки и обновлении прогресса меняется объект файла.
+      if (
+        !pending?.media ||
+        !preview?.media ||
+        !row.media ||
+        row.status !== preview.status
+      )
+        return row;
+
+      let changed = false;
+      const media = row.media.map(file => {
+        if (!preview.media?.includes(file)) return file;
+
+        const restoredFile = pending.media?.find(item => item.id === file.id);
+
+        if (!restoredFile || file === restoredFile) return file;
+        changed = true;
+
+        return restoredFile;
+      });
+
+      return changed ? { ...row, media, status: pending.status } : row;
+    };
+
+    const mergeWindow = (current: IMessage[]): IMessage[] =>
+      mergeWithPendingOutgoingMessages(
+        restored.size ? current.map(restorePreview) : current,
+        messages
+      );
+
     const visibleMessages = preserveNetworkHistory
-      ? mergeWithPendingOutgoingMessages(
-          getMessagesByTopicId(topicId),
-          messages
-        )
+      ? mergeWindow(getMessagesByTopicId(topicId))
       : undefined;
+
     saveMessagesToLocal(
       topicId,
       preserveNetworkHistory
-        ? mergeWithPendingOutgoingMessages(
-            getFullMessagesByTopicId(topicId),
-            messages
-          )
+        ? mergeWindow(getFullMessagesByTopicId(topicId))
         : messages,
       {
         syncLastMessage: false,
@@ -3199,14 +3239,23 @@ const loadMessagesFromCache = async (
   ]);
 
   if (!hasCanonicalMessages && shadowMessages.length > 0) {
+    const current = getFullMessagesByTopicId(topicId);
+    const existingIds = getFullMessageIndexesForTopic(topicId, current);
     const earlyShadowMessages = prepareMessagesForPersistence(
-      dedupeMessagesForTopic([
-        ...shadowMessages,
-        ...getFullMessagesByTopicId(topicId)
-      ])
+      dedupeMessagesForTopic([...shadowMessages, ...current])
     );
 
     saveRestoredMessages(earlyShadowMessages);
+
+    // Только вложения, впервые показанные из этого снимка, ждут восстановления.
+    for (const row of earlyShadowMessages) {
+      if (
+        row.media?.some(file => file.isLoading || file.uploadError) &&
+        !existingIds.has(row.id)
+      )
+        uploadPreviews.set(row.id, row);
+    }
+
     markTopicStateCanonical(topicId);
   }
 

@@ -320,6 +320,43 @@ for (const [interrupt, status] of [
     let responses = 0;
 
     await prepareAiSession(page, id);
+    if (interrupt === 'перезагрузка во время подтверждения') {
+      const started = Date.now() - 1_000;
+      const task = {
+        id: 'previous',
+        requestId: 'other-request',
+        title: 'Проверить остаток',
+        version: 1,
+        revision: 1,
+        digest: 'd'.repeat(64),
+        approved: true,
+        status: 'running',
+        completed: 0,
+        createdAt: started,
+        updatedAt: started,
+        steps: []
+      };
+
+      await page.route('**/action-tasks/' + id, route => {
+        const completed = {
+          ...task,
+          version: 2,
+          updatedAt: started + 1_000,
+          status: 'completed'
+        };
+        const tasks = attempts.length ? [completed] : [task];
+
+        if (attempts.length && status === 'pending')
+          tasks.push({
+            ...completed,
+            id: 'later',
+            requestId: 'other-late-request'
+          });
+
+        return route.fulfill({ json: { tasks } });
+      });
+    }
+
     await page.route('**/api/agents/generalAgent/stream*', route => {
       responses += 1;
       requestId = route.request().postDataJSON().requestContext.requestId;
@@ -406,6 +443,22 @@ for (const [interrupt, status] of [
       await confirm.click({ timeout: 30_000 });
       await expect.poll(() => attempts.length).toBe(1);
       if (interrupt === 'перезагрузка во время подтверждения') {
+        // Опрос завершает соседнее поручение до получения ответа на решение.
+        await expect
+          .poll(
+            () =>
+              page.evaluate(async chatId => {
+                const path = '/src/services/useChatDb.ts';
+                const db: typeof import('../src/services/useChatDb') =
+                  await import(path);
+                const { messages } = await db.getChatHistorySnapshot(chatId);
+
+                return messages.filter(row => row.actionTask?.version === 2)
+                  .length;
+              }, id),
+            { timeout: 15_000 }
+          )
+          .toBe(status === 'pending' ? 2 : 1);
         await page.reload();
       } else {
         await stop.click();

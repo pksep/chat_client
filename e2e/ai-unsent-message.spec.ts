@@ -1,5 +1,6 @@
 import { expect, mockDesktopAiWorkspace, test, type Page } from './fixtures/ai-history';
 import type { Editor } from '@tiptap/core';
+import type { IMessage } from '../src/components/interfaces/interfaces';
 
 test.use({ dismissDesktopInstall: true, aiUserId: 'local-ui-test-user' });
 test.setTimeout(90_000);
@@ -747,6 +748,110 @@ test.describe('Ссылка на сообщение в чате', () => {
       last.resolve();
     }
   });
+
+  for (const sending of [false, true]) {
+    const upload = sending ? 'активная отправка' : 'прерванная отправка';
+
+    test(`открытие ссылки до загрузки кэша, ${upload}`, async ({
+      page
+    }): Promise<void> => {
+      await openDraftSession(page);
+
+      const states = await page.evaluate(
+        async ({ topic, anchor, sending }) => {
+          const module = '/src/services/useMessages.ts';
+          const shadow = '/src/services/useShadowChatSync.ts';
+          const api: typeof import('../src/services/useMessages') =
+            await import(module);
+          const {
+            saveShadowTopicSnapshot
+          }: typeof import('../src/services/useShadowChatSync') = await import(
+            shadow
+          );
+          const owner = 'local-ui-test-user';
+          const createdAt = new Date('2026-07-02T11:39:51Z');
+          const times = { createdAt, updatedAt: createdAt, deletedAt: null };
+          const source: IMessage = {
+            ...times,
+            id: anchor,
+            topicId: topic,
+            senderUserId: 'peer',
+            text: 'Результат поиска',
+            status: 'DELIVERED',
+            media: [],
+            isEdit: false,
+            isPin: false,
+            isSystem: false,
+            replyMessageId: null
+          };
+          const row = (percent: number): IMessage => ({
+            ...source,
+            id: 'pending',
+            senderUserId: owner,
+            status: 'WAIT',
+            ex: JSON.stringify({ clientId: 'pending' }),
+            text: 'Прикрепляю файл',
+            media: [
+              {
+                ...times,
+                id: 'upload',
+                type: 'FILE',
+                path: '',
+                messageId: 'pending',
+                originName: 'Отчёт.pdf',
+                size: 100,
+                isLoading: true,
+                uploadPercent: percent
+              }
+            ]
+          });
+
+          if (
+            !(await saveShadowTopicSnapshot(topic, [row(57)], 'local', owner, {
+              replace: true
+            }))
+          )
+            throw new Error('Не удалось сохранить вложение для проверки');
+
+          const loading = api.hydrateMessagesFromCache(topic, owner);
+
+          api.saveMessagesToLocal(
+            topic,
+            sending ? [source, row(83)] : [source],
+            {
+              windowMode: 'around-anchor',
+              anchorMessageId: anchor,
+              syncLastMessage: false,
+              skipPersist: true
+            }
+          );
+          await loading;
+
+          return [
+            api.getMessagesByTopicId(topic),
+            api.getFullMessagesByTopicId(topic)
+          ].map(messages => {
+            const file = messages.find(item => item.id === 'pending')
+              ?.media?.[0];
+
+            return {
+              ids: messages.map(item => item.id).sort(),
+              percent: file?.uploadPercent,
+              failed: Boolean(file?.uploadError)
+            };
+          });
+        },
+        { topic: threadId, anchor: messageId, sending }
+      );
+
+      for (const state of states)
+        expect(state).toEqual({
+          ids: [messageId, 'pending'].sort(),
+          percent: sending ? 83 : 57,
+          failed: !sending
+        });
+    });
+  }
 
   test('ссылка из личной переписки открывает старую реплику в избранном', async ({
     page
