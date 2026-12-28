@@ -264,6 +264,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
   let activeResponse:
     | {
         messageId: string;
+        historyVersion: number;
         requestId?: string;
         controller: AbortController;
         stop: () => void;
@@ -1354,9 +1355,12 @@ const useMastra = (options?: UseMastraOptions | false) => {
 
     const persistStreamSnapshot = () => {
       const snapshot = messages.value;
+      const version = historyVersion;
+
       streamSavePromise = streamSavePromise
-        .then(async () => {
-          if (isCurrentResponse()) await saveMessages(chatId!, snapshot);
+        .then(async (): Promise<void> => {
+          if (version === historyVersion && isCurrentResponse())
+            await saveMessages(chatId!, snapshot);
         })
         .catch(error => {
           streamSaveError ??= error;
@@ -2207,6 +2211,9 @@ const useMastra = (options?: UseMastraOptions | false) => {
       )
     )
       invalidateResponse();
+
+    // При удалении соседнего сообщения текущий ответ остаётся в новой версии истории.
+    if (activeResponse) activeResponse.historyVersion = historyVersion;
 
     await replaceMessages(
       messages.value.filter((_, index) => !indexes.has(index))

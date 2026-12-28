@@ -63,6 +63,22 @@ let transcriptRead: (
   throw new Error('Непредусмотренное чтение новой переписки');
 };
 mock.module('../src/services/useChatDb', () => ({
+  appendChatMessages: async (
+    ...args: Parameters<
+      typeof import('../src/services/useChatDb').appendChatMessages
+    >
+  ): Promise<number> => {
+    const [id, incoming, generation, select] = args;
+
+    assert.equal(historyGenerations.get(id) ?? 0, generation);
+
+    const saved = histories.get(id) ?? [];
+    const fresh = select(saved, incoming);
+
+    if (fresh.length) histories.set(id, structuredClone([...saved, ...fresh]));
+
+    return fresh.length;
+  },
   getChatHistorySnapshot: async (id: string) => {
     beforeSnapshotRead();
     const snapshot = {
@@ -90,7 +106,26 @@ mock.module('../src/services/useChatDb', () => ({
     if (protocol !== undefined) historyProtocols.set(id, protocol);
   }
 }));
+const approvalChecks: string[] = [];
+
 mock.module('../src/services/aiConversationHistory', () => ({
+  fetchAiApprovalStatus: async (
+    ...args: Parameters<
+      typeof import('../src/services/aiConversationHistory').fetchAiApprovalStatus
+    >
+  ): Promise<'accepted'> => {
+    const [, id, check] = args;
+
+    assert.deepEqual(check, {
+      generation: 0,
+      requestId: 'decision-request',
+      runId: 'decision-run',
+      toolCallId: 'decision-tool'
+    });
+    approvalChecks.push(id);
+
+    return 'accepted';
+  },
   mutateAiConversation: (_: string, id: string, input: AiHistoryMutation) =>
     mutateHistory(id, input),
   setAiConversationMessagePin: (
@@ -283,7 +318,10 @@ try {
     await until(() => streamRequests.length === 0);
     await runtime.deleteMessages([0]);
     source.emit(text('Новый ответ'), finish, text('Лишний ответ'));
-    await sending;
+    assert.deepEqual(await sending, {
+      accepted: true,
+      responseText: 'Новый ответ'
+    });
     assert.deepEqual(
       runtime.messages.value.map(message => message.content),
       ['Новый вопрос', 'Новый ответ']
@@ -294,6 +332,15 @@ try {
       ['Новый вопрос', 'Новый ответ']
     );
     runtime.dispose();
+
+    const reopened = useMastra({ chatId: id, agentId: 'generalAgent' });
+    runtimes.push(reopened);
+    await until(() => !reopened.isInitializing.value);
+    assert.deepEqual(
+      reopened.messages.value.map(message => message.content),
+      ['Новый вопрос', 'Новый ответ']
+    );
+    reopened.dispose();
   }
   // Старый HTTP-запрос намеренно игнорирует AbortSignal: ни ответ, ни ошибка не меняют новый чат.
   for (const fail of [false, true]) {
@@ -1609,8 +1656,58 @@ try {
     assert.equal(runtime.pendingApproval.value?.toolCallId, 'tool');
     runtime.dispose();
   }
+  // Доставка сводки после обрыва не скрывает решение и не вызывает повторную отправку.
+  {
+    const requestId = 'decision-request';
+    const requests = modelRequests.length;
+    const delivery: AIMessage = {
+      id: 'morning',
+      sourceId: 'morning-report',
+      role: 'assistant',
+      content: 'Утренняя сводка'
+    };
+    const { id, runtime } = await create([
+      { id: requestId, role: 'user', content: 'Настрой сводку' },
+      {
+        id: 'decision-prompt',
+        requestId,
+        role: 'assistant',
+        content: 'Настроить?'
+      },
+      {
+        id: 'decision-status',
+        requestId,
+        role: 'assistant',
+        content: 'Решение не проверено',
+        approvalCheck: {
+          promptId: 'decision-prompt',
+          decision: 'approve',
+          approval: {
+            runId: 'decision-run',
+            toolCallId: 'decision-tool',
+            toolName: 'automation_schedule_create',
+            args: {}
+          }
+        }
+      },
+      delivery
+    ]);
+
+    assert.deepEqual(approvalChecks, [id]);
+    assert.match(runtime.messages.value[2].content, /Сервер получил решение/);
+    assert.equal(histories.get(id)?.[2].approvalCheck, undefined);
+    assert.equal(runtime.pendingApproval.value, null);
+    assert.equal(
+      await runtime.appendExternalMessages([delivery], () => true),
+      0
+    );
+    assert.equal(histories.get(id)?.length, 4);
+    assert.equal(modelRequests.length, requests);
+    runtime.dispose();
+  }
+
   console.log(
-    'История ИИ: 48 сценариев отмены, очистки, восстановления, отправки одного хода, подтверждения, закрепления, удаления, редактирования, цитирования и отказа записи прошли.'
+    'История ИИ. Прошли 49 сценариев отмены, очистки, восстановления, доставки, отправки одного хода, подтверждения, закрепления, удаления, редактирования, цитирования и отказа записи.'
   );
 } finally {
   runtimes.forEach(runtime => runtime.dispose());
