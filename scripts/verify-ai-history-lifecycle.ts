@@ -1713,8 +1713,86 @@ try {
     runtime.dispose();
   }
 
+  // Новая сводка и чужой ответ переживают удаление одной строки, но не очистку диалога.
+  for (const action of ['remove', 'clear'] as const) {
+    const old: AIMessage = {
+      id: 'old',
+      role: 'user',
+      content: 'Старый вопрос'
+    };
+    const other: AIMessage = {
+      id: 'other',
+      role: 'assistant',
+      content: 'Ответ во втором окне'
+    };
+    const delivery: AIMessage = {
+      sourceId: 'automation:1:report',
+      role: 'assistant',
+      content: 'Новая сводка'
+    };
+    const { id, runtime } = await create([old]);
+    const reading = deferred<void>();
+    const release = deferred<void>();
+
+    histories.set(id, [old, other]);
+    afterSnapshotRead = async (key: string): Promise<void> => {
+      if (key !== id) return;
+
+      reading.resolve();
+      await release.promise;
+    };
+
+    const append = runtime.appendExternalMessages([delivery], () => true);
+
+    await reading.promise;
+
+    const mutation =
+      action === 'remove'
+        ? runtime.deleteMessages([0])
+        : runtime.clearMessages();
+
+    if (action === 'clear')
+      await until(() => serverGenerations.get(id)?.generation === 1);
+
+    afterSnapshotRead = async (): Promise<void> => {};
+    release.resolve();
+
+    const [count] = await Promise.all([append, mutation]);
+    const expected =
+      action === 'remove' ? [other.content, delivery.content] : [];
+
+    assert.deepEqual(
+      histories.get(id)?.map(item => item.content),
+      expected
+    );
+    assert.deepEqual(
+      runtime.messages.value.map(item => item.content),
+      expected
+    );
+    assert.equal(count, action === 'remove' ? 1 : 0);
+    assert.equal(historyGenerations.get(id), action === 'remove' ? 0 : 1);
+    runtime.dispose();
+
+    const reopened = useMastra({ chatId: id, agentId: 'generalAgent' });
+
+    runtimes.push(reopened);
+    await reopened.waitForHistory();
+
+    if (action === 'remove')
+      assert.equal(
+        await reopened.appendExternalMessages([delivery], () => true),
+        0
+      );
+
+    assert.deepEqual(
+      reopened.messages.value.map(item => item.content),
+      expected
+    );
+    reopened.dispose();
+  }
+
   console.log(
-    'История ИИ. Прошли 49 сценариев отмены, очистки, восстановления, доставки, отправки одного хода, подтверждения, закрепления, удаления, редактирования, цитирования и отказа записи.'
+    'История ИИ. Пройден 51 сценарий отмены, очистки, восстановления, доставки, отправки одного хода, подтверждения, закрепления, удаления, редактирования, цитирования и отказа записи.'
   );
 } finally {
   runtimes.forEach(runtime => runtime.dispose());

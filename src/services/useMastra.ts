@@ -219,7 +219,9 @@ const useMastra = (options?: UseMastraOptions | false) => {
         identity: string;
       }
     | undefined;
-  let pendingDelivery: Promise<Message[]> | undefined;
+  let pendingDelivery:
+    | { historyVersion: number; done: Promise<Message[]> }
+    | undefined;
 
   const saveMessages = async (
     id: string,
@@ -228,12 +230,17 @@ const useMastra = (options?: UseMastraOptions | false) => {
     if (!historySnapshotLoaded) throw new Error(historyLoadError);
 
     const version = historyVersion;
+    const delivery = pendingDelivery;
+
     // Снимок, подготовленный при доставке, не должен затереть её следующей записью.
-    const added = pendingDelivery ? await pendingDelivery.catch(() => []) : [];
+    const added = delivery ? await delivery.done.catch(() => []) : [];
 
     if (disposed || version !== historyVersion) return;
 
-    const combined = mergeDeliveredHistory(history, added);
+    const combined =
+      delivery?.historyVersion === version
+        ? mergeDeliveredHistory(history, added)
+        : history;
 
     const persistedHistory = combined.flatMap(message => {
       if (!message.loading) return [message];
@@ -2205,7 +2212,14 @@ const useMastra = (options?: UseMastraOptions | false) => {
       }
       return;
     }
+    // Удаление выбранных строк оставляет в силе доставку в этот диалог.
+    // Сводка из предыдущей версии после очистки по-прежнему недействительна.
+    const previousVersion = historyVersion;
+
     historyVersion += 1;
+    if (pendingDelivery?.historyVersion === previousVersion)
+      pendingDelivery.historyVersion = historyVersion;
+
     if (
       messages.value.some(
         (message, index) =>
@@ -2369,7 +2383,6 @@ const useMastra = (options?: UseMastraOptions | false) => {
 
     const key = options.localHistoryKey ?? chatId;
     const generation = conversationGeneration ?? 0;
-    const version = historyVersion;
     const initial = [...messages.value];
     let added = 0;
 
@@ -2385,7 +2398,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
 
       if (
         disposed ||
-        version !== historyVersion ||
+        delivery.historyVersion !== historyVersion ||
         !current() ||
         (snapshot.conversationGeneration ?? 0) !== generation
       ) {
@@ -2405,11 +2418,12 @@ const useMastra = (options?: UseMastraOptions | false) => {
       return extra;
     };
 
-    const delivery = deliver();
+    const delivery = { historyVersion, done: deliver() };
+
     pendingDelivery = delivery;
 
     try {
-      await delivery;
+      await delivery.done;
 
       return added;
     } finally {

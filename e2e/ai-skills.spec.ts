@@ -373,11 +373,47 @@ test('фоновая доставка сохраняет режим истори
   }
 });
 
-test('в открытом диалоге фоновый результат сохраняет ответ второй вкладки', async ({
-  page,
-  context,
-  isMobile
-}): Promise<void> => {
+/** Задерживаем чтение после записи, пока второе окно работает с той же базой. */
+async function delayDeliveryRead(page: Page, id: string): Promise<void> {
+  await page.evaluate(key => {
+    const read = IDBObjectStore.prototype.get;
+
+    IDBObjectStore.prototype.get = function (...args): ReturnType<typeof read> {
+      const request = read.apply(this, args);
+
+      if (args[0] !== key || this.transaction.mode !== 'readonly')
+        return request;
+
+      IDBObjectStore.prototype.get = read;
+      Object.defineProperty(request, 'onsuccess', {
+        configurable: true,
+        set(handler: (this: IDBRequest, event: Event) => void) {
+          request.addEventListener(
+            'success',
+            event => {
+              performance.mark('qa:stored');
+
+              window.addEventListener(
+                'qa:release',
+                () => handler.call(request, event),
+                { once: true }
+              );
+            },
+            { once: true }
+          );
+        }
+      });
+
+      return request;
+    };
+  }, id);
+}
+
+async function checkOpenDelivery(
+  page: Page,
+  isMobile: boolean,
+  removeOld: boolean
+): Promise<void> {
   const id = randomUUID();
   const first = {
     runId: 'first',
@@ -415,24 +451,7 @@ test('в открытом диалоге фоновый результат со�
       }
     })
   );
-  await page.goto('/ai');
-  if (isMobile) {
-    await page
-      .getByTestId('ChatContainer-ChatContainer-Header-Header-BackButton')
-      .click({ timeout: 60_000 });
-  }
-  await expectChatMenu(page);
-  await page
-    .getByRole('button', { name: /Проверка заготовок/ })
-    .first()
-    .click();
-
-  const messages = page.locator(
-    '.ai-assistant__message .message-content__html'
-  );
-  await expect(messages).toHaveText([first.text], { timeout: 30_000 });
-
-  const second = await context.newPage();
+  const second = await page.context().newPage();
 
   try {
     await second.route('**/second-history', route =>
@@ -442,6 +461,53 @@ test('в открытом диалоге фоновый результат со�
       })
     );
     await second.goto('/second-history');
+    const initial = [first.text];
+
+    if (removeOld) {
+      const question = 'Когда придут заготовки?';
+
+      await second.evaluate(
+        async ({ id, question }) => {
+          const path = '/src/services/useChatDb.ts';
+          const db: typeof import('../src/services/useChatDb') = await import(
+            path
+          );
+
+          await db.saveMessages(
+            id,
+            [
+              {
+                id: 'question',
+                role: 'user',
+                content: question,
+                timestamp: Date.now() - 5000
+              }
+            ],
+            0,
+            0
+          );
+        },
+        { id, question }
+      );
+      initial.unshift(question);
+    }
+
+    await page.goto('/ai');
+    if (isMobile) {
+      await page
+        .getByTestId('ChatContainer-ChatContainer-Header-Header-BackButton')
+        .click({ timeout: 60_000 });
+    }
+    await expectChatMenu(page);
+    await page
+      .getByRole('button', { name: /Проверка заготовок/ })
+      .first()
+      .click();
+
+    const messages = page.locator(
+      '.ai-assistant__message .message-content__html'
+    );
+    await expect(messages).toHaveText(initial, { timeout: 30_000 });
     const stored = (): Promise<string[]> =>
       second.evaluate(async id => {
         const path = '/src/services/useChatDb.ts';
@@ -479,15 +545,39 @@ test('в открытом диалоге фоновый результат со�
       },
       { id, answer }
     );
-    expect(await stored()).toEqual([first.text, answer]);
+    expect(await stored()).toEqual([...initial, answer]);
+
+    if (removeOld) await delayDeliveryRead(page, id);
 
     lastResult = next;
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect.poll(stored, { timeout: 30_000 }).toContain(next.text);
+    await expect
+      .poll(stored, { timeout: 30_000 })
+      .toEqual([...initial, answer, next.text]);
+
+    if (removeOld) {
+      await page.waitForFunction(
+        () => performance.getEntriesByName('qa:stored').length > 0
+      );
+      await page
+        .locator('.ai-assistant__message--user')
+        .click({ button: 'right' });
+      await page
+        .getByRole('button', { name: 'Удалить', exact: true })
+        .click({ timeout: 7000 });
+      await expect(
+        page.getByText('Удалить выбранные сообщения из истории AI-чата?', {
+          exact: true
+        })
+      ).toBeVisible();
+      await page.getByRole('button', { name: 'Да', exact: true }).click();
+      await expect(page.locator('.ai-assistant__message--user')).toHaveCount(0);
+      await page.evaluate(() => window.dispatchEvent(new Event('qa:release')));
+    }
 
     const expected = [first.text, answer, next.text];
 
-    expect(await stored()).toEqual(expected);
+    await expect.poll(stored).toEqual(expected);
     await expect(messages).toHaveText(expected);
     // То же выполнение с более поздней отметкой доставки.
     lastResult = { ...next, completedAt: next.completedAt + 500 };
@@ -501,6 +591,20 @@ test('в открытом диалоге фоновый результат со�
   } finally {
     await second.close();
   }
+}
+
+test('в открытом диалоге фоновый результат сохраняет ответ второй вкладки', async ({
+  page,
+  isMobile
+}): Promise<void> => {
+  await checkOpenDelivery(page, isMobile, false);
+});
+
+test('удаление вопроса до показа сводки сохраняет сводку и ответ второй вкладки', async ({
+  page,
+  isMobile
+}): Promise<void> => {
+  await checkOpenDelivery(page, isMobile, true);
 });
 
 test('наблюдение возвращает изменения за время отсутствия один раз и в правильном порядке', async ({
