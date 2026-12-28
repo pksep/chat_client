@@ -9,6 +9,7 @@ type ChatWriteOptions =
       conversationGeneration?: number;
       conversationProtocol?: 0 | 1;
       selectNew?: never;
+      createOnly?: boolean;
     }
   | {
       conversationGeneration: number;
@@ -178,6 +179,14 @@ class ChatDB {
               tx.abort();
               return;
             }
+            // Пока открывали пустой диалог, другая вкладка могла сохранить первый ответ.
+            if (
+              'createOnly' in options &&
+              options.createOnly &&
+              previous.result
+            )
+              return;
+
             // Другая вкладка могла записать новые ответы после чтения снимка.
             // Отбираем недоставленные сообщения внутри этой же транзакции.
             if (selectNew) {
@@ -302,6 +311,17 @@ const saveMessages = async (
     console.error('Error saving messages:', error);
     throw error;
   }
+};
+
+/** Создаёт пустую историю только при отсутствии записи в той же транзакции. */
+const ensureInitialChatHistory = async (chatId: string): Promise<void> => {
+  if (!chatId) throw new Error('Не указан чат для создания истории.');
+
+  await ChatDB.put(chatId, [], {
+    conversationGeneration: 0,
+    conversationProtocol: 0,
+    createOnly: true
+  });
 };
 
 /** Дописывает новые результаты в текущую историю без смены её формата. */
@@ -439,6 +459,7 @@ export {
   loadMessages,
   saveMessages,
   appendChatMessages,
+  ensureInitialChatHistory,
   getOrCreateChatHistory,
   getChatHistorySnapshot,
   getChatHistoryGeneration,

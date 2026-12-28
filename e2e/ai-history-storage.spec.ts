@@ -128,6 +128,63 @@ test('изменение локальных отметок не теряет с�
   expect(generation).toBe(2);
 });
 
+test('запоздалое открытие пустого диалога сохраняет первый ответ из другого окна', async ({
+  page
+}): Promise<void> => {
+  const id = crypto.randomUUID();
+  const other = await page.context().newPage();
+
+  try {
+    await other.route('**/history-storage-fixture', route =>
+      route.fulfill({ contentType: 'text/html', body: '<!doctype html>' })
+    );
+    await other.goto('/history-storage-fixture');
+
+    const initial = await other.evaluate(async chatId => {
+      const path = '/src/services/useChatDb.ts';
+      const db: typeof import('../src/services/useChatDb') = await import(path);
+
+      await db.ensureInitialChatHistory(chatId);
+
+      return db.getChatHistorySnapshot(chatId);
+    }, id);
+
+    expect(initial).toEqual({
+      conversationGeneration: 0,
+      conversationProtocol: 0,
+      messages: []
+    });
+    await page.evaluate(async chatId => {
+      const path = '/src/services/useChatDb.ts';
+      const db: typeof import('../src/services/useChatDb') = await import(path);
+
+      await db.saveMessages(
+        chatId,
+        [{ id: 'first', role: 'assistant', content: 'Файлы сохранены' }],
+        0,
+        1
+      );
+    }, id);
+
+    const after = await other.evaluate(async chatId => {
+      const path = '/src/services/useChatDb.ts';
+      const db: typeof import('../src/services/useChatDb') = await import(path);
+
+      await db.ensureInitialChatHistory(chatId);
+
+      return db.getChatHistorySnapshot(chatId);
+    }, id);
+
+    expect(after).toMatchObject({
+      conversationGeneration: 0,
+      conversationProtocol: 1,
+      messages: [{ id: 'first', content: 'Файлы сохранены' }]
+    });
+  } finally {
+    await other.close();
+  }
+});
+
 test('повторная доставка не дублирует результат и не возвращает очищенную историю', async ({
   page
 }): Promise<void> => {

@@ -45,6 +45,9 @@ const appendChatMessages = mock(
 
 mock.module('../src/services/useChatDb', () => ({
   saveMessages: saveChatMessages,
+  ensureInitialChatHistory: async (id: string): Promise<void> => {
+    if (savedHistories.length === 0) await saveChatMessages(id, []);
+  },
   appendChatMessages,
   getChatHistorySnapshot: async () => ({
     messages: savedHistories.at(-1) ?? [],

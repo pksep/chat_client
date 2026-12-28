@@ -63,6 +63,13 @@ let transcriptRead: (
   throw new Error('Непредусмотренное чтение новой переписки');
 };
 mock.module('../src/services/useChatDb', () => ({
+  ensureInitialChatHistory: async (id: string): Promise<void> => {
+    if (histories.has(id)) return;
+
+    histories.set(id, []);
+    historyGenerations.set(id, 0);
+    historyProtocols.set(id, 0);
+  },
   appendChatMessages: async (
     ...args: Parameters<
       typeof import('../src/services/useChatDb').appendChatMessages

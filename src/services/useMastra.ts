@@ -10,6 +10,7 @@ import { ref, watch, type Ref } from 'vue';
 import { observeAiSubmission, type AiSubmissionObserver } from './aiSubmission';
 import {
   appendChatMessages,
+  ensureInitialChatHistory,
   saveMessages as saveChatMessages,
   getChatHistorySnapshot
 } from './useChatDb';
@@ -731,6 +732,8 @@ const useMastra = (options?: UseMastraOptions | false) => {
         state.generation < conversationGeneration)
     )
       return false;
+    const initialEmpty =
+      conversationGeneration === undefined && messages.value.length === 0;
     const generationChanged =
       state.deleted || state.generation !== (conversationGeneration ?? 0);
     const changed =
@@ -785,6 +788,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
     }
     if (chatId && (changed || snapshot))
       await saveMessages(chatId, messages.value);
+    else if (chatId && initialEmpty) await ensureInitialChatHistory(chatId);
 
     return changed;
   };
