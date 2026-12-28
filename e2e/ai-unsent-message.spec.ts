@@ -874,6 +874,90 @@ test.describe('Ссылка на сообщение в чате', () => {
   }
 });
 
+test('поздний ответ прошлой вкладки не подменяет беседы другого сотрудника', async ({
+  page
+}): Promise<void> => {
+  const directory = {
+    ownerId: 'local-ui-test-user',
+    organizationId: 'company',
+    next: null,
+    items: [
+      {
+        kind: 'chat',
+        threadId: first,
+        title: 'Обновлённый чат',
+        updatedAt: 1,
+        muted: false,
+        deleted: false
+      }
+    ]
+  };
+
+  const refresh = (): Promise<void> =>
+    page.evaluate(async (): Promise<void> => {
+      const path = '/src/composables/useAiAssistant.ts';
+
+      await (await import(path)).useAiAssistant().refreshConversationDirectory();
+    });
+
+  await page.route('**/conversations', route =>
+    route.fulfill({ json: directory })
+  );
+  await openDraftSession(page);
+  await refresh();
+
+  const nextTab = await page.context().newPage();
+  const key = 'sep:chat:ai-assistant:v1';
+
+  await nextTab.route('**/session.html', route =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html>' })
+  );
+  await nextTab.goto('/session.html');
+  await expect
+    .poll(() => nextTab.evaluate(name => localStorage.getItem(name), key))
+    .toContain('Обновлённый чат');
+
+  const owner = 'local-ui-test-second-user';
+  const saved = JSON.stringify({
+    sessions: [
+      {
+        id: 'qa-next-owner',
+        historyScope: JSON.stringify(['http://127.0.0.1:65530', owner]),
+        title: 'Мой чат',
+        messages: []
+      }
+    ],
+    tasks: []
+  });
+
+  await page.route(
+    '**/conversations',
+    async route => {
+      await nextTab.evaluate(
+        ({ key, owner, saved }): void => {
+          const session = localStorage.getItem('chat_auth_session');
+
+          if (!session) throw new Error('Для смены сотрудника нужен вход');
+
+          localStorage.setItem(
+            'chat_auth_session',
+            JSON.stringify({ ...JSON.parse(session), user: { id: owner } })
+          );
+          localStorage.setItem(key, saved);
+        },
+        { key, owner, saved }
+      );
+      await route.fulfill({ json: directory });
+    },
+    { times: 1 }
+  );
+  await refresh();
+
+  expect(await nextTab.evaluate(name => localStorage.getItem(name), key)).toBe(
+    saved
+  );
+});
+
 test('после смены аккаунта черновик ИИ не виден другому сотруднику', async ({
   page
 }): Promise<void> => {
@@ -901,6 +985,7 @@ test('после смены аккаунта черновик ИИ не виде
     );
     await page.reload();
     await expect(editor(page)).toBeVisible({ timeout: 30_000 });
+    await expect(page).toHaveURL('/ai/' + first);
   };
 
   await changeUser('local-ui-test-second-user');

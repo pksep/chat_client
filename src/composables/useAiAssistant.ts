@@ -221,6 +221,7 @@ interface MastraRuntime {
 }
 
 const STORAGE_KEY = 'sep:chat:ai-assistant:v1';
+const assistantDocument = typeof document === 'undefined' ? undefined : document;
 
 const loadState = (): PersistedAiState => {
   const fallback: PersistedAiState = {
@@ -415,6 +416,14 @@ const persist = (): void => {
   if (typeof window === 'undefined') return;
 
   try {
+    // В WebKit закрытая страница ещё может обратиться к окну следующего входа.
+    if (window.document !== assistantDocument) return;
+
+    const ownerId = getAuthUser()?.id;
+    const storedOwnerId = getChatAuthSession()?.user?.id;
+
+    if (ownerId && storedOwnerId && ownerId !== storedOwnerId) return;
+
     window.localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
