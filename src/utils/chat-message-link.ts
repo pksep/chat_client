@@ -1,5 +1,6 @@
 import { TopicType } from '../services/useChatSDK/types';
 import type { AiMessageSource } from '../types/messages';
+import { APP_CLIENT_PARAM } from './chat-app-link';
 
 export interface ChatMessageLink extends AiMessageSource {
   type: 'topic';
@@ -30,11 +31,16 @@ export function chatMessageSource(
   };
 }
 
-/** Локальный адрес Чата может содержать параметр выбранной организации. */
+/** В адресной строке учитываем выбранную организацию и явный выбор веб-версии. */
 export function chatMessageAtLocation(
   location: Pick<Location, 'search' | 'pathname'>
 ): ChatMessageLink | null {
   const params = new URLSearchParams(location.search);
+  const clients = params.getAll(APP_CLIENT_PARAM);
+
+  if (clients.length === 1 && clients[0] === 'web')
+    params.delete(APP_CLIENT_PARAM);
+
   params.delete('organization');
 
   return chatMessageSource(location.pathname + '?' + params.toString());

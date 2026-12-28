@@ -793,8 +793,37 @@ test.describe('Ссылка на сообщение в чате', () => {
   }
 
   for (const section of ['dialogs', 'group']) {
-    test(`прямое открытие до загрузки списка, ${section}`, async ({ page }) => {
+    test(`выбор веб-версии сохраняет найденное сообщение, ${section}`, async ({
+      page
+    }): Promise<void> => {
       const calls = await readOnce(page);
+
+      await page.goto(path.replace('dialogs', section) + '&appClient=web');
+      await expectContext(page, calls);
+    });
+
+    test(`прямое открытие до загрузки списка, ${section}`, async ({
+      page
+    }): Promise<void> => {
+      const calls = await readOnce(page);
+
+      await page.addInitScript((): void => {
+        window.addEventListener(
+          'click',
+          event => {
+            const link = event.target;
+
+            if (
+              link instanceof HTMLAnchorElement &&
+              ['sepchat:', 'intent:'].includes(link.protocol)
+            ) {
+              event.preventDefault();
+              performance.mark('qa:open-app');
+            }
+          },
+          true
+        );
+      });
 
       // Последняя страница может быть недоступна, окно вокруг ссылки доступно.
       await page.route('**/messages/topic/' + threadId + '*', route =>
@@ -806,6 +835,11 @@ test.describe('Ссылка на сообщение в чате', () => {
       });
       await expectContext(page, calls);
       await expect(page).toHaveURL(new RegExp('/' + section + '/' + threadId));
+      expect(
+        await page.evaluate(
+          () => performance.getEntriesByName('qa:open-app').length
+        )
+      ).toBe(0);
     });
   }
 
