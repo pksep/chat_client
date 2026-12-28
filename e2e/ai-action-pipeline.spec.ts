@@ -1369,16 +1369,14 @@ test('остановка во время плавного показа раск�
   );
   await expect(body.locator('.ai-assistant__arrival')).toHaveCount(0);
   await expect(body.locator('strong')).toHaveText('Ручка');
-  expect(stops).toBe(1);
+  await expect.poll(() => stops).toBe(1);
 });
 
 test('Остановка ответа в обычном чате освобождает отправку и отбрасывает запоздалый ответ', async ({ page }) => {
   const sessionId = `stop-${Date.now()}`;
   await prepare(page, sessionId);
-  let release: () => void;
-  const gate = new Promise<void>(resolve => {
-    release = resolve;
-  });
+  const initialReply = Promise.withResolvers<void>();
+  const stopReply = Promise.withResolvers<void>();
   let calls = 0;
   let stopCalls = 0;
   let requestId: string | undefined;
@@ -1388,6 +1386,8 @@ test('Остановка ответа в обычном чате освобож�
     expect(body.threadId).toBe(sessionId);
     expect(body.requestContext.requestId).toBe(requestId);
     stopCalls++;
+    if (stopCalls === 2) await stopReply.promise;
+
     await route.fulfill({ json: { aborted: stopCalls > 1 } });
   });
   await page.route('**/action-tasks/**', route => route.fulfill({ json: { tasks: [] } }));
@@ -1395,7 +1395,7 @@ test('Остановка ответа в обычном чате освобож�
     const first = ++calls === 1;
     if (first) {
       requestId = route.request().postDataJSON().requestContext.requestId;
-      await gate;
+      await initialReply.promise;
     }
 
     await route.fulfill({
@@ -1413,13 +1413,23 @@ test('Остановка ответа в обычном чате освобож�
   await expect(stop).toBeVisible();
   await expect(stop.locator('.ai-assistant__stop-square')).toBeVisible();
   await expect(page.locator('.ai-assistant__editor .toolbar-button.right:visible')).toHaveCount(0);
-  await stop.click();
-  await expect(stop).toHaveCount(0);
-  expect(stopCalls).toBe(2);
+  const stage = page.locator('.ai-assistant__current-stage:visible');
 
-  release();
+  try {
+    await stop.click();
+    await expect(stop).toHaveCount(0);
+    await expect.poll(() => stopCalls).toBe(2);
+    await expect(stage).toContainText('Останавливаю ответ');
+    expect(calls).toBe(1);
+  } finally {
+    stopReply.resolve();
+    initialReply.resolve();
+  }
+
+  await expect(stage).toHaveCount(0);
   await send(page, 'Следующий запрос');
   await expect(page.locator('.ai-assistant__answer').getByText('Ответ на следующий запрос', { exact: true })).toBeVisible();
   await expect(page.getByText(/Запоздалый ответ|Соединение с сервисом прервалось|ИИ не вернул результат/)).toHaveCount(0);
+  expect(stopCalls).toBe(2);
   expect(calls).toBe(2);
 });
