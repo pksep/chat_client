@@ -798,6 +798,63 @@ describe('useMastra stream lifecycle', () => {
     }
   }
 
+  for (const action of ['approve', 'decline', 'stream'] as const) {
+    test(`стоп при зависшем запросе ${action} не ждёт заголовков и отклоняет поздний ответ`, async (): Promise<void> => {
+      if (action !== 'stream')
+        await saveChatMessages('chat', [question, prompt]);
+
+      const expectedChecks = action === 'stream' ? 0 : 1;
+      const runtime = await openHistory();
+      const late = createControlledStream();
+      let release: ((value: Response) => void) | undefined;
+      const blocked = (): Promise<Response> =>
+        new Promise<Response>(resolve => {
+          // Запрос остаётся открытым даже после сигнала отмены.
+          release = resolve;
+        });
+
+      const request = spyOn(globalThis, 'fetch');
+
+      if (action === 'stream') streamFactory = blocked;
+      else request.mockImplementationOnce(blocked);
+
+      request.mockResolvedValueOnce(Response.json({ aborted: true }));
+      approvalStatus = 'accepted';
+
+      const sending =
+        action === 'stream'
+          ? runtime.sendMessage('Проверь остаток')
+          : runtime.resolveToolApproval(action);
+
+      try {
+        await waitFor(() => Boolean(release));
+        runtime.stopResponse();
+        await waitFor(() => !runtime.messages.value.some(item => item.loading));
+        await sending;
+
+        expect(checkApproval).toHaveBeenCalledTimes(expectedChecks);
+        expect(runtime.pendingApproval.value).toBeNull();
+        expect(request).toHaveBeenCalledTimes(action === 'stream' ? 1 : 2);
+        expect(String(request.mock.calls.at(-1)?.[0])).toEndWith(
+          '/threads/abort'
+        );
+
+        const history = JSON.stringify(savedHistories.at(-1));
+
+        late.push({ type: 'text-delta', payload: { text: 'Поздний ответ' } });
+        release?.(late.response);
+        await waitFor(late.wasCancelled);
+
+        expect(JSON.stringify(savedHistories.at(-1))).toBe(history);
+        expect(checkApproval).toHaveBeenCalledTimes(expectedChecks);
+      } finally {
+        release?.(new Response(null, { status: 503 }));
+        await sending;
+        request.mockRestore();
+      }
+    });
+  }
+
   for (const failure of ['offline', 'empty', 'busy'] as const) {
     test(`после отправки решения при сбое ${failure} повторно проверяет только статус`, async (): Promise<void> => {
       const request = spyOn(globalThis, 'fetch');

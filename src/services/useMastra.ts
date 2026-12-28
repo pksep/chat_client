@@ -119,6 +119,33 @@ interface ActiveResponse {
 const AI_STREAM_UI_FLUSH_MS = 50;
 const AI_STREAM_SAVE_DEBOUNCE_MS = 250;
 
+// Браузер может оставить запрос открытым после отмены до получения заголовков.
+function fetchAiResponse(
+  url: string,
+  init: RequestInit & { signal: AbortSignal }
+): Promise<Response> {
+  const { signal } = init;
+
+  return new Promise<Response>((resolve, reject) => {
+    signal.throwIfAborted();
+
+    const onAbort = (): void => reject(signal.reason);
+
+    signal.addEventListener('abort', onAbort, { once: true });
+    void fetchWithAiAccess(url, init)
+      .then(response => {
+        if (signal.aborted) {
+          void response.body?.cancel().catch(() => undefined);
+
+          return;
+        }
+
+        resolve(response);
+      }, reject)
+      .finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+
 /** Новые записи с диска без повторов и без восстановления удалённых данных. */
 const unseenMessages = (local: Message[], stored: Message[]): Message[] => {
   if (!stored.length) return [];
@@ -583,7 +610,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
     // Запрос остановки может опередить регистрацию ответа на сервере.
     for (const delay of [0, 150, 300, 600]) {
       if (delay) await new Promise<void>(resolve => setTimeout(resolve, delay));
-      const response = await fetchWithAiAccess(
+      const response = await fetchAiResponse(
         `${apiBaseUrl}/agents/${encodeURIComponent(agentId)}/threads/abort`,
         {
           method: 'POST',
@@ -615,13 +642,13 @@ const useMastra = (options?: UseMastraOptions | false) => {
     decision: Exclude<ApprovalDecision, null>,
     token: string,
     requestId: string | undefined,
-    abortSignal?: AbortSignal,
+    abortSignal: AbortSignal,
     attachments: AiMessageAttachment[] = getActiveAttachments()
   ): Promise<Response> => {
     validateAiAttachments(attachments);
     const action =
       decision === 'approve' ? 'approve-tool-call' : 'decline-tool-call';
-    const response = await fetchWithAiAccess(
+    const response = await fetchAiResponse(
       localWorkspace ? `${workspaceUrl}/${action}` : `${apiBaseUrl}/agents/${encodeURIComponent(agentId)}/${action}`,
       {
         method: 'POST',
@@ -1503,7 +1530,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
         const url = localWorkspace
           ? `${workspaceUrl}/stream`
           : `${apiBaseUrl}/agents/${encodeURIComponent(agentId)}/stream`;
-        const response = await fetchWithAiAccess(url, {
+        const response = await fetchAiResponse(url, {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${token}`,
