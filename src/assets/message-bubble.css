@@ -1288,7 +1288,10 @@ div.message-content__file {
   gap: 4px;
 
   &>div {
-    width: calc(fit-content + 10px);
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    width: auto;
   }
 
   &>svg {
@@ -1301,11 +1304,15 @@ div.message-content__file {
 
   & .message-content__file__name {
     min-width: 110px;
+    max-width: 100%;
     margin-right: 10px;
     font-weight: 400;
     font-size: 16px;
     line-height: 100%;
     letter-spacing: 0%;
+    overflow-wrap: normal;
+    word-break: normal;
+    white-space: normal;
   }
 
   & .message-content__file__size {

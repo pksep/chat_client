@@ -21,5 +21,6 @@ export const getShortName = (name: string): string => {
 
   const start = base.slice(0, 22);
 
-  return `${start} ... ${ext}`;
+  // Keep the extension attached to the shortened name so it cannot wrap alone.
+  return `${start} ...\u00a0${ext}`;
 };
