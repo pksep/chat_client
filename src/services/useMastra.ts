@@ -1600,6 +1600,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
 
           clearStoredPendingApproval(approval);
 
+          run.checkpoint = undefined;
           approvalSent = false;
           cancelGeneration = undefined;
           // Проверка после устаревшего подтверждения создаёт новый ход без повтора
