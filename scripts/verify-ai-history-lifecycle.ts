@@ -366,13 +366,29 @@ try {
     streamRequests.push(async () => fresh.response);
     const second = runtime.sendMessage('Новый вопрос');
     await until(() => streamRequests.length === 0);
-    const late = channel();
-    if (fail) old.reject(new Error('Запоздавшая ошибка'));
-    else old.resolve(late.response);
+    // Остановка завершается до прихода запоздалого ответа.
+    let stopped = false;
+
+    void first.then(() => {
+      stopped = true;
+    });
+    await until(() => stopped);
     assert.deepEqual(await first, { accepted: true, responseText: null });
+
+    const late = channel();
+
+    if (fail) {
+      old.reject(new Error('Запоздавшая ошибка'));
+      await nextTick();
+    } else {
+      old.resolve(late.response);
+      await until(() => late.cancelled);
+    }
+
     assert.equal(runtime.lastError.value, null);
     assert.equal(runtime.messages.value[1].loading, true);
     if (!fail) assert.equal(late.cancelled, true);
+
     fresh.emit(text('Ответ на новый вопрос'), finish);
     await second;
     assert.deepEqual(
