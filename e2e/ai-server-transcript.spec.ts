@@ -864,6 +864,28 @@ for (const localProtocol of [0, 1] as const) {
   });
 }
 
+// Перед вставкой выделяем исходный текст через редактор. Прямая замена
+// диапазона в DOM может совпасть с восстановлением курсора после фокуса.
+const replaceQuestionText = async (
+  page: Page,
+  original: string,
+  replacement: string
+): Promise<void> => {
+  const input = page.locator(
+    '.ai-assistant__editor [contenteditable=true]:visible'
+  );
+
+  await expect(input).toHaveText(original);
+  await input.click();
+  await input.press('ControlOrMeta+a');
+  await expect
+    .poll(() => page.evaluate(() => window.getSelection()?.toString()))
+    .toBe(original);
+
+  await page.keyboard.insertText(replacement);
+  await expect(input).toHaveText(replacement);
+};
+
 test('цитата сохраняется после отправки, перезагрузки и редактирования обычного сообщения', async ({
   page
 }, testInfo) => {
@@ -957,9 +979,11 @@ test('цитата сохраняется после отправки, пере�
   await page
     .getByRole('button', { name: 'Редактировать', exact: true })
     .click();
-  await editor
-    .locator('[contenteditable="true"]')
-    .fill('Исправленный ответ с цитатой');
+  await replaceQuestionText(
+    page,
+    'Ответ с цитатой',
+    'Исправленный ответ с цитатой'
+  );
   await editor.locator('.toolbar-button.right:visible').click();
   await expect.poll(() => runs).toBe(2);
   await page.reload();
@@ -1080,13 +1104,7 @@ for (const failSave of [false, true]) {
       .getByRole('button', { name: 'Редактировать', exact: true })
       .click();
     const editor = page.locator('.ai-assistant__editor:has([contenteditable])');
-    const input = editor.locator('[contenteditable="true"]');
-    await expect(input).toHaveText('Старый вопрос');
-    await input.click();
-    await input.press('ControlOrMeta+a');
-    await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('Старый вопрос');
-    await page.keyboard.insertText('Исправленный вопрос');
-    await expect(input).toHaveText('Исправленный вопрос');
+    await replaceQuestionText(page, 'Старый вопрос', 'Исправленный вопрос');
     await editor.locator('.toolbar-button.right:visible').click();
     await expect.poll(() => writes).toBe(1);
     if (failSave) {

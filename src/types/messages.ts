@@ -52,6 +52,14 @@ export interface AIMessage {
   sourceId?: string;
   /** Служебная связь с ожидающим подтверждением сохраняется при обновлении страницы. */
   pendingToolApproval?: PendingToolApproval;
+  /** При обрыве связи можно только проверить, ожидает ли сервер исходное решение. */
+  approvalCheck?: {
+    promptId: string;
+    approval: PendingToolApproval;
+    decision: 'approve' | 'decline';
+    /** Сверка решения не подтверждает остановку вывода на сервере. */
+    stopUnconfirmed?: true;
+  };
 }
 
 export function getLocalAiMessageId(

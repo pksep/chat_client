@@ -21,7 +21,9 @@
       @forward-message="handlePinnedForwardMessage"
       @open-sticker-pack="messageListRef?.openStickerPack?.($event)"
     />
-    <AIAssistant v-if="chatAccess.ai && isAiRoute" ref="aiAssistantRef" />
+    <KeepAlive v-if="chatAccess.ai" :key="assistantOwner">
+      <AIAssistant v-if="isAiRoute" ref="aiAssistantRef" />
+    </KeepAlive>
 
     <template v-if="!isAiRoute && isMobile">
       <div
@@ -128,7 +130,8 @@ import type { IMessageListProps } from './interfaces/message-list';
 import { MAX_W_MD } from '../utils/constants';
 import { useUrlWatcher } from '../composables/navigation';
 import { RouteTypes } from '../composables/navigation/useUrlRouting';
-import { getAuthUser } from '../composables/useAuth';
+import { getAuthUser, getChatAuthSession } from '../composables/useAuth';
+import { getConfig } from '../services/useConfig';
 import PinnedMessages from './Messages/PinnedMessages.vue';
 import type {
   IMessage,
@@ -170,6 +173,12 @@ const emit = defineEmits<{
 }>();
 
 const authUser = computed(() => getAuthUser());
+const assistantOwner = computed(() =>
+  JSON.stringify([
+    getConfig().CHAT_API_DOMAIN,
+    authUser.value?.id ?? getChatAuthSession()?.user?.id
+  ])
+);
 
 const { state: isMobile } = useResizeState(MAX_W_MD);
 

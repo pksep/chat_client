@@ -9,6 +9,7 @@ import {
   buildChatAppUrl,
   parseDesktopChatAppUrl
 } from '../utils/chat-app-link';
+import { chatMessageAtLocation } from '../utils/chat-message-link';
 import { launchNativeApp } from '../utils/native-app-launch';
 import {
   buildPublicGroupCallInviteUrl,
@@ -114,6 +115,10 @@ export const initBrowserAppLinks = (): void => {
   if (!supportsAppHandoff()) return;
   const url = new URL(window.location.href);
   if (canonicalInvite(url.href)) return;
+
+  // Системная ссылка передаёт беседу без номера реплики. Открываем источник здесь.
+  if (chatMessageAtLocation(url)) return;
+
   if (
     url.searchParams.get(APP_CLIENT_PARAM) === 'web' ||
     url.searchParams.get(CALL_BROWSER_CHOICE_PARAM) === 'web' ||

@@ -482,6 +482,7 @@ import {
   getHasBrowserNetwork,
   markTopicReactionSeenChat,
   setSuspendIncomingMergeForTopic,
+  onChatSDKReady,
   waitForChatSDK
 } from '../services/useChat';
 import { isAnyCallModalVisible } from '../services/useCallState';
@@ -524,7 +525,9 @@ import {
 import { isUnreadTrackableMessage } from '../utils/messageTracking';
 import {
   consumePendingSearchNavigation,
-  getPendingSearchNavigation
+  discardCancelledSearchNavigation,
+  getPendingSearchNavigation,
+  type IMessageSearchResult
 } from '../composables/useMessageSearch';
 import {
   normalizeReplyQuoteOccurrenceIndex,
@@ -609,6 +612,7 @@ const messageListInputRef = useTemplateRef<any>('messageListInputRef');
 const route = useUrlWatcher();
 
 let linkedMessage = chatMessageAtLocation(window.location);
+let activeLinkedMessage: typeof linkedMessage = null;
 
 const { state: isMobile } = useResizeState(MAX_W_MD);
 const { state: isCompactMessageInput } = useResizeState(481, {
@@ -2679,6 +2683,7 @@ type ScrollToMessageObjectPayload = {
   quoteOccurrenceIndex?: number;
   allowOptimisticTarget?: boolean;
   shortTransition?: boolean;
+  canNavigate?: () => boolean;
   scrollBehavior?: MessageScrollBehavior;
 };
 
@@ -3260,7 +3265,8 @@ const navigateToMessageId = async (
   quoteOccurrenceIndex?: number,
   optimisticMessage?: IMessage | null,
   behavior: MessageScrollBehavior = 'smooth',
-  shortTransition = false
+  shortTransition = false,
+  canNavigate?: () => boolean
 ): Promise<boolean> => {
   const topicId = route.value.id;
   const revision = ++messageNavigationRevision;
@@ -3268,6 +3274,7 @@ const navigateToMessageId = async (
   const isCurrent = () =>
     route.value.id === topicId &&
     revision === messageNavigationRevision &&
+    (!canNavigate || canNavigate()) &&
     (!shortTransition ||
       !scrollAnchor.hasUserScrollIntentAfter(navigationStartedAt));
   messageNavigationTransition.cancel();
@@ -3474,7 +3481,8 @@ const handleScrollToMessage = async (
     getScrollTargetQuoteOccurrenceIndex(payload),
     getScrollTargetAllowOptimisticTarget(payload) ? message : null,
     getScrollTargetBehavior(payload),
-    isScrollToMessageObjectPayload(payload) && payload.shortTransition === true
+    isScrollToMessageObjectPayload(payload) && payload.shortTransition === true,
+    isScrollToMessageObjectPayload(payload) ? payload.canNavigate : undefined
   );
 };
 
@@ -3502,6 +3510,7 @@ const handlePendingSearchNavigation = async (): Promise<void> => {
   try {
     const didNavigate = await handleScrollToMessage({
       message: pendingResult.message,
+      canNavigate: pendingResult.canNavigate,
       allowOptimisticTarget: true,
       scrollBehavior: 'auto'
     });
@@ -3568,6 +3577,7 @@ const bootstrapPendingSearchNavigation = async (): Promise<void> => {
   try {
     await fetchAroundMessage(messageId, topicId, {
       updateVisible: true,
+      canNavigate: pendingResult.canNavigate,
       getLinkedContext: pendingResult.getLinkedContext
     });
 
@@ -4050,11 +4060,36 @@ watch(
       return;
     }
 
+    // После проверки личная ссылка может вести в «Избранное» того же чата.
+    // Передаём новой странице только уже проверенный адрес сообщения.
+    const favoriteTarget =
+      routeType === RouteTypes.FAVORITES &&
+      previousRouteType !== routeType &&
+      topicId === previousTopicId &&
+      !isNotificationRefreshRequestForTopic
+        ? getPendingSearchNavigation()
+        : null;
+
+    if (
+      !favoriteTarget?.linkedType ||
+      favoriteTarget.topicId !== topicId ||
+      favoriteTarget.id !== activeLinkedMessage?.messageId
+    ) {
+      activeLinkedMessage = source;
+      discardCancelledSearchNavigation();
+    }
+
     cancelInitialHistoryRecovery?.();
     let cancelled = false;
     let finishRetryWait: (() => void) | undefined;
+    let cancelLinkedMessage: (() => void) | undefined;
+    let finishPageWait: (() => void) | undefined;
+    let pendingSearchNavigationForTopic: IMessageSearchResult | null = null;
+
     cancelInitialHistoryRecovery = () => {
       cancelled = true;
+      cancelLinkedMessage?.();
+      finishPageWait?.();
       finishRetryWait?.();
     };
     const waitForHistoryRetry = (delay: number) =>
@@ -4102,15 +4137,51 @@ watch(
 
     // Выбираем окно вокруг проверенной реплики до чтения последней страницы.
     if (source) {
-      linkedMessage = null;
-      const [{ openForwardOrigin }] = await Promise.all([
+      const requestedAt = performance.now();
+      const owner = authUserId.value;
+      const [{ openForwardOrigin }, sdk] = await Promise.all([
         import('../composables/useAiForwardDraft'),
         waitForChatSDK()
       ]);
-      if (cancelled || route.value.id !== topicId) return;
+      const stillCurrent = (): boolean =>
+        !cancelled &&
+        route.value.id === topicId &&
+        topicSwitchToken === activeTopicSwitchToken &&
+        (!owner || authUserId.value === owner);
+      if (!stillCurrent()) return;
 
-      await openForwardOrigin(source);
-      if (cancelled || route.value.id !== topicId) return;
+      // Позицию мог выбрать сам сотрудник во время подключения или загрузки сообщения.
+      const canNavigate = (): boolean =>
+        activeLinkedMessage === source &&
+        route.value.id === topicId &&
+        (!owner || authUserId.value === owner) &&
+        !scrollAnchor.hasUserScrollIntentAfter(requestedAt);
+
+      linkedMessage = null;
+      if (sdk) {
+        await openForwardOrigin(source, canNavigate);
+        if (!stillCurrent()) return;
+      } else {
+        // Таймаут подключения не означает, что сообщение удалено. Пока показываем кэш.
+        cancelLinkedMessage = onChatSDKReady(() => {
+          void openForwardOrigin(source, canNavigate).then(() => {
+            const target = getPendingSearchNavigation();
+
+            if (
+              !stillCurrent() ||
+              !canNavigate() ||
+              target?.topicId !== topicId ||
+              target.id !== source.messageId
+            )
+              return;
+
+            // Уже проверенная реплика заменяет ожидание страницы и её повторов.
+            pendingSearchNavigationForTopic = target;
+            finishPageWait?.();
+            finishRetryWait?.();
+          });
+        });
+      }
     }
 
     const topicUnreadCount = getTopicUnreadBadgeCount(
@@ -4220,21 +4291,17 @@ watch(
     let notificationVisibleMessagesLimit = expandedLimit;
     let notificationHistoryIsFresh = false;
     let initialHistoryIsFresh = false;
-    const pendingSearchNavigationForTopic =
-      routeType !== RouteTypes.AI &&
-      getPendingSearchNavigation()?.topicId === topicId
-        ? getPendingSearchNavigation()
+    const initialTarget = getPendingSearchNavigation();
+    pendingSearchNavigationForTopic =
+      routeType !== RouteTypes.AI && initialTarget?.topicId === topicId
+        ? initialTarget
         : null;
-    const pendingSearchMessageId =
-      pendingSearchNavigationForTopic?.message?.id || '';
-    const shouldPositionToPendingSearch = !!pendingSearchMessageId;
-    const bootstrapAnchorMessageId = pendingSearchMessageId;
-    const shouldBootstrapAroundMessage = !!bootstrapAnchorMessageId;
+    const startsAroundMessage = !!pendingSearchNavigationForTopic?.message?.id;
     const shouldLockBootstrapScroll = false;
 
     setBootstrapScrollLock(topicSwitchToken, shouldLockBootstrapScroll);
-    isSearchNavigationPositioning.value = shouldPositionToPendingSearch;
-    if (shouldPositionToPendingSearch) {
+    isSearchNavigationPositioning.value = startsAroundMessage;
+    if (startsAroundMessage) {
       cancelSearchNavigationPositioningRelease();
     }
 
@@ -4280,9 +4347,9 @@ watch(
     const shouldHydrateBeforeInitialPaint = routeType !== RouteTypes.AI;
     const shouldRefreshHistoryBeforePaint =
       routeType !== RouteTypes.AI &&
-      !shouldBootstrapAroundMessage &&
+      !startsAroundMessage &&
       getHasHistoryNetwork();
-    if (shouldBootstrapAroundMessage) isAwaitingInitialHistory.value = false;
+    if (startsAroundMessage) isAwaitingInitialHistory.value = false;
     const hydrateInitialMessages = async (): Promise<IMessage[]> => {
       const hydrateFullHistory = () =>
         hydrateMessagesFromCache(topicId, undefined, {
@@ -4331,8 +4398,8 @@ watch(
     let readInitialMessages: (() => Promise<IMessage[]>) | undefined;
 
     // Уведомление может быть из середины серии: первый кадр ждёт последнюю страницу.
-    if (!shouldBootstrapAroundMessage) {
-      readInitialMessages = () =>
+    if (!startsAroundMessage) {
+      const readPage = (): Promise<IMessage[]> =>
         shouldScrollToBottomForNotification &&
         isNotificationRefreshRequestForTopic
           ? reconcileNotificationTopicMessages(
@@ -4358,12 +4425,26 @@ watch(
                 updateVisible: false,
                 revealIfEmpty: true,
                 replaceInitialWindow: shouldRefreshHistoryBeforePaint,
+                shouldApplyPage: source
+                  ? (): boolean =>
+                      !isStaleTopicSwitch() && !pendingSearchNavigationForTopic
+                  : undefined,
                 onNetworkApplied: () => {
                   initialHistoryIsFresh = true;
                   if (shouldScrollToBottomForNotification)
                     notificationHistoryIsFresh = true;
                 }
               });
+      readInitialMessages = cancelLinkedMessage
+        ? (): Promise<IMessage[]> =>
+            Promise.race([
+              readPage(),
+              new Promise<IMessage[]>(resolve => {
+                finishPageWait = (): void => resolve([]);
+              })
+            ])
+        : readPage;
+
       initialMessagesFetch = readInitialMessages();
     }
 
@@ -4448,7 +4529,7 @@ watch(
       }
 
       if (
-        !shouldBootstrapAroundMessage &&
+        !pendingSearchNavigationForTopic &&
         shouldKeepTopicSwitchBottomPosition(topicSwitchToken)
       ) {
         scrollToBottom({
@@ -4458,7 +4539,7 @@ watch(
       }
 
       if (
-        !shouldBootstrapAroundMessage &&
+        !pendingSearchNavigationForTopic &&
         !pendingInitialNotificationMessageId.value
       ) {
         scheduleVisibleMessagesExpansion(
@@ -4469,22 +4550,12 @@ watch(
       }
     }
 
-    if (shouldBootstrapAroundMessage) {
-      initialMessagesFetch = fetchAroundMessage(
-        bootstrapAnchorMessageId,
-        topicId,
-        {
-          updateVisible: true,
-          getLinkedContext: pendingSearchNavigationForTopic?.getLinkedContext
-        }
-      );
-    }
-
     let initialMessages = (await initialMessagesFetch) || [];
 
     if (isStaleTopicSwitch()) return;
     let retryDelay = 1000;
     while (
+      !pendingSearchNavigationForTopic &&
       (isAwaitingInitialHistory.value || shouldRefreshHistoryBeforePaint) &&
       !(shouldScrollToBottomForNotification
         ? notificationHistoryIsFresh
@@ -4499,13 +4570,37 @@ watch(
       // Повторяем и фоновое чтение: кеш может содержать только новые сообщения.
       await waitForHistoryRetry(retryDelay);
       if (isStaleTopicSwitch()) return;
+      if (pendingSearchNavigationForTopic) break;
       retryDelay = Math.min(retryDelay * 2, 30_000);
       if (!getHasHistoryNetwork() || !getIsAppActivelyVisible()) continue;
       initialMessages = await readInitialMessages();
       if (isStaleTopicSwitch()) return;
     }
+
+    finishPageWait = undefined;
+    const shouldBootstrapAroundMessage =
+      !!pendingSearchNavigationForTopic?.message?.id;
+
+    if (pendingSearchNavigationForTopic && !canReuseResidentHistory) {
+      initialHistoryRefreshFailed.value = false;
+      isAwaitingInitialHistory.value = false;
+      isSearchNavigationPositioning.value = true;
+      cancelSearchNavigationPositioningRelease();
+
+      const target = pendingSearchNavigationForTopic;
+      initialMessages =
+        (await fetchAroundMessage(target.message.id, topicId, {
+          updateVisible: true,
+          canNavigate: target.canNavigate,
+          getLinkedContext: target.getLinkedContext
+        })) || [];
+
+      if (isStaleTopicSwitch()) return;
+    }
+
     if (canReuseResidentHistory) {
       if (
+        pendingSearchNavigationForTopic ||
         !initialHistoryIsFresh ||
         initialNavigationRevision !== messageNavigationRevision
       )
@@ -4741,7 +4836,7 @@ watch(
     }
 
     const shouldKeepInitialBottomPosition =
-      !shouldPositionToPendingSearch &&
+      !shouldBootstrapAroundMessage &&
       (shouldScrollToBottomForNotification ||
         shouldKeepTopicSwitchBottomPosition(topicSwitchToken));
 
@@ -4793,7 +4888,7 @@ watch(
     completedTopicSwitchToken = topicSwitchToken;
     lastFloatingDateDividerScrollTop = chatWrapperRef.value?.scrollTop ?? null;
     await handlePendingSearchNavigation();
-    if (shouldPositionToPendingSearch) {
+    if (shouldBootstrapAroundMessage) {
       releaseSearchNavigationPositioningAfterPaint(topicSwitchToken);
     }
     setReadReceiptsEnabled(true);
@@ -5068,6 +5163,8 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  activeLinkedMessage = null;
+  discardCancelledSearchNavigation();
   cancelInitialHistoryRecovery?.();
   desktopBeforeInstall.delete(updateLocalStorageInputText);
   if (route.value?.id) {

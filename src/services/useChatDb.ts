@@ -1,6 +1,22 @@
-import { AIMessage } from '../types/messages';
+import type { AIMessage } from '../types/messages';
+import { restoreHistoryFiles, writeHistoryWithFiles } from './aiHistoryFiles';
 
 type Message = AIMessage;
+
+type SelectNewMessages = (history: Message[], incoming: Message[]) => Message[];
+
+type ChatWriteOptions =
+  | {
+      conversationGeneration?: number;
+      conversationProtocol?: 0 | 1;
+      selectNew?: never;
+      createOnly?: boolean;
+    }
+  | {
+      conversationGeneration: number;
+      conversationProtocol?: never;
+      selectNew: SelectNewMessages;
+    };
 
 const DB_NAME = 'chat-messages-db';
 const DB_VERSION = 2;
@@ -64,7 +80,7 @@ class ChatDB {
                 timestamp = Date.now();
               }
               return {
-                ...msg,
+                ...restoreHistoryFiles(msg),
                 timestamp
               };
             })
@@ -79,9 +95,11 @@ class ChatDB {
   static async put(
     chatId: string,
     messages: Message[],
-    conversationGeneration?: number,
-    conversationProtocol?: 0 | 1
-  ): Promise<void> {
+    options: ChatWriteOptions = {}
+  ): Promise<number> {
+    const { conversationGeneration, conversationProtocol, selectNew } = options;
+    let count = messages.length;
+
     // Снимок фиксируется до первого ожидания: следующий ответ не изменяет
     // уже поставленную запись, а позднее открытие базы не возвращает старую историю.
     const serializableMessages = messages.map(msg => {
@@ -132,56 +150,97 @@ class ChatDB {
 
       return copy;
     });
-    const data = {
-      chatId,
-      messages: serializableMessages,
-      timestamp: new Date().toISOString()
+
+    const timestamp = new Date().toISOString();
+
+    const persist = async (snapshot: Message[]): Promise<void> => {
+      const db = await this.openDB();
+
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        let failure: DOMException | null = null;
+
+        this.closeAfterTransaction(db, tx);
+
+        tx.oncomplete = () => (failure ? reject(failure) : resolve());
+        tx.onerror = event => {
+          // В WebKit причина есть в запросе до заполнения tx.error.
+          if (event.target instanceof IDBRequest) failure = event.target.error;
+        };
+        tx.onabort = () =>
+          reject(
+            failure ??
+              tx.error ??
+              new Error('Не удалось сохранить историю чата.')
+          );
+
+        const store = tx.objectStore(STORE_NAME);
+        const previous = store.get(chatId);
+
+        previous.onsuccess = () => {
+          const oldGeneration = previous.result?.conversationGeneration;
+
+          // Другое окно могло уже очистить историю. Старый поток не понижает её версию.
+          if (
+            (conversationGeneration !== undefined &&
+              typeof oldGeneration === 'number' &&
+              oldGeneration > conversationGeneration) ||
+            (selectNew && (oldGeneration ?? 0) !== conversationGeneration)
+          ) {
+            tx.abort();
+            return;
+          }
+
+          // Пока открывали пустой диалог, другая вкладка могла сохранить первый ответ.
+          if ('createOnly' in options && options.createOnly && previous.result)
+            return;
+
+          // Другая вкладка могла записать новые ответы после чтения снимка.
+          // Отбираем недоставленные сообщения внутри этой же транзакции.
+          let messagesToStore = snapshot;
+
+          if (selectNew) {
+            const history: Message[] = Array.isArray(previous.result?.messages)
+              ? previous.result.messages
+              : [];
+            const fresh = selectNew(history, snapshot);
+            count = fresh.length;
+            if (!count) return;
+
+            messagesToStore = [...history, ...fresh];
+          }
+
+          const generation = conversationGeneration ?? oldGeneration;
+          const protocol =
+            conversationProtocol ??
+            (selectNew || generation === oldGeneration
+              ? previous.result?.conversationProtocol
+              : undefined);
+
+          store.put({
+            chatId,
+            messages: messagesToStore,
+            timestamp,
+            ...(typeof generation === 'number'
+              ? { conversationGeneration: generation }
+              : {}),
+            ...(protocol === 0 || protocol === 1
+              ? { conversationProtocol: protocol }
+              : {})
+          });
+        };
+      });
     };
+
     const write = (pendingWrites.get(chatId) ?? Promise.resolve())
       .catch(() => undefined)
-      .then(async () => {
-        const db = await this.openDB();
-        await new Promise<void>((resolve, reject) => {
-          const tx = db.transaction(STORE_NAME, 'readwrite');
-          this.closeAfterTransaction(db, tx);
-          tx.oncomplete = () => resolve();
-          tx.onabort = () =>
-            reject(tx.error ?? new Error('Не удалось сохранить историю чата.'));
-          tx.onerror = () => reject(tx.error);
-          const store = tx.objectStore(STORE_NAME);
-          const previous = store.get(chatId);
-          previous.onsuccess = () => {
-            const oldGeneration = previous.result?.conversationGeneration;
-            // Другое окно могло уже очистить историю. Старый поток не понижает её версию.
-            if (
-              conversationGeneration !== undefined &&
-              typeof oldGeneration === 'number' &&
-              oldGeneration > conversationGeneration
-            ) {
-              tx.abort();
-              return;
-            }
-            const generation = conversationGeneration ?? oldGeneration;
-            const protocol =
-              conversationProtocol ??
-              (generation === oldGeneration
-                ? previous.result?.conversationProtocol
-                : undefined);
-            store.put({
-              ...data,
-              ...(typeof generation === 'number'
-                ? { conversationGeneration: generation }
-                : {}),
-              ...(protocol === 0 || protocol === 1
-                ? { conversationProtocol: protocol }
-                : {})
-            });
-          };
-        });
-      });
+      .then(() => writeHistoryWithFiles(serializableMessages, persist));
+
     pendingWrites.set(chatId, write);
     try {
       await write;
+
+      return count;
     } finally {
       if (pendingWrites.get(chatId) === write) pendingWrites.delete(chatId);
     }
@@ -260,16 +319,37 @@ const saveMessages = async (
       throw new Error('Invalid chatId provided to saveMessages: ' + chatId);
     }
 
-    await ChatDB.put(
-      chatId,
-      messages,
+    await ChatDB.put(chatId, messages, {
       conversationGeneration,
       conversationProtocol
-    );
+    });
   } catch (error) {
     console.error('Error saving messages:', error);
     throw error;
   }
+};
+
+/** Создаёт пустую историю только при отсутствии записи в той же транзакции. */
+const ensureInitialChatHistory = async (chatId: string): Promise<void> => {
+  if (!chatId) throw new Error('Не указан чат для создания истории.');
+
+  await ChatDB.put(chatId, [], {
+    conversationGeneration: 0,
+    conversationProtocol: 0,
+    createOnly: true
+  });
+};
+
+/** Дописывает новые результаты в текущую историю без смены её формата. */
+const appendChatMessages = async (
+  chatId: string,
+  incoming: Message[],
+  conversationGeneration: number,
+  selectNew: SelectNewMessages
+): Promise<number> => {
+  if (!chatId) throw new Error('Не указан чат для добавления сообщений.');
+
+  return ChatDB.put(chatId, incoming, { conversationGeneration, selectNew });
 };
 
 /** Сообщения и версия читаются одной операцией: очистка в другом окне не смешивает два состояния. */
@@ -394,6 +474,8 @@ export {
   useChatDb,
   loadMessages,
   saveMessages,
+  appendChatMessages,
+  ensureInitialChatHistory,
   getOrCreateChatHistory,
   getChatHistorySnapshot,
   getChatHistoryGeneration,

@@ -63,6 +63,29 @@ let transcriptRead: (
   throw new Error('Непредусмотренное чтение новой переписки');
 };
 mock.module('../src/services/useChatDb', () => ({
+  ensureInitialChatHistory: async (id: string): Promise<void> => {
+    if (histories.has(id)) return;
+
+    histories.set(id, []);
+    historyGenerations.set(id, 0);
+    historyProtocols.set(id, 0);
+  },
+  appendChatMessages: async (
+    ...args: Parameters<
+      typeof import('../src/services/useChatDb').appendChatMessages
+    >
+  ): Promise<number> => {
+    const [id, incoming, generation, select] = args;
+
+    assert.equal(historyGenerations.get(id) ?? 0, generation);
+
+    const saved = histories.get(id) ?? [];
+    const fresh = select(saved, incoming);
+
+    if (fresh.length) histories.set(id, structuredClone([...saved, ...fresh]));
+
+    return fresh.length;
+  },
   getChatHistorySnapshot: async (id: string) => {
     beforeSnapshotRead();
     const snapshot = {
@@ -90,7 +113,26 @@ mock.module('../src/services/useChatDb', () => ({
     if (protocol !== undefined) historyProtocols.set(id, protocol);
   }
 }));
+const approvalChecks: string[] = [];
+
 mock.module('../src/services/aiConversationHistory', () => ({
+  fetchAiApprovalStatus: async (
+    ...args: Parameters<
+      typeof import('../src/services/aiConversationHistory').fetchAiApprovalStatus
+    >
+  ): Promise<'accepted'> => {
+    const [, id, check] = args;
+
+    assert.deepEqual(check, {
+      generation: 0,
+      requestId: 'decision-request',
+      runId: 'decision-run',
+      toolCallId: 'decision-tool'
+    });
+    approvalChecks.push(id);
+
+    return 'accepted';
+  },
   mutateAiConversation: (_: string, id: string, input: AiHistoryMutation) =>
     mutateHistory(id, input),
   setAiConversationMessagePin: (
@@ -283,7 +325,10 @@ try {
     await until(() => streamRequests.length === 0);
     await runtime.deleteMessages([0]);
     source.emit(text('Новый ответ'), finish, text('Лишний ответ'));
-    await sending;
+    assert.deepEqual(await sending, {
+      accepted: true,
+      responseText: 'Новый ответ'
+    });
     assert.deepEqual(
       runtime.messages.value.map(message => message.content),
       ['Новый вопрос', 'Новый ответ']
@@ -294,6 +339,15 @@ try {
       ['Новый вопрос', 'Новый ответ']
     );
     runtime.dispose();
+
+    const reopened = useMastra({ chatId: id, agentId: 'generalAgent' });
+    runtimes.push(reopened);
+    await until(() => !reopened.isInitializing.value);
+    assert.deepEqual(
+      reopened.messages.value.map(message => message.content),
+      ['Новый вопрос', 'Новый ответ']
+    );
+    reopened.dispose();
   }
   // Старый HTTP-запрос намеренно игнорирует AbortSignal: ни ответ, ни ошибка не меняют новый чат.
   for (const fail of [false, true]) {
@@ -312,13 +366,29 @@ try {
     streamRequests.push(async () => fresh.response);
     const second = runtime.sendMessage('Новый вопрос');
     await until(() => streamRequests.length === 0);
-    const late = channel();
-    if (fail) old.reject(new Error('Запоздавшая ошибка'));
-    else old.resolve(late.response);
+    // Остановка завершается до прихода запоздалого ответа.
+    let stopped = false;
+
+    void first.then(() => {
+      stopped = true;
+    });
+    await until(() => stopped);
     assert.deepEqual(await first, { accepted: true, responseText: null });
+
+    const late = channel();
+
+    if (fail) {
+      old.reject(new Error('Запоздавшая ошибка'));
+      await nextTick();
+    } else {
+      old.resolve(late.response);
+      await until(() => late.cancelled);
+    }
+
     assert.equal(runtime.lastError.value, null);
     assert.equal(runtime.messages.value[1].loading, true);
     if (!fail) assert.equal(late.cancelled, true);
+
     fresh.emit(text('Ответ на новый вопрос'), finish);
     await second;
     assert.deepEqual(
@@ -1609,8 +1679,136 @@ try {
     assert.equal(runtime.pendingApproval.value?.toolCallId, 'tool');
     runtime.dispose();
   }
+  // Доставка сводки после обрыва не скрывает решение и не вызывает повторную отправку.
+  {
+    const requestId = 'decision-request';
+    const requests = modelRequests.length;
+    const delivery: AIMessage = {
+      id: 'morning',
+      sourceId: 'morning-report',
+      role: 'assistant',
+      content: 'Утренняя сводка'
+    };
+    const { id, runtime } = await create([
+      { id: requestId, role: 'user', content: 'Настрой сводку' },
+      {
+        id: 'decision-prompt',
+        requestId,
+        role: 'assistant',
+        content: 'Настроить?'
+      },
+      {
+        id: 'decision-status',
+        requestId,
+        role: 'assistant',
+        content: 'Решение не проверено',
+        approvalCheck: {
+          promptId: 'decision-prompt',
+          decision: 'approve',
+          approval: {
+            runId: 'decision-run',
+            toolCallId: 'decision-tool',
+            toolName: 'automation_schedule_create',
+            args: {}
+          }
+        }
+      },
+      delivery
+    ]);
+
+    assert.deepEqual(approvalChecks, [id]);
+    assert.match(runtime.messages.value[2].content, /Сервер получил решение/);
+    assert.equal(histories.get(id)?.[2].approvalCheck, undefined);
+    assert.equal(runtime.pendingApproval.value, null);
+    assert.equal(
+      await runtime.appendExternalMessages([delivery], () => true),
+      0
+    );
+    assert.equal(histories.get(id)?.length, 4);
+    assert.equal(modelRequests.length, requests);
+    runtime.dispose();
+  }
+
+  // Новая сводка и чужой ответ переживают удаление одной строки, но не очистку диалога.
+  for (const action of ['remove', 'clear'] as const) {
+    const old: AIMessage = {
+      id: 'old',
+      role: 'user',
+      content: 'Старый вопрос'
+    };
+    const other: AIMessage = {
+      id: 'other',
+      role: 'assistant',
+      content: 'Ответ во втором окне'
+    };
+    const delivery: AIMessage = {
+      sourceId: 'automation:1:report',
+      role: 'assistant',
+      content: 'Новая сводка'
+    };
+    const { id, runtime } = await create([old]);
+    const reading = deferred<void>();
+    const release = deferred<void>();
+
+    histories.set(id, [old, other]);
+    afterSnapshotRead = async (key: string): Promise<void> => {
+      if (key !== id) return;
+
+      reading.resolve();
+      await release.promise;
+    };
+
+    const append = runtime.appendExternalMessages([delivery], () => true);
+
+    await reading.promise;
+
+    const mutation =
+      action === 'remove'
+        ? runtime.deleteMessages([0])
+        : runtime.clearMessages();
+
+    if (action === 'clear')
+      await until(() => serverGenerations.get(id)?.generation === 1);
+
+    afterSnapshotRead = async (): Promise<void> => {};
+    release.resolve();
+
+    const [count] = await Promise.all([append, mutation]);
+    const expected =
+      action === 'remove' ? [other.content, delivery.content] : [];
+
+    assert.deepEqual(
+      histories.get(id)?.map(item => item.content),
+      expected
+    );
+    assert.deepEqual(
+      runtime.messages.value.map(item => item.content),
+      expected
+    );
+    assert.equal(count, action === 'remove' ? 1 : 0);
+    assert.equal(historyGenerations.get(id), action === 'remove' ? 0 : 1);
+    runtime.dispose();
+
+    const reopened = useMastra({ chatId: id, agentId: 'generalAgent' });
+
+    runtimes.push(reopened);
+    await reopened.waitForHistory();
+
+    if (action === 'remove')
+      assert.equal(
+        await reopened.appendExternalMessages([delivery], () => true),
+        0
+      );
+
+    assert.deepEqual(
+      reopened.messages.value.map(item => item.content),
+      expected
+    );
+    reopened.dispose();
+  }
+
   console.log(
-    'История ИИ: 48 сценариев отмены, очистки, восстановления, отправки одного хода, подтверждения, закрепления, удаления, редактирования, цитирования и отказа записи прошли.'
+    'История ИИ. Пройден 51 сценарий отмены, очистки, восстановления, доставки, отправки одного хода, подтверждения, закрепления, удаления, редактирования, цитирования и отказа записи.'
   );
 } finally {
   runtimes.forEach(runtime => runtime.dispose());

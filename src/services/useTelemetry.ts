@@ -65,6 +65,7 @@ type TelemetryEvent = {
 
 const TELEMETRY_BATCH_SIZE = 20;
 const TELEMETRY_MAX_BATCH_BYTES = 90 * 1024;
+const TELEMETRY_KEEPALIVE_BYTES = 32 * 1024;
 const TELEMETRY_EMPTY_BATCH_BYTES = '{"events":[]}'.length;
 const telemetryEncoder = new TextEncoder();
 const TELEMETRY_MAX_QUEUE_SIZE = 300;
@@ -430,7 +431,9 @@ const removeTelemetryEvents = (ids: ReadonlySet<string>): void => {
   persistNetworkTelemetry(telemetryQueue);
 };
 
-export const flushTelemetryEvents = async (): Promise<void> => {
+export const flushTelemetryEvents = async (
+  reason?: 'unload'
+): Promise<void> => {
   if (isTelemetryFlushInFlight) {
     return;
   }
@@ -493,7 +496,9 @@ export const flushTelemetryEvents = async (): Promise<void> => {
       }
 
       const nextBytes = bytes + eventBytes + (batch.length > 0 ? 1 : 0);
-      const byteLimit = sendingAuthEvents ? 32 * 1024 : telemetryBatchByteLimit;
+      const byteLimit = sendingAuthEvents
+        ? TELEMETRY_KEEPALIVE_BYTES
+        : telemetryBatchByteLimit;
       if (batch.length > 0 && nextBytes > byteLimit) break;
       batch.push(event);
       bytes = nextBytes;
@@ -502,6 +507,13 @@ export const flushTelemetryEvents = async (): Promise<void> => {
 
     while (batch.length > 0 && getTelemetryAuthToken() === token) {
       const body = JSON.stringify({ events: batch });
+      // После ответа 413 меньший пакет уже может пройти при закрытии страницы.
+      const keepalive =
+        sendingAuthEvents ||
+        (reason === 'unload' &&
+          telemetryEncoder.encode(body).byteLength <=
+            TELEMETRY_KEEPALIVE_BYTES);
+
       const response = await withNetworkTimeout(
         signal =>
           fetch(`${api}/telemetry/events`, {
@@ -512,7 +524,7 @@ export const flushTelemetryEvents = async (): Promise<void> => {
             },
             body,
             signal,
-            ...(sendingAuthEvents ? { keepalive: true } : {})
+            ...(keepalive ? { keepalive: true } : {})
           }),
         TELEMETRY_RETRY_DELAY_MS
       );
@@ -707,7 +719,7 @@ if (typeof window !== 'undefined') {
       name: 'app.page.before_unload',
       entityType: 'app'
     });
-    void flushTelemetryEvents();
+    void flushTelemetryEvents('unload');
   });
 
   window.addEventListener('pagehide', event => {
@@ -718,7 +730,7 @@ if (typeof window !== 'undefined') {
       entityType: 'app',
       payload: { persisted: event.persisted }
     });
-    void flushTelemetryEvents();
+    void flushTelemetryEvents('unload');
   });
 
   window.addEventListener('pageshow', event => {

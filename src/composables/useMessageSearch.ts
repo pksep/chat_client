@@ -33,6 +33,7 @@ export interface IMessageSearchResult {
   message: IMessage;
   topic?: ITopic | null;
   linkedType?: TopicType;
+  canNavigate?: () => boolean;
   getLinkedContext?: () => IMessage[] | undefined;
   previewText: string;
   pinComments?: PinComment[];
@@ -356,15 +357,21 @@ export const consumePendingSearchNavigation = (
     return null;
   }
 
-  const result = pendingSearchNavigation.value;
+  const result = getPendingSearchNavigation();
   pendingSearchNavigation.value = null;
+
   return result;
 };
 
 export const getPendingSearchNavigation = (): IMessageSearchResult | null => {
   const result = pendingSearchNavigation.value;
 
-  return result?.getLinkedContext && !result.getLinkedContext() ? null : result;
+  return result?.canNavigate && !result.canNavigate() ? null : result;
+};
+
+export const discardCancelledSearchNavigation = (): void => {
+  if (pendingSearchNavigation.value?.canNavigate?.() === false)
+    pendingSearchNavigation.value = null;
 };
 
 export const navigateToSearchResult = (result: IMessageSearchResult): void => {

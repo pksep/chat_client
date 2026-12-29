@@ -33,6 +33,70 @@ const schemas: Record<string, DatabaseSchema> = {
 
 const connections = new Map<string, Promise<IDBDatabase | null>>();
 
+const INDEXED_DB_RESET_EPOCH = 'chat-client-indexeddb-reset-2026-04-29-v1';
+const INDEXED_DB_RESET_DONE_KEY = 'chat.indexeddb.reset.done';
+const INDEXED_DB_NAMES = [
+  'chat-sync-shadow-db',
+  'chat-topic-messages-db',
+  'chat-offline-state-db',
+  'chat-media-blob-cache-db'
+];
+// В chat-messages-db хранятся история ИИ и исходники поручений, её сохраняем.
+
+const resetKey = (name: string): string =>
+  `${INDEXED_DB_RESET_DONE_KEY}.${name}`;
+
+const resetCache = async (name: string): Promise<boolean> => {
+  const key = resetKey(name);
+
+  if (localStorage.getItem(key) === INDEXED_DB_RESET_EPOCH) {
+    return true;
+  }
+
+  const deleted = await new Promise<boolean>(resolve => {
+    const request = indexedDB.deleteDatabase(name);
+
+    request.onsuccess = () => resolve(true);
+    request.onerror = () => {
+      console.warn(`Не удалось очистить кэш ${name}`);
+      resolve(false);
+    };
+    request.onblocked = () => {
+      // После закрытия другой вкладки запрос продолжится.
+      console.warn(`Очистка кэша ${name} ожидает закрытия другого подключения`);
+    };
+  });
+
+  if (deleted) {
+    // При перезапуске повторяем только незавершённые удаления.
+    localStorage.setItem(key, INDEXED_DB_RESET_EPOCH);
+  }
+
+  return deleted;
+};
+
+export const runIndexedDbResetIfNeeded = async (): Promise<void> => {
+  if (
+    typeof indexedDB === 'undefined' ||
+    typeof localStorage === 'undefined' ||
+    localStorage.getItem(INDEXED_DB_RESET_DONE_KEY) === INDEXED_DB_RESET_EPOCH
+  ) {
+    return;
+  }
+
+  // IndexedDB упорядочивает запросы к каждой базе. Ставим все удаления
+  // в очередь до первого открытия баз, чтобы сохранить новые отправки.
+  const deleted = await Promise.all(INDEXED_DB_NAMES.map(resetCache));
+
+  if (deleted.every(Boolean)) {
+    localStorage.setItem(INDEXED_DB_RESET_DONE_KEY, INDEXED_DB_RESET_EPOCH);
+
+    for (const name of INDEXED_DB_NAMES) {
+      localStorage.removeItem(resetKey(name));
+    }
+  }
+};
+
 export const openChatDatabase = (name: string): Promise<IDBDatabase | null> => {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   const existing = connections.get(name);
@@ -75,8 +139,7 @@ export const openChatDatabase = (name: string): Promise<IDBDatabase | null> => {
 
 export const prepareChatDatabases = (): void => {
   if (
-    localStorage.getItem('chat.indexeddb.reset.done') !==
-    'chat-client-indexeddb-reset-2026-04-29-v1'
+    localStorage.getItem(INDEXED_DB_RESET_DONE_KEY) !== INDEXED_DB_RESET_EPOCH
   )
     return;
   // Открываем те же соединения до импорта Vue, не читая историю и вложения.

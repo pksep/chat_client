@@ -297,6 +297,271 @@ for (const { status, code, recover, userMessage } of [
   });
 }
 
+for (const [interrupt, status] of [
+  ['остановка подтверждения', 'pending'],
+  ['остановка подтверждения', 'accepted'],
+  ['остановка подтверждения', 'unknown'],
+  ['сервер не подтвердил остановку', 'accepted'],
+  ['сервер не подтвердил остановку', 'pending'],
+  ['сервер не подтвердил остановку', 'unknown'],
+  ['перезагрузка во время подтверждения', 'pending'],
+  ['перезагрузка во время подтверждения', 'accepted']
+] as const) {
+  test(`${interrupt}, проверка решения ${status}`, async ({
+    page
+  }): Promise<void> => {
+    const id = `approval-stop-${status}-${Date.now()}`;
+    const runId = 'time-entry-run';
+    const toolCallId = 'time-entry-tool-call';
+    const attempts: string[] = [];
+    const checks: string[] = [];
+    const failedStop = interrupt === 'сервер не подтвердил остановку';
+    const slowStop = failedStop && status === 'pending';
+    const abortReply = Promise.withResolvers<void>();
+    const statusReply = Promise.withResolvers<void>();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    let requestId = '';
+    let responses = 0;
+
+    await prepareAiSession(page, id);
+    if (interrupt === 'перезагрузка во время подтверждения') {
+      const started = Date.now() - 1_000;
+      const task = {
+        id: 'previous',
+        requestId: 'other-request',
+        title: 'Проверить остаток',
+        version: 1,
+        revision: 1,
+        digest: 'd'.repeat(64),
+        approved: true,
+        status: 'running',
+        completed: 0,
+        createdAt: started,
+        updatedAt: started,
+        steps: []
+      };
+
+      await page.route('**/action-tasks/' + id, route => {
+        const completed = {
+          ...task,
+          version: 2,
+          updatedAt: started + 1_000,
+          status: 'completed'
+        };
+        const tasks = attempts.length ? [completed] : [task];
+
+        if (attempts.length && status === 'pending')
+          tasks.push({
+            ...completed,
+            id: 'later',
+            requestId: 'other-late-request'
+          });
+
+        return route.fulfill({ json: { tasks } });
+      });
+    }
+
+    await page.route('**/api/agents/generalAgent/stream*', route => {
+      responses += 1;
+      requestId = route.request().postDataJSON().requestContext.requestId;
+      const event = {
+        type: 'tool-call-approval',
+        runId,
+        payload: {
+          toolCallId,
+          toolName: 'board_actions_task_time_entries_create',
+          args: {
+            taskId: 42,
+            taskTitle: 'Проверка чертежей',
+            durationMinutes: 120,
+            comment: 'Проверил размеры',
+            idempotencyKey: 'private-time-key'
+          }
+        }
+      };
+
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: `data: ${JSON.stringify(event)}\n\n`
+      });
+    });
+    await page.route(
+      '**/api/agents/generalAgent/approve-tool-call**',
+      async route => {
+        const body = route.request().postDataJSON();
+
+        expect(body).toMatchObject({ runId, toolCallId });
+        attempts.push(body.requestContext.requestId);
+        const first = attempts.length === 1;
+
+        if (first) await held;
+
+        const text = first ? 'Поздний ответ' : 'Запись проверена';
+
+        return route.fulfill({
+          contentType: 'text/event-stream',
+          body: `data: ${JSON.stringify({ type: 'text-delta', payload: { text } })}\n\ndata: {"type":"finish"}\n\n`
+        });
+      }
+    );
+    await page.route(
+      '**/api/agents/generalAgent/threads/abort',
+      async route => {
+        if (slowStop) await abortReply.promise;
+
+        return route.fulfill(
+          failedStop ? { status: 503, body: '' } : { json: { aborted: true } }
+        );
+      }
+    );
+    await page.route('**/conversations/' + id + '*', async route => {
+      const url = new URL(route.request().url());
+
+      if (!url.search) return route.fallback();
+
+      expect(route.request().method()).toBe('GET');
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        requestId,
+        runId,
+        toolCallId,
+        generation: '0'
+      });
+      checks.push(requestId);
+      if (slowStop) await statusReply.promise;
+
+      const approvalStatus = checks.length === 1 ? status : 'pending';
+
+      return route.fulfill({
+        json: { deleted: false, generation: 0, protocol: 0, approvalStatus }
+      });
+    });
+
+    const confirm = page.getByRole('button', {
+      name: 'Подтвердить',
+      exact: true
+    });
+    const stop = page.getByRole('button', { name: 'Остановить ответ' });
+    const answers = page.locator(
+      '.ai-assistant__message--assistant .message-content__html'
+    );
+
+    try {
+      await page.goto('/ai/' + id);
+      await sendEditorMessage(page, 'Запиши в задачу 42 два часа');
+      await confirm.click({ timeout: 30_000 });
+      await expect.poll(() => attempts.length).toBe(1);
+      if (interrupt === 'перезагрузка во время подтверждения') {
+        // Опрос завершает соседнее поручение до получения ответа на решение.
+        await expect
+          .poll(
+            () =>
+              page.evaluate(async chatId => {
+                const path = '/src/services/useChatDb.ts';
+                const db: typeof import('../src/services/useChatDb') =
+                  await import(path);
+                const { messages } = await db.getChatHistorySnapshot(chatId);
+
+                return messages.filter(row => row.actionTask?.version === 2)
+                  .length;
+              }, id),
+            { timeout: 15_000 }
+          )
+          .toBe(status === 'pending' ? 2 : 1);
+        await page.reload();
+      } else {
+        await stop.click();
+        await expect(stop).toHaveCount(0);
+
+        if (slowStop) {
+          const stage = page.locator('.ai-assistant__current-stage:visible');
+
+          await expect(stage).toContainText('Останавливаю ответ');
+          expect(checks).toHaveLength(0);
+          abortReply.resolve();
+
+          await expect(stage).toContainText('Проверяю, получено ли решение');
+          await expect(stop).toHaveCount(0);
+          expect(attempts).toHaveLength(1);
+          statusReply.resolve();
+        }
+      }
+
+      expect(requestId).toBeTruthy();
+      await expect.poll(() => checks, { timeout: 30_000 }).toEqual([requestId]);
+
+      if (status === 'pending') {
+        await expect(confirm).toBeEnabled();
+      } else {
+        await expect(
+          answers.filter({
+            hasText:
+              status === 'accepted'
+                ? 'Сервер получил решение'
+                : 'получил ли сервер решение'
+          })
+        ).toHaveCount(1);
+        await expect(confirm).toHaveCount(0);
+      }
+
+      const stopNotice = answers.filter({
+        hasText: 'Сервер не подтвердил остановку ответа.'
+      });
+      await expect(stopNotice).toHaveCount(failedStop ? 1 : 0);
+      release();
+
+      const savedState = (): Promise<string> =>
+        page.evaluate(async chatId => {
+          const path = '/src/services/useChatDb.ts';
+          const db: typeof import('../src/services/useChatDb') = await import(
+            path
+          );
+          const { messages } = await db.getChatHistorySnapshot(chatId);
+
+          if (messages.some(item => item.pendingToolApproval)) return 'pending';
+          if (messages.some(item => item.approvalCheck)) return 'unknown';
+          if (messages.at(-1)?.content.includes('Сервер получил решение'))
+            return 'accepted';
+
+          return 'incomplete';
+        }, id);
+
+      await expect.poll(savedState).toBe(status);
+      await page.reload();
+
+      if (status === 'accepted') {
+        await expect(
+          answers.filter({ hasText: 'Сервер получил решение' })
+        ).toBeVisible({ timeout: 30_000 });
+        await expect(confirm).toHaveCount(0);
+        expect(attempts).toEqual([requestId]);
+      } else {
+        await expect(confirm).toBeEnabled({ timeout: 30_000 });
+        await expect(stopNotice).toHaveCount(failedStop ? 1 : 0);
+        expect(attempts).toEqual([requestId]);
+        await confirm.click();
+        await expect(
+          answers.filter({ hasText: 'Запись проверена' })
+        ).toBeVisible();
+        expect(attempts).toEqual([requestId, requestId]);
+      }
+
+      await expect(stopNotice).toHaveCount(failedStop ? 1 : 0);
+      expect(checks).toHaveLength(status === 'unknown' ? 2 : 1);
+      await expect(
+        answers.filter({ hasText: /Поздний ответ|получил ли сервер решение/u })
+      ).toHaveCount(0);
+      expect(responses).toBe(1);
+    } finally {
+      abortReply.resolve();
+      statusReply.resolve();
+      release();
+    }
+  });
+}
+
 test('после перезагрузки ждёт нажатия кнопки на карточке даже после короткого «да»', async ({
   page
 }) => {

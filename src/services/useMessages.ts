@@ -1536,6 +1536,7 @@ export const fetchMessagesForTopic = async (
     skipShadowSnapshot?: boolean;
     allowStaleFallback?: boolean;
     onNetworkApplied?: () => void;
+    shouldApplyPage?: () => boolean;
     maxAgeMs?: number;
   }
 ): Promise<IMessage[]> => {
@@ -1860,6 +1861,10 @@ export const fetchMessagesForTopic = async (
           }),
       opts
     );
+    // Поздний ответ последней страницы уже не должен вытеснять контекст ссылки.
+    if (opts?.shouldApplyPage && !opts.shouldApplyPage())
+      return reportHistoryResult('discarded-navigation-changed', []);
+
     let messages = networkMessages;
     if (initialRead) {
       const networkTail = networkMessages.reduce<IMessage | undefined>(
@@ -2065,6 +2070,7 @@ export const fetchAroundMessage = async (
   opts?: {
     updateVisible?: boolean;
     forceNetwork?: boolean;
+    canNavigate?: () => boolean;
     getLinkedContext?: () => IMessage[] | undefined;
   }
 ): Promise<IMessage[]> => {
@@ -2072,6 +2078,7 @@ export const fetchAroundMessage = async (
     if (!messageId) return;
 
     await ensureShadowLoadedRangesLoaded(topicId);
+    if (opts?.canNavigate && !opts.canNavigate()) return [];
 
     if (
       isShadowSyncEnabled() &&
@@ -2093,6 +2100,8 @@ export const fetchAroundMessage = async (
           topicId,
           shadowMessages
         );
+
+        if (opts?.canNavigate && !opts.canNavigate()) return [];
 
         void recordShadowChatEvent({
           topicId,
@@ -2124,8 +2133,11 @@ export const fetchAroundMessage = async (
 
     if (!sdk) return;
 
-    const messages =
-      opts?.getLinkedContext?.() ?? (await sdk.getAroundMessage(messageId));
+    const messages = opts?.getLinkedContext
+      ? opts.getLinkedContext()
+      : await sdk.getAroundMessage(messageId);
+
+    if (!messages || (opts?.canNavigate && !opts.canNavigate())) return [];
 
     void recordShadowChatEvent({
       topicId,
@@ -2698,6 +2710,17 @@ export const saveMessagesToLocal = (
   replaceFullMessagesForTopic(topicId, sortedMessages);
   if (opts?.updateVisible !== false) {
     messagesStore[topicId] = boundedMessages;
+
+    if (
+      windowMode === 'around-anchor' &&
+      opts?.anchorMessageId &&
+      boundedMessages.some(message => message.id === opts.anchorMessageId)
+    ) {
+      for (const hydration of messageHydrationsInFlight.values()) {
+        if (hydration.topicId === topicId)
+          hydration.selection.preserveWindow = true;
+      }
+    }
   }
   touchTopicMemory(topicId);
   if (!opts?.skipPersist) {
@@ -2900,7 +2923,13 @@ export const setVisibleMessagesLimitForTopic = (
   return nextVisibleMessages;
 };
 
-const messageHydrationsInFlight = new Map<string, Promise<IMessage[]>>();
+type CacheHydration = {
+  topicId: string;
+  selection: { preserveWindow: boolean };
+  promise: Promise<IMessage[]>;
+};
+
+const messageHydrationsInFlight = new Map<string, CacheHydration>();
 const pendingMessageHydrationsInFlight = new Map<string, Promise<IMessage[]>>();
 
 export const hydratePendingMessagesFromCache = (
@@ -2984,16 +3013,29 @@ export const hydrateMessagesFromCache = async (
 
   const hydrationKey = JSON.stringify([resolvedUserId, topicId]);
   let hydration = messageHydrationsInFlight.get(hydrationKey);
+
   if (!hydration) {
-    hydration = loadMessagesFromCache(topicId, resolvedUserId, opts).finally(
-      () => {
-        messageHydrationsInFlight.delete(hydrationKey);
-      }
-    );
+    const selection = { preserveWindow: false };
+    const promise = loadMessagesFromCache(
+      topicId,
+      resolvedUserId,
+      selection,
+      opts
+    ).finally(() => {
+      messageHydrationsInFlight.delete(hydrationKey);
+    });
+
+    hydration = { topicId, selection, promise };
     messageHydrationsInFlight.set(hydrationKey, hydration);
   }
-  const result = await hydration;
-  if (opts?.visibleLimit && !recentTopicFetches.has(topicId)) {
+
+  const result = await hydration.promise;
+
+  if (
+    opts?.visibleLimit &&
+    !hydration.selection.preserveWindow &&
+    !recentTopicFetches.has(topicId)
+  ) {
     setVisibleMessagesLimitForTopic(topicId, opts.visibleLimit, {
       allowShrink: opts.allowVisibleShrink
     });
@@ -3082,7 +3124,8 @@ export const hydrateNotificationMessagePreview = async (
 
 const loadMessagesFromCache = async (
   topicId: string,
-  userId?: string,
+  userId: string,
+  selection: CacheHydration['selection'],
   opts?: { visibleLimit?: number; allowVisibleShrink?: boolean }
 ): Promise<IMessage[]> => {
   if (!topicId) {
@@ -3091,24 +3134,65 @@ const loadMessagesFromCache = async (
 
   const resolvedUserId = userId || authedUser.value?.id;
   const networkReadAtStart = recentTopicFetches.get(topicId);
+  const uploadPreviews = new Map<string, IMessage>();
+
   const saveRestoredMessages = (messages: IMessage[]): void => {
-    // Позднее чтение кеша восстанавливает отправку, сохраняя историю и окно HTTP.
+    // Пока читали кэш, могли открыть старую реплику или получить свежую страницу.
     const preserveNetworkHistory =
+      selection.preserveWindow ||
       recentTopicFetches.has(topicId) ||
       recentTopicFetches.get(topicId) !== networkReadAtStart;
+    const restored = new Map<string, IMessage>();
+
+    if (preserveNetworkHistory && uploadPreviews.size) {
+      for (const row of messages) {
+        if (uploadPreviews.has(row.id) && isPendingOutgoingMessage(row))
+          restored.set(row.id, row);
+      }
+    }
+
+    const restorePreview = (row: IMessage): IMessage => {
+      const preview = uploadPreviews.get(row.id);
+      const pending = restored.get(row.id);
+
+      // При возобновлении отправки и обновлении прогресса меняется объект файла.
+      if (
+        !pending?.media ||
+        !preview?.media ||
+        !row.media ||
+        row.status !== preview.status
+      )
+        return row;
+
+      let changed = false;
+      const media = row.media.map(file => {
+        if (!preview.media?.includes(file)) return file;
+
+        const restoredFile = pending.media?.find(item => item.id === file.id);
+
+        if (!restoredFile || file === restoredFile) return file;
+        changed = true;
+
+        return restoredFile;
+      });
+
+      return changed ? { ...row, media, status: pending.status } : row;
+    };
+
+    const mergeWindow = (current: IMessage[]): IMessage[] =>
+      mergeWithPendingOutgoingMessages(
+        restored.size ? current.map(restorePreview) : current,
+        messages
+      );
+
     const visibleMessages = preserveNetworkHistory
-      ? mergeWithPendingOutgoingMessages(
-          getMessagesByTopicId(topicId),
-          messages
-        )
+      ? mergeWindow(getMessagesByTopicId(topicId))
       : undefined;
+
     saveMessagesToLocal(
       topicId,
       preserveNetworkHistory
-        ? mergeWithPendingOutgoingMessages(
-            getFullMessagesByTopicId(topicId),
-            messages
-          )
+        ? mergeWindow(getFullMessagesByTopicId(topicId))
         : messages,
       {
         syncLastMessage: false,
@@ -3155,14 +3239,23 @@ const loadMessagesFromCache = async (
   ]);
 
   if (!hasCanonicalMessages && shadowMessages.length > 0) {
+    const current = getFullMessagesByTopicId(topicId);
+    const existingIds = getFullMessageIndexesForTopic(topicId, current);
     const earlyShadowMessages = prepareMessagesForPersistence(
-      dedupeMessagesForTopic([
-        ...shadowMessages,
-        ...getFullMessagesByTopicId(topicId)
-      ])
+      dedupeMessagesForTopic([...shadowMessages, ...current])
     );
 
     saveRestoredMessages(earlyShadowMessages);
+
+    // Только вложения, впервые показанные из этого снимка, ждут восстановления.
+    for (const row of earlyShadowMessages) {
+      if (
+        row.media?.some(file => file.isLoading || file.uploadError) &&
+        !existingIds.has(row.id)
+      )
+        uploadPreviews.set(row.id, row);
+    }
+
     markTopicStateCanonical(topicId);
   }
 

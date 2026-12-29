@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixtures/ai-history';
+import { productionSnapshot, productionTask } from '../test/fixtures/ai-production';
 import type { AiActionTask } from '../src/services/aiActionTasks';
 
 test.use({ dismissDesktopInstall: true });
@@ -636,6 +637,160 @@ for (const theme of ['theme-light', 'theme-dark']) {
   });
 }
 
+for (const kind of [
+  'незавершённый ответ',
+  'задача',
+  'карточка без текста',
+  'нет результата'
+]) {
+  test(`пустой поток с серверной историей, ${kind}`, async ({
+    page
+  }): Promise<void> => {
+    const sessionId = 'qa-result-' + Date.now();
+    const complete = 'Выполнено 3 из 3. Деталь создана, оба файла прикреплены.';
+    const input = 'Проверить состояние заказа';
+    let requestId = '';
+    let polls = 0;
+    let reported = false;
+    let whileChecking: string | undefined;
+    const plan = makePlan('before-request');
+    const active = (): Promise<string | undefined> =>
+      page.evaluate(id => {
+        const saved: { activities?: { sessionId: string; status: string }[] } =
+          JSON.parse(localStorage.getItem('sep:chat:ai-assistant:v1') || '{}');
+
+        return saved.activities?.find(item => item.sessionId === id)?.status;
+      }, sessionId);
+
+    await prepare(page, sessionId);
+    await page.route('**/action-tasks/**', route => {
+      polls++;
+      if (!reported || kind !== 'задача')
+        return route.fulfill({ json: { tasks: [] } });
+
+      return route.fulfill({
+        json: {
+          tasks: [
+            {
+              ...plan,
+              approved: true,
+              version: 2,
+              requestId,
+              status: 'completed',
+              summary: complete,
+              completed: 3,
+              steps: plan.steps.map(step => ({ ...step, status: 'completed' }))
+            }
+          ]
+        }
+      });
+    });
+    await page.route('**/conversations/**', async route => {
+      if (!new URL(route.request().url()).pathname.endsWith('/messages')) {
+        return route.fulfill({
+          json: { generation: 0, deleted: false, protocol: 1 }
+        });
+      }
+
+      if (requestId && !reported) whileChecking = await active();
+      reported = Boolean(requestId);
+      const messages =
+        reported && kind === 'карточка без текста'
+          ? [
+              {
+                id: 'only-card',
+                role: 'assistant',
+                requestId,
+                content: '',
+                timestamp: Date.now(),
+                attachments: [],
+                outputAttachments: [],
+                pendingToolApprovals: [],
+                activity: productionSnapshot('only-card', productionTask, [
+                  'ProductionTask',
+                  'Positions'
+                ])
+              }
+            ]
+          : [];
+      const incompleteMessages =
+        reported && kind === 'незавершённый ответ'
+          ? [{ id: 'incomplete', requestId }]
+          : [];
+      const tasks =
+        reported && kind === 'задача'
+          ? [
+              {
+                ...plan,
+                approved: true,
+                requestId,
+                status: 'running',
+                steps: plan.steps.map((step, index) => ({
+                  ...step,
+                  status: index === 0 ? 'running' : 'pending'
+                }))
+              }
+            ]
+          : [];
+
+      return route.fulfill({
+        json: {
+          protocol: 1,
+          generation: 0,
+          messages,
+          incompleteMessages,
+          tasks,
+          nextCursor: null
+        }
+      });
+    });
+    await page.route('**/api/agents/generalAgent/stream*', route => {
+      requestId = route.request().postDataJSON().requestContext.requestId;
+
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: 'data: {"type":"finish"}\n\n'
+      });
+    });
+
+    await page.goto('/ai/' + sessionId);
+    // При открытии список пуст. Первый таймер уже завершился и продолжать опрос было нечего.
+    await expect
+      .poll(() => polls, { timeout: 30_000 })
+      .toBeGreaterThanOrEqual(2);
+    await send(page, input);
+    await expect.poll(() => reported).toBe(true);
+
+    if (kind === 'задача') {
+      await expect(page.getByTestId('AI-ActionPipeline-Summary')).toHaveText(
+        complete,
+        { timeout: 10_000 }
+      );
+      await expect.poll(active).toBe('success');
+    } else if (kind === 'незавершённый ответ') {
+      await expect(
+        page
+          .locator('.ai-assistant')
+          .getByText(/Не удалось получить итоговый ответ/)
+      ).toHaveCount(1);
+      await expect.poll(active).toBe('error');
+    } else if (kind === 'карточка без текста') {
+      await expect(page.getByTestId('AI-Production')).toContainText('Корпус');
+      await expect.poll(active).toBe('success');
+    } else {
+      await expect(page.locator('.ai-assistant [role="alert"]')).toContainText(
+        'ИИ не вернул результат'
+      );
+      await expect.poll(active).toBe('error');
+    }
+
+    expect(whileChecking).toBe('running');
+    await expect(page.locator('.ai-assistant__message--user')).toContainText(
+      input
+    );
+  });
+}
+
 test('автоматически восстанавливает неизвестный результат без дополнительных кнопок', async ({
   page
 }) => {
@@ -823,7 +978,7 @@ test('итог под списком обновляется один раз и �
             message: 'Укажите имя файла.',
             retryable: false
           }
-        : { ...step, status: 'completed', erpCardUrl: url }
+        : { ...step, status: 'completed', erpCardUrl: index === 0 ? url : url + '/' }
     );
 
     await route.fulfill({ json: { task: plan } });
@@ -843,6 +998,7 @@ test('итог под списком обновляется один раз и �
     page.locator('.ai-assistant__answer').getByText(/Выполнено 2 из 3/)
   ).toHaveCount(1);
   await page.reload();
+  await expect(page.locator('#startup-shell')).toHaveCount(0, { timeout: 30_000 });
   await expect(summary).toHaveText(failure);
   await expect(summary).toHaveAttribute('aria-live', 'polite');
   expect(
@@ -850,9 +1006,7 @@ test('итог под списком обновляется один раз и �
       element => element.scrollWidth <= element.clientWidth + 1
     )
   ).toBe(true);
-  await expect(page.locator('#startup-shell')).toHaveCount(0, {
-    timeout: 30_000
-  });
+
   await timeline.screenshot({ path: info.outputPath('partial.png') });
 
   plan.version++;
@@ -866,14 +1020,13 @@ test('итог под списком обновляется один раз и �
     message: undefined
   };
   await page.reload();
+  await expect(page.locator('#startup-shell')).toHaveCount(0, { timeout: 30_000 });
   await expect(summary).toHaveText(success);
   await expect(page.locator('.ai-assistant__answer')).not.toContainText(
     'Укажите имя файла'
   );
   await expect(timeline.getByText('Открыть в СЭП')).toHaveCount(1);
-  await expect(page.locator('#startup-shell')).toHaveCount(0, {
-    timeout: 30_000
-  });
+
   await timeline.screenshot({ path: info.outputPath('complete.png') });
 });
 
@@ -1216,16 +1369,14 @@ test('остановка во время плавного показа раск�
   );
   await expect(body.locator('.ai-assistant__arrival')).toHaveCount(0);
   await expect(body.locator('strong')).toHaveText('Ручка');
-  expect(stops).toBe(1);
+  await expect.poll(() => stops).toBe(1);
 });
 
 test('Остановка ответа в обычном чате освобождает отправку и отбрасывает запоздалый ответ', async ({ page }) => {
   const sessionId = `stop-${Date.now()}`;
   await prepare(page, sessionId);
-  let release: () => void;
-  const gate = new Promise<void>(resolve => {
-    release = resolve;
-  });
+  const initialReply = Promise.withResolvers<void>();
+  const stopReply = Promise.withResolvers<void>();
   let calls = 0;
   let stopCalls = 0;
   let requestId: string | undefined;
@@ -1235,6 +1386,8 @@ test('Остановка ответа в обычном чате освобож�
     expect(body.threadId).toBe(sessionId);
     expect(body.requestContext.requestId).toBe(requestId);
     stopCalls++;
+    if (stopCalls === 2) await stopReply.promise;
+
     await route.fulfill({ json: { aborted: stopCalls > 1 } });
   });
   await page.route('**/action-tasks/**', route => route.fulfill({ json: { tasks: [] } }));
@@ -1242,7 +1395,7 @@ test('Остановка ответа в обычном чате освобож�
     const first = ++calls === 1;
     if (first) {
       requestId = route.request().postDataJSON().requestContext.requestId;
-      await gate;
+      await initialReply.promise;
     }
 
     await route.fulfill({
@@ -1260,13 +1413,23 @@ test('Остановка ответа в обычном чате освобож�
   await expect(stop).toBeVisible();
   await expect(stop.locator('.ai-assistant__stop-square')).toBeVisible();
   await expect(page.locator('.ai-assistant__editor .toolbar-button.right:visible')).toHaveCount(0);
-  await stop.click();
-  await expect(stop).toHaveCount(0);
-  expect(stopCalls).toBe(2);
+  const stage = page.locator('.ai-assistant__current-stage:visible');
 
-  release();
+  try {
+    await stop.click();
+    await expect(stop).toHaveCount(0);
+    await expect.poll(() => stopCalls).toBe(2);
+    await expect(stage).toContainText('Останавливаю ответ');
+    expect(calls).toBe(1);
+  } finally {
+    stopReply.resolve();
+    initialReply.resolve();
+  }
+
+  await expect(stage).toHaveCount(0);
   await send(page, 'Следующий запрос');
   await expect(page.locator('.ai-assistant__answer').getByText('Ответ на следующий запрос', { exact: true })).toBeVisible();
   await expect(page.getByText(/Запоздалый ответ|Соединение с сервисом прервалось|ИИ не вернул результат/)).toHaveCount(0);
+  expect(stopCalls).toBe(2);
   expect(calls).toBe(2);
 });

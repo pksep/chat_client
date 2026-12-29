@@ -63,6 +63,27 @@ test('учитывает параметр организации только п
   expect(chatMessageAtLocation(current)).toBeNull();
 });
 
+test('явный выбор веб-версии сохраняет только проверенную ссылку в адресной строке', (): void => {
+  const current = new URL(path, 'https://local.test');
+
+  current.searchParams.set('appClient', 'web');
+  expect(chatMessageAtLocation(current)).toEqual(chatMessageSource(path));
+  expect(chatMessageSource(current.pathname + current.search)).toBeNull();
+
+  current.searchParams.set('organization', 'test');
+  expect(chatMessageAtLocation(current)).toEqual(chatMessageSource(path));
+
+  current.searchParams.append('appClient', 'web');
+  expect(chatMessageAtLocation(current)).toBeNull();
+
+  current.searchParams.set('appClient', 'app');
+  expect(chatMessageAtLocation(current)).toBeNull();
+
+  current.searchParams.set('appClient', 'web');
+  current.searchParams.set('next', 'other');
+  expect(chatMessageAtLocation(current)).toBeNull();
+});
+
 test('отбрасывает другие адреса и дополнительные параметры', (): void => {
   for (const url of [
     null,

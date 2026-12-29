@@ -1,3 +1,4 @@
+import { MessageTypeEnum } from '@pksep/yui';
 import { chatAssistantId } from '../services/ai-agent-route';
 import { aiDraftKey, clearAiDraft } from '../utils/ai-composer-drafts';
 import { requireAiAccess, useChatAccess } from './useChatAccess';
@@ -38,7 +39,11 @@ import {
   undeliveredMessages,
   type AiAutomationSummary
 } from '../services/aiAutomations';
-import { getChatHistorySnapshot, saveMessages } from '../services/useChatDb';
+import {
+  appendChatMessages,
+  getChatHistorySnapshot
+} from '../services/useChatDb';
+import { withSessionHistory } from '../services/aiSessionHistory';
 import { visibleAiMessageAttachments } from '../services/aiConversationAttachments';
 import { getAiErrorMessage } from '../services/aiErrorMessages';
 import { showErrorNotification, showNotification } from './useNotifications';
@@ -199,7 +204,9 @@ interface MastraRuntime {
   deleteConversation: () => Promise<void>;
   dispose: () => void;
   stopResponse: () => void;
+  wasResponseStopped: () => boolean;
   waitForHistory: () => Promise<void>;
+  recheckApproval: () => Promise<void>;
   toggleMessagePin: (messageIndex: number) => Promise<void>;
   deleteMessages: (messageIndexes: number[]) => Promise<void>;
   editMessageAndResend: (
@@ -216,6 +223,7 @@ interface MastraRuntime {
 }
 
 const STORAGE_KEY = 'sep:chat:ai-assistant:v1';
+const assistantDocument = typeof document === 'undefined' ? undefined : document;
 
 const loadState = (): PersistedAiState => {
   const fallback: PersistedAiState = {
@@ -410,6 +418,14 @@ const persist = (): void => {
   if (typeof window === 'undefined') return;
 
   try {
+    // В WebKit закрытая страница ещё может обратиться к окну следующего входа.
+    if (window.document !== assistantDocument) return;
+
+    const ownerId = getAuthUser()?.id;
+    const storedOwnerId = getChatAuthSession()?.user?.id;
+
+    if (ownerId && storedOwnerId && ownerId !== storedOwnerId) return;
+
     window.localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
@@ -820,6 +836,13 @@ const syncSessionActivity = (
     return;
   }
 
+  if (!plan && runtime.wasResponseStopped()) {
+    restoringActivityIds.delete(sessionId);
+    setActivityStatus(activity, 'attention', 'Ответ остановлен');
+
+    return;
+  }
+
   if (restoring && !plan) {
     restoringActivityIds.delete(sessionId);
     if (activity.status === 'running') {
@@ -857,6 +880,7 @@ const syncSession = (sessionId: string, runtime: MastraRuntime): void => {
       !message.content.trim() &&
       !message.outputAttachments?.length &&
       !message.projectFiles?.length &&
+      !message.productionActivity &&
       !message.actionTask
     )
       return [];
@@ -931,17 +955,32 @@ const ensureRuntime = async (sessionId: string): Promise<MastraRuntime> => {
   const pendingRuntime = runtimePromises.get(sessionId);
   if (pendingRuntime) return pendingRuntime;
 
-  const runtimePromise = loadMastra()
-    .then(async ({ useMastra }): Promise<MastraRuntime> => {
-      if (!useChatAccess().access.value.ai)
-        throw new Error('Нет доступа к ИИ-ассистенту');
+  const runtimePromise = withSessionHistory(
+    sessionId,
+    async (): Promise<MastraRuntime> => {
+      const { useMastra } = await loadMastra();
+      const current = (): boolean =>
+        runtimePromises.get(sessionId) === runtimePromise &&
+        useChatAccess().access.value.ai;
+      if (!current()) throw new Error('Нет доступа к ИИ-ассистенту');
+
       const loadedRuntime = runtimes.get(sessionId);
       if (loadedRuntime) return loadedRuntime;
 
       const session = getSession(sessionId);
-      const project = session?.kind === 'agent' ? await loadAgentSession(session) : undefined;
+      const project =
+        session?.kind === 'agent' ? await loadAgentSession(session) : undefined;
+      if (!current()) throw new Error('Нет доступа к ИИ-ассистенту');
+
       const runtime = useMastra({
         agentId: chatAssistantId,
+        onApprovalStopped: (description: string): void => {
+          showNotification({
+            title: 'Ответ остановлен',
+            description,
+            type: MessageTypeEnum.info
+          });
+        },
         chatId: sessionId,
         localHistoryKey: project?.storageKey,
         desktopWorkspace: project ? () => {
@@ -988,10 +1027,11 @@ const ensureRuntime = async (sessionId: string): Promise<MastraRuntime> => {
         });
 
       return runtime;
-    })
-    .finally(() => {
+    }
+  ).finally(() => {
+    if (runtimePromises.get(sessionId) === runtimePromise)
       runtimePromises.delete(sessionId);
-    });
+  });
 
   runtimePromises.set(sessionId, runtimePromise);
   return runtimePromise;
@@ -1399,8 +1439,16 @@ const streamingAnswerId = computed((): string | undefined => {
 const canStopResponse = computed<boolean>(() => {
   if (activeView.value === 'agents') return !!activeAgentChat.value?.running;
 
-  return activeView.value === 'chat' && !!activeRuntime.value?.messages.value.some(
-    message => message.role === 'assistant' && message.loading && !message.actionTask
+  const runtime = activeRuntime.value;
+
+  return (
+    activeView.value === 'chat' &&
+    !!runtime &&
+    !runtime.wasResponseStopped() &&
+    runtime.messages.value.some(
+      message =>
+        message.role === 'assistant' && message.loading && !message.actionTask
+    )
   );
 });
 
@@ -1558,7 +1606,10 @@ const selectSession = (sessionId: string): void => {
           }
           if (chat.project?.workspaceId) await ensureRuntime(chat.id);
         })
-      : ensureRuntime(sessionId);
+      : ensureRuntime(sessionId).then(async (runtime): Promise<void> => {
+          if (!runtime.isInitializing.value) await runtime.recheckApproval();
+        });
+
   void history.catch(error => {
     console.error('Failed to load AI runtime:', error);
   });
@@ -1750,9 +1801,19 @@ const updateApproval = async (
 
   approvalStates[messageId] = state;
   syncSession(sessionId, runtime);
-  const result = await runtime.resolveToolApproval(
-    state === 'approved' ? 'approve' : 'decline'
-  );
+  let result: Awaited<ReturnType<typeof runtime.resolveToolApproval>>;
+
+  try {
+    result = await runtime.resolveToolApproval(
+      state === 'approved' ? 'approve' : 'decline'
+    );
+  } finally {
+    if (runtime.pendingApproval.value || runtime.lastError.value) {
+      delete approvalStates[messageId];
+      syncSession(sessionId, runtime);
+    }
+  }
+
   await refreshAutomations();
 
   return result.responseText;
@@ -1878,6 +1939,7 @@ const deleteSession = async (sessionId: string): Promise<void> => {
   );
   runtimeWatchers.get(sessionId)?.();
   runtimeWatchers.delete(sessionId);
+  runtimes.get(sessionId)?.dispose();
   runtimes.delete(sessionId);
   delete sessionActivities[sessionId];
   const index = persisted.sessions.indexOf(session);
@@ -1895,11 +1957,13 @@ const refreshAutomations = (): Promise<void> => {
   const scope = JSON.stringify([owner, baseUrl]);
   if (automationRefresh?.scope === scope) return automationRefresh.promise;
 
-  const current = (): boolean =>
-    automationRefresh?.promise === promise &&
+  const ownsHistory = (): boolean =>
     useChatAccess().access.value.ai &&
     currentHistoryScope() === owner &&
     getConfig().CHAT_MASTRA_URL === baseUrl;
+
+  const current = (): boolean =>
+    automationRefresh?.promise === promise && ownsHistory();
 
   const promise: Promise<void> = afterStartupPaint()
     .then(() => (current() ? fetchAiAutomations() : null))
@@ -1933,7 +1997,19 @@ const refreshAutomations = (): Promise<void> => {
         const delivery = persisted.tasks.find(
           item => item.historyScope === owner && item.id === automation.id
         );
-        if (delivery) await syncAutomationResult(automation, delivery, current);
+        if (!delivery) continue;
+
+        try {
+          await syncAutomationResult(
+            automation,
+            delivery,
+            current,
+            ownsHistory
+          );
+        } catch (error) {
+          // Другие расписания всё ещё можно доставить. Это повторим при обновлении.
+          console.warn('Failed to save AI automation result:', error);
+        }
       }
     })
     .catch(error => {
@@ -1951,7 +2027,8 @@ const refreshAutomations = (): Promise<void> => {
 const syncAutomationResult = async (
   automation: AiAutomationSummary,
   delivery: AutomationDelivery,
-  current: () => boolean
+  current: () => boolean,
+  ownsHistory: () => boolean
 ): Promise<void> => {
   const result = automation.lastResult;
   if (!current() || !result) return;
@@ -1977,28 +2054,38 @@ const syncAutomationResult = async (
     persisted.sessions.unshift(session);
   }
 
-  let added = 0;
-  const runtime = runtimes.get(automation.sessionId);
-  if (runtime) {
-    added = await runtime.appendExternalMessages(incoming, current);
-    if (!current()) return;
-    syncSession(automation.sessionId, runtime);
-  } else {
-    const { messages: history, conversationGeneration } =
-      await getChatHistorySnapshot(automation.sessionId);
-    if (!current()) return;
-    const messages = undeliveredMessages(history, incoming);
-    added = messages.length;
-    if (added) {
-      await saveMessages(
-        automation.sessionId,
-        [...history, ...messages],
-        conversationGeneration ?? 0
+  const sessionId = session.id;
+  const added = await withSessionHistory(
+    sessionId,
+    async (): Promise<number> => {
+      if (!current() || !getSession(sessionId)) return 0;
+
+      const runtime = runtimes.get(sessionId);
+      if (runtime) {
+        // Сверка после ошибки чтения может завершиться после текущего опроса.
+        const count = await runtime.appendExternalMessages(
+          incoming,
+          () => runtimes.get(sessionId) === runtime && ownsHistory()
+        );
+        if (current() && runtimes.get(sessionId) === runtime)
+          syncSession(sessionId, runtime);
+
+        return count;
+      }
+
+      const { conversationGeneration } =
+        await getChatHistorySnapshot(sessionId);
+      if (!current()) return 0;
+
+      return appendChatMessages(
+        sessionId,
+        incoming,
+        conversationGeneration ?? 0,
+        undeliveredMessages
       );
-      if (!current()) return;
     }
-  }
-  if (getSession(automation.sessionId)?.id !== session.id) return;
+  );
+  if (!current() || !getSession(sessionId)) return;
   delivery.deliveredAt = result.completedAt;
   if (!added) return;
   session.description = shorten(result.text);

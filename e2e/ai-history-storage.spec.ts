@@ -128,6 +128,120 @@ test('изменение локальных отметок не теряет с�
   expect(generation).toBe(2);
 });
 
+test('запоздалое открытие пустого диалога сохраняет первый ответ из другого окна', async ({
+  page
+}): Promise<void> => {
+  const id = crypto.randomUUID();
+  const other = await page.context().newPage();
+
+  try {
+    await other.route('**/history-storage-fixture', route =>
+      route.fulfill({ contentType: 'text/html', body: '<!doctype html>' })
+    );
+    await other.goto('/history-storage-fixture');
+
+    const initial = await other.evaluate(async chatId => {
+      const path = '/src/services/useChatDb.ts';
+      const db: typeof import('../src/services/useChatDb') = await import(path);
+
+      await db.ensureInitialChatHistory(chatId);
+
+      return db.getChatHistorySnapshot(chatId);
+    }, id);
+
+    expect(initial).toEqual({
+      conversationGeneration: 0,
+      conversationProtocol: 0,
+      messages: []
+    });
+    await page.evaluate(async chatId => {
+      const path = '/src/services/useChatDb.ts';
+      const db: typeof import('../src/services/useChatDb') = await import(path);
+
+      await db.saveMessages(
+        chatId,
+        [{ id: 'first', role: 'assistant', content: 'Файлы сохранены' }],
+        0,
+        1
+      );
+    }, id);
+
+    const after = await other.evaluate(async chatId => {
+      const path = '/src/services/useChatDb.ts';
+      const db: typeof import('../src/services/useChatDb') = await import(path);
+
+      await db.ensureInitialChatHistory(chatId);
+
+      return db.getChatHistorySnapshot(chatId);
+    }, id);
+
+    expect(after).toMatchObject({
+      conversationGeneration: 0,
+      conversationProtocol: 1,
+      messages: [{ id: 'first', content: 'Файлы сохранены' }]
+    });
+  } finally {
+    await other.close();
+  }
+});
+
+test('повторная доставка не дублирует результат и не возвращает очищенную историю', async ({
+  page
+}): Promise<void> => {
+  const result = await page.evaluate(async () => {
+    const path = '/src/services/useChatDb.ts';
+    const {
+      saveMessages,
+      appendChatMessages,
+      getChatHistorySnapshot
+    }: typeof import('../src/services/useChatDb') = await import(path);
+    const id = crypto.randomUUID();
+    const select: Parameters<typeof appendChatMessages>[3] = (
+      history,
+      incoming
+    ) =>
+      incoming.filter(
+        item => !history.some(saved => saved.sourceId === item.sourceId)
+      );
+    const deliver = (): Promise<number> =>
+      appendChatMessages(
+        id,
+        [{ role: 'assistant', content: 'Готово', sourceId: 'watch:one' }],
+        2,
+        select
+      );
+
+    await saveMessages(id, [], 2, 1);
+    const counts = await Promise.all([deliver(), deliver()]);
+    const before = await getChatHistorySnapshot(id);
+
+    await saveMessages(id, [], 3);
+    const stale = await deliver().then(
+      () => 'saved',
+      () => 'rejected'
+    );
+    const after = await getChatHistorySnapshot(id);
+
+    return {
+      counts,
+      protocol: before.conversationProtocol,
+      texts: before.messages.map(item => item.content),
+      stale,
+      generation: after.conversationGeneration,
+      cleared: after.messages
+    };
+  });
+
+  expect(result).toEqual({
+    counts: [1, 0],
+    protocol: 1,
+    texts: ['Готово'],
+    stale: 'rejected',
+    generation: 3,
+    cleared: []
+  });
+});
+
 test('формат истории сохраняется в своей версии, но не наследуется после очистки', async ({
   page
 }) => {
@@ -260,4 +374,122 @@ test('успешный put с откатившейся транзакцией с
     }
   });
   expect(result).toEqual({ first: 'rejected', stored: ['Сохранён'] });
+});
+
+type HistoryModule = typeof import('../src/services/useChatDb');
+
+type FileDetails = {
+  file: boolean;
+  name: string;
+  type: string;
+  modified: number;
+  bytes: number[];
+};
+
+test('оригинал и миниатюра остаются в истории после сводки и перезагрузки', async ({
+  page
+}): Promise<void> => {
+  const id = await page.evaluate(async (): Promise<string> => {
+    const modulePath = '/src/services/useChatDb.ts';
+    const { saveMessages, appendChatMessages }: HistoryModule = await import(
+      modulePath
+    );
+    const chatId = 'qa-local-files-' + crypto.randomUUID();
+    const file = new File([new Uint8Array([255, 0, 10])], 'Чертёж.bin', {
+      type: 'application/octet-stream',
+      lastModified: 1700000000000
+    });
+    const preview = new File([new Uint8Array([5, 7])], 'Вид.png', {
+      type: 'image/png',
+      lastModified: 1700000001000
+    });
+
+    await saveMessages(
+      chatId,
+      [
+        {
+          role: 'user',
+          content: 'Посмотри чертёж',
+          localFiles: [
+            {
+              file,
+              preview,
+              projectPath: 'детали/Чертёж.bin',
+              previewId: 'p1'
+            },
+            { file: new File([], 'пустой.txt') }
+          ]
+        }
+      ],
+      3,
+      1
+    );
+
+    await appendChatMessages(
+      chatId,
+      [{ role: 'assistant', content: 'Готово', sourceId: 'summary' }],
+      3,
+      (_history, incoming) => incoming
+    );
+
+    return chatId;
+  });
+
+  await page.reload();
+
+  const result = await page.evaluate(async (chatId): Promise<unknown> => {
+    const modulePath = '/src/services/useChatDb.ts';
+    const { getChatHistorySnapshot, saveMessages }: HistoryModule =
+      await import(modulePath);
+    const first = await getChatHistorySnapshot(chatId);
+
+    await saveMessages(chatId, first.messages, first.conversationGeneration);
+
+    const saved = await getChatHistorySnapshot(chatId);
+    const [original, empty] = saved.messages[0].localFiles ?? [];
+    if (!original?.preview || !empty)
+      throw new Error('Не восстановлены файлы.');
+
+    const inspect = async (file: File): Promise<FileDetails> => ({
+      file: file instanceof File,
+      name: file.name,
+      type: file.type,
+      modified: file.lastModified,
+      bytes: Array.from(new Uint8Array(await file.arrayBuffer()))
+    });
+
+    return {
+      generation: saved.conversationGeneration,
+      protocol: saved.conversationProtocol,
+      messages: saved.messages.map(message => message.content),
+      file: await inspect(original.file),
+      preview: await inspect(original.preview),
+      projectPath: original.projectPath,
+      previewId: original.previewId,
+      empty: [empty.file.name, empty.file.size, empty.preview]
+    };
+  }, id);
+
+  expect(result).toEqual({
+    generation: 3,
+    protocol: 1,
+    messages: ['Посмотри чертёж', 'Готово'],
+    file: {
+      file: true,
+      name: 'Чертёж.bin',
+      type: 'application/octet-stream',
+      modified: 1700000000000,
+      bytes: [255, 0, 10]
+    },
+    preview: {
+      file: true,
+      name: 'Вид.png',
+      type: 'image/png',
+      modified: 1700000001000,
+      bytes: [5, 7]
+    },
+    projectPath: 'детали/Чертёж.bin',
+    previewId: 'p1',
+    empty: ['пустой.txt', 0, undefined]
+  });
 });

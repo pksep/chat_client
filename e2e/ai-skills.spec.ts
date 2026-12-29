@@ -265,6 +265,459 @@ test('в диалоге агента навык тоже требует отде
   expect(saves).toBe(1);
 });
 
+test('фоновая доставка сохраняет режим истории и ответ из другого окна', async ({
+  page,
+  context
+}): Promise<void> => {
+  const second = await context.newPage();
+  const id = randomUUID();
+  const result = {
+    runId: 'confirm-1',
+    completedAt: Date.now(),
+    text: 'Заказ выполнен',
+    outcome: 'success'
+  };
+  const automation = {
+    id: 'repeat',
+    title: 'Контроль заказа',
+    task: 'Сообщить о готовности',
+    sessionId: id,
+    timezone: 'Europe/Moscow',
+    schedule: 'Ежедневно',
+    status: 'active',
+    lastRunAt: result.completedAt,
+    nextRunAt: Date.now() + 60_000,
+    lastResult: result
+  };
+
+  await second.route('**/history-storage-fixture', route =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><title>Второе окно</title>'
+    })
+  );
+  await second.goto('/history-storage-fixture');
+  const save = (protocol: 0 | 1): Promise<void> =>
+    second.evaluate(
+      async ({ id, protocol }) => {
+        const path = '/src/services/useChatDb.ts';
+        const { saveMessages }: typeof import('../src/services/useChatDb') =
+          await import(path);
+
+        await saveMessages(
+          id,
+          [
+            {
+              role: 'assistant',
+              content: protocol ? 'Сохранено во втором окне' : 'До обновления'
+            }
+          ],
+          2,
+          protocol
+        );
+      },
+      { id, protocol }
+    );
+  const stored = (): Promise<{ protocol?: number; messages: string[] }> =>
+    second.evaluate(async id => {
+      const path = '/src/services/useChatDb.ts';
+      const {
+        getChatHistorySnapshot
+      }: typeof import('../src/services/useChatDb') = await import(path);
+      const value = await getChatHistorySnapshot(id);
+
+      return {
+        protocol: value.conversationProtocol,
+        messages: value.messages.map(item => item.content)
+      };
+    }, id);
+
+  try {
+    await save(0);
+    await page.route('**/automations', route =>
+      route.fulfill({ json: { automations: [automation] } })
+    );
+    // Второе окно записывает ответ между чтением старого снимка и доставкой результата.
+    await page.route(/\/src\/services\/useChatDb\.ts(?:\?t=\d+)?$/u, route =>
+      route.fulfill({
+        contentType: 'application/javascript',
+        body: `
+          export * from '/src/services/useChatDb.ts?history';
+          import { getChatHistorySnapshot as read } from '/src/services/useChatDb.ts?history';
+          export async function getChatHistorySnapshot(id) {
+            const snapshot = await read(id);
+            if (id === ${JSON.stringify(id)} && !performance.getEntriesByName('qa:read').length) {
+              performance.mark('qa:read');
+              await new Promise(resolve => window.addEventListener('qa:resume', resolve, { once: true }));
+            }
+            return snapshot;
+          }
+        `
+      })
+    );
+    await page.goto('/ai', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(
+      () => performance.getEntriesByName('qa:read').length > 0
+    );
+    await save(1);
+    await page.evaluate(() => window.dispatchEvent(new Event('qa:resume')));
+    await expect
+      .poll(async () => (await stored()).messages)
+      .toContain(result.text);
+    expect(await stored()).toEqual({
+      protocol: 1,
+      messages: ['Сохранено во втором окне', result.text]
+    });
+  } finally {
+    await second.close();
+  }
+});
+
+/** Управляем чтением после записи, пока второе окно работает с той же базой. */
+async function interceptDeliveryRead(
+  page: Page,
+  id: string,
+  abort: boolean
+): Promise<void> {
+  await page.evaluate(
+    ({ key, abort }) => {
+      const read = IDBObjectStore.prototype.get;
+
+      IDBObjectStore.prototype.get = function (
+        ...args
+      ): ReturnType<typeof read> {
+        const request = read.apply(this, args);
+
+        if (args[0] !== key || this.transaction.mode !== 'readonly')
+          return request;
+
+        IDBObjectStore.prototype.get = read;
+        if (abort) {
+          request.addEventListener(
+            'error',
+            () => performance.mark('qa:stored'),
+            { once: true }
+          );
+          this.transaction.abort();
+
+          return request;
+        }
+
+        Object.defineProperty(request, 'onsuccess', {
+          configurable: true,
+          set(handler: (this: IDBRequest, event: Event) => void) {
+            request.addEventListener(
+              'success',
+              event => {
+                performance.mark('qa:stored');
+
+                window.addEventListener(
+                  'qa:release',
+                  () => handler.call(request, event),
+                  { once: true }
+                );
+              },
+              { once: true }
+            );
+          }
+        });
+
+        return request;
+      };
+    },
+    { key: id, abort }
+  );
+}
+
+async function checkOpenDelivery(
+  page: Page,
+  isMobile: boolean,
+  mode: 'deliver' | 'delete' | 'failed-read' | 'approval' | 'closed'
+): Promise<void> {
+  const removeOld = mode === 'delete' || mode === 'failed-read';
+  const id = randomUUID();
+  const first = {
+    runId: 'first',
+    completedAt: Date.now() - 2000,
+    text: 'Запрос принят',
+    outcome: 'success'
+  };
+  const next = {
+    runId: 'second',
+    completedAt: Date.now(),
+    text: 'Заготовки готовы',
+    outcome: 'success'
+  };
+  let lastResult = first;
+  const plan = {
+    runId: 'external-run',
+    toolCallId: 'external-task',
+    toolName: 'skill_save',
+    args: {}
+  };
+  const approval = mode === 'approval' ? plan : undefined;
+  const questionText = 'Сохранить навык?';
+  const parallel = approval ? questionText : 'Новое сообщение из второго окна';
+  const confirm = page.getByRole('button', {
+    name: 'Подтвердить',
+    exact: true
+  });
+
+  await page.route('**/automations', route =>
+    route.fulfill({
+      json: {
+        automations: [
+          {
+            id: 'delivery',
+            title: 'Проверка заготовок',
+            task: 'Проверить остаток',
+            sessionId: id,
+            timezone: 'Europe/Moscow',
+            schedule: 'Ежедневно',
+            status: 'active',
+            lastRunAt: lastResult.completedAt,
+            nextRunAt: Date.now() + 60_000,
+            lastResult,
+            watchResults: [first, lastResult]
+          }
+        ]
+      }
+    })
+  );
+  const second = await page.context().newPage();
+
+  try {
+    await second.route('**/second-history', route =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: '<!doctype html><title>История</title>'
+      })
+    );
+    await second.goto('/second-history');
+    const initial = [first.text];
+
+    if (removeOld || mode === 'closed') {
+      const initialApproval = mode === 'closed' ? plan : undefined;
+      const question = initialApproval
+        ? questionText
+        : 'Когда придут заготовки?';
+
+      await second.evaluate(
+        async ({ id, question, initialApproval }) => {
+          const path = '/src/services/useChatDb.ts';
+          const db: typeof import('../src/services/useChatDb') = await import(
+            path
+          );
+
+          await db.saveMessages(
+            id,
+            [
+              {
+                id: 'question',
+                role: initialApproval ? 'assistant' : 'user',
+                content: question,
+                ...(initialApproval
+                  ? {
+                      requestId: 'review',
+                      pendingToolApproval: initialApproval
+                    }
+                  : {}),
+                timestamp: Date.now() - 5000
+              }
+            ],
+            0,
+            0
+          );
+        },
+        { id, question, initialApproval }
+      );
+      initial.unshift(question);
+    }
+
+    await page.goto('/ai');
+    if (isMobile) {
+      await page
+        .getByTestId('ChatContainer-ChatContainer-Header-Header-BackButton')
+        .click({ timeout: 60_000 });
+    }
+    await expectChatMenu(page);
+    await page
+      .getByRole('button', { name: /Проверка заготовок/ })
+      .first()
+      .click();
+
+    const messages = page.locator(
+      '.ai-assistant__message .message-content__html'
+    );
+    await expect(messages).toHaveText(initial, { timeout: 30_000 });
+    const stored = (): Promise<string[]> =>
+      second.evaluate(async id => {
+        const path = '/src/services/useChatDb.ts';
+        const db: typeof import('../src/services/useChatDb') = await import(
+          path
+        );
+
+        return (await db.getChatHistorySnapshot(id)).messages.map(
+          row => row.content
+        );
+      }, id);
+
+    if (mode === 'closed') await expect(confirm).toBeEnabled();
+
+    await second.evaluate(
+      async ({ id, parallel, approval, closed }) => {
+        const path = '/src/services/useChatDb.ts';
+        const db: typeof import('../src/services/useChatDb') = await import(
+          path
+        );
+        const value = await db.getChatHistorySnapshot(id);
+
+        await db.saveMessages(
+          id,
+          [
+            ...value.messages.map(row =>
+              closed && row.id === 'question'
+                ? { ...row, pendingToolApproval: undefined }
+                : row
+            ),
+            {
+              id: 'parallel',
+              role: 'assistant',
+              content: parallel,
+              requestId: closed || approval ? 'review' : undefined,
+              pendingToolApproval: approval,
+              timestamp: Date.now() - 1000
+            }
+          ],
+          value.conversationGeneration,
+          value.conversationProtocol
+        );
+      },
+      { id, parallel, approval, closed: mode === 'closed' }
+    );
+    expect(await stored()).toEqual([...initial, parallel]);
+
+    if (removeOld)
+      await interceptDeliveryRead(page, id, mode === 'failed-read');
+
+    lastResult = next;
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect
+      .poll(stored, { timeout: 30_000 })
+      .toEqual([...initial, parallel, next.text]);
+
+    if (removeOld) {
+      await page.waitForFunction(
+        () => performance.getEntriesByName('qa:stored').length > 0
+      );
+      await page
+        .locator('.ai-assistant__message--user')
+        .click({ button: 'right' });
+      await page
+        .getByRole('button', { name: 'Удалить', exact: true })
+        .click({ timeout: 7000 });
+      await expect(
+        page.getByText('Удалить выбранные сообщения из истории AI-чата?', {
+          exact: true
+        })
+      ).toBeVisible();
+      await page.getByRole('button', { name: 'Да', exact: true }).click();
+      await expect(page.locator('.ai-assistant__message--user')).toHaveCount(0);
+      if (mode === 'delete')
+        await page.evaluate(() =>
+          window.dispatchEvent(new Event('qa:release'))
+        );
+    }
+
+    const expected = [
+      ...(removeOld ? [first.text] : initial),
+      parallel,
+      next.text
+    ];
+
+    await expect.poll(stored).toEqual(expected);
+    await expect(messages).toHaveText(expected);
+
+    if (mode === 'closed') await expect(confirm).toHaveCount(0);
+
+    if (approval) {
+      const decisions: string[] = [];
+
+      await page.route(
+        '**/api/agents/generalAgent/approve-tool-call**',
+        route => {
+          const body = route.request().postDataJSON();
+
+          decisions.push(body.toolCallId);
+          expect(body).toMatchObject({
+            runId: approval.runId,
+            requestContext: { requestId: 'review' }
+          });
+
+          return route.fulfill({
+            contentType: 'text/event-stream',
+            body: answer('Навык сохранён')
+          });
+        }
+      );
+      await expect(confirm).toBeEnabled();
+      expect(decisions).toEqual([]);
+      await confirm.click();
+      expected.push('Навык сохранён');
+      await expect(messages).toHaveText(expected);
+      await expect(confirm).toHaveCount(0);
+      expect(decisions).toEqual([approval.toolCallId]);
+    }
+    // То же выполнение с более поздней отметкой доставки.
+    lastResult = { ...next, completedAt: next.completedAt + 500 };
+    const repeated = page.waitForResponse('**/automations');
+
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await repeated;
+    await page.reload();
+    await expect(messages).toHaveText(expected, { timeout: 30_000 });
+    await expect(confirm).toHaveCount(0);
+    expect(await stored()).toEqual(expected);
+  } finally {
+    await second.close();
+  }
+}
+
+test('в открытом диалоге фоновый результат сохраняет ответ второй вкладки', async ({
+  page,
+  isMobile
+}): Promise<void> => {
+  await checkOpenDelivery(page, isMobile, 'deliver');
+});
+
+test('удаление вопроса до показа сводки сохраняет сводку и ответ второй вкладки', async ({
+  page,
+  isMobile
+}): Promise<void> => {
+  await checkOpenDelivery(page, isMobile, 'delete');
+});
+
+test('сбой чтения после доставки не теряет ответ и сводку при удалении вопроса', async ({
+  page,
+  isMobile
+}): Promise<void> => {
+  await checkOpenDelivery(page, isMobile, 'failed-read');
+});
+
+test('план из второй вкладки можно подтвердить сразу после получения сводки', async ({
+  page,
+  isMobile
+}): Promise<void> => {
+  await checkOpenDelivery(page, isMobile, 'approval');
+});
+
+test('сводка убирает кнопку действия, уже согласованного во второй вкладке', async ({
+  page,
+  isMobile
+}): Promise<void> => {
+  await checkOpenDelivery(page, isMobile, 'closed');
+});
+
 test('наблюдение возвращает изменения за время отсутствия один раз и в правильном порядке', async ({
   page, isMobile
 }): Promise<void> => {

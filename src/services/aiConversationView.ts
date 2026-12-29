@@ -99,6 +99,7 @@ export function createAiConversationView(
     if (
       base.role === 'user' ||
       base.content.trim() ||
+      base.productionActivity ||
       base.outputAttachments?.length
     ) {
       result.push(base);
@@ -178,7 +179,12 @@ export function createAiConversationView(
     )
       continue;
     if (message.id && seenIds.has(message.id)) continue;
-    if (!message.content.trim() && !message.outputAttachments?.length) continue;
+    if (
+      !message.content.trim() &&
+      !message.outputAttachments?.length &&
+      !message.productionActivity
+    )
+      continue;
     const display = { ...message, loading: false };
     delete display.pendingToolApproval;
     delete display.actionTask;
