@@ -18,6 +18,7 @@ import { installDesktopClipboardPermissions } from './services/desktop-permissio
 import { initDesktopScreenCapture } from './services/desktop-screen-capture';
 import { installDesktopCallControls } from './services/desktop-call-controls';
 import { restoreDesktopRecovery } from './services/desktop-recovery';
+import { runIndexedDbResetIfNeeded } from './utils/chat-startup-databases';
 
 performance.mark('chat-startup:modules-ready');
 const disposeIosPwaViewport = initIosPwaViewport();
@@ -27,21 +28,7 @@ import.meta.hot?.dispose(disposeIosPwaViewport);
 const disposeDesktopContextMenu = suppressDefaultDesktopContextMenu();
 import.meta.hot?.dispose(disposeDesktopContextMenu);
 
-const INDEXED_DB_RESET_EPOCH = 'chat-client-indexeddb-reset-2026-04-29-v1';
-const INDEXED_DB_RESET_DONE_KEY = 'chat.indexeddb.reset.done';
 const FONT_READY_TIMEOUT_MS = 1500;
-const INDEXED_DB_NAMES = [
-  'chat-sync-shadow-db',
-  'chat-topic-messages-db',
-  'chat-offline-state-db',
-  'chat-media-blob-cache-db'
-];
-// chat-messages-db содержит пользовательскую историю ИИ и исходники поручений,
-// а не восстанавливаемый кэш. Сброс кэшей не должен удалять сообщения и вложения.
-
-const hasIndexedDb = () =>
-  typeof window !== 'undefined' && typeof window.indexedDB !== 'undefined';
-
 const isMacEnvironment = (): boolean => {
   if (typeof navigator === 'undefined') {
     return false;
@@ -91,60 +78,6 @@ const clearTauriServiceWorkers = async (): Promise<void> => {
       await registration.unregister();
     })
   );
-};
-
-const deleteIndexedDb = async (dbName: string): Promise<boolean> => {
-  if (!hasIndexedDb()) {
-    return true;
-  }
-
-  return new Promise(resolve => {
-    const request = window.indexedDB.deleteDatabase(dbName);
-
-    request.onsuccess = () => resolve(true);
-    request.onerror = () => {
-      console.warn(`Failed to delete IndexedDB database: ${dbName}`);
-      resolve(false);
-    };
-    request.onblocked = () => {
-      console.warn(`IndexedDB delete was blocked for database: ${dbName}`);
-      resolve(false);
-    };
-  });
-};
-
-const runIndexedDbResetIfNeeded = async (): Promise<void> => {
-  if (
-    typeof window === 'undefined' ||
-    !hasIndexedDb() ||
-    !window.localStorage
-  ) {
-    return;
-  }
-
-  if (
-    window.localStorage.getItem(INDEXED_DB_RESET_DONE_KEY) ===
-    INDEXED_DB_RESET_EPOCH
-  ) {
-    return;
-  }
-
-  let allDeleted = true;
-
-  for (const dbName of INDEXED_DB_NAMES) {
-    const deleted = await deleteIndexedDb(dbName);
-
-    if (!deleted) {
-      allDeleted = false;
-    }
-  }
-
-  if (allDeleted) {
-    window.localStorage.setItem(
-      INDEXED_DB_RESET_DONE_KEY,
-      INDEXED_DB_RESET_EPOCH
-    );
-  }
 };
 
 const runAfterFirstPaint = (task: () => void): void => {
@@ -203,11 +136,14 @@ const runPostMountStartupTasks = (): void => {
       ]).catch(error =>
         console.warn('Не удалось подготовить окно звонка:', error)
       );
-    void runIndexedDbResetIfNeeded();
   });
 };
 
 const mountApp = async (): Promise<void> => {
+  void runIndexedDbResetIfNeeded().catch(error =>
+    console.warn('Не удалось очистить кэш чата', error)
+  );
+
   // A cold notification tap must establish the topic route and the forced
   // latest-page request before Vue mounts. Otherwise cached messages can paint
   // for one frame and then be replaced by the topic skeleton.

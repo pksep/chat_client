@@ -755,6 +755,28 @@ test.describe('Ссылка на сообщение в чате', () => {
     test(`открытие ссылки до загрузки кэша, ${upload}`, async ({
       page
     }): Promise<void> => {
+      // На занятом устройстве фоновые задачи запускаются уже после записи файла.
+      await page.addInitScript((): void => {
+        const resume = new Promise<void>(resolve => {
+          window.addEventListener('qa:resume-idle', () => resolve(), {
+            once: true
+          });
+        });
+        const schedule = window.requestIdleCallback?.bind(window);
+
+        window.requestIdleCallback = (callback, options): number => {
+          const run = (deadline: IdleDeadline): void => {
+            void resume.then(() => callback(deadline));
+          };
+
+          return schedule
+            ? schedule(run, options)
+            : window.setTimeout(
+                () => run({ didTimeout: true, timeRemaining: () => 0 }),
+                0
+              );
+        };
+      });
       await openDraftSession(page);
 
       const states = await page.evaluate(
@@ -812,6 +834,19 @@ test.describe('Ссылка на сообщение в чате', () => {
             }))
           )
             throw new Error('Не удалось сохранить вложение для проверки');
+
+          window.dispatchEvent(new Event('qa:resume-idle'));
+          const started = performance.now();
+
+          while (!localStorage.getItem('chat.indexeddb.reset.done')) {
+            if (performance.now() - started > 10_000) {
+              throw new Error('Не завершилась начальная очистка кэша');
+            }
+
+            await new Promise<void>(resolve =>
+              requestAnimationFrame(() => resolve())
+            );
+          }
 
           const loading = api.hydrateMessagesFromCache(topic, owner);
 

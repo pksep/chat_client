@@ -113,6 +113,71 @@ test('ранняя подготовка ждёт старый сброс; уда
   expect(result).toEqual({ before: 0, different: true, pendingStore: true });
 });
 
+test('перезапуск при занятой базе сохраняет новую отправку', async ({
+  page
+}): Promise<void> => {
+  const result = await page.evaluate(async () => {
+    const module = '/src/utils/chat-startup-databases.ts';
+    const {
+      runIndexedDbResetIfNeeded,
+      openChatDatabase
+    }: typeof import('../src/utils/chat-startup-databases') = await import(
+      module
+    );
+    const held = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('chat-media-blob-cache-db');
+
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const waiting = new Promise<void>(resolve => {
+      held.onversionchange = () => resolve();
+    });
+    const first = runIndexedDbResetIfNeeded();
+    const cache = await openChatDatabase('chat-topic-messages-db');
+
+    if (!cache) throw new Error('Нет хранилища исходящих файлов');
+
+    await waiting;
+    await new Promise<void>((resolve, reject) => {
+      const tx = cache.transaction('pendingUploadMeta', 'readwrite');
+
+      tx.objectStore('pendingUploadMeta').put({
+        cacheKey: 'user:pending',
+        uploadPercent: 57
+      });
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+
+    const key = 'chat.indexeddb.reset.done';
+    const early = localStorage.getItem(key);
+    const second = runIndexedDbResetIfNeeded();
+
+    held.close();
+    await Promise.all([first, second]);
+    await runIndexedDbResetIfNeeded();
+
+    const db = await openChatDatabase('chat-topic-messages-db');
+
+    if (!db) throw new Error('Хранилище недоступно после перезапуска');
+
+    const percent = await new Promise<number | undefined>((resolve, reject) => {
+      const request = db
+        .transaction('pendingUploadMeta')
+        .objectStore('pendingUploadMeta')
+        .get('user:pending');
+
+      request.onsuccess = () => resolve(request.result?.uploadPercent);
+      request.onerror = () => reject(request.error);
+    });
+
+    return { early, completed: Boolean(localStorage.getItem(key)), percent };
+  });
+
+  expect(result).toEqual({ early: null, completed: true, percent: 57 });
+});
+
 test('уведомление заранее читает только локальные изменения своей переписки и использует их один раз', async ({
   page
 }) => {
