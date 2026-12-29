@@ -686,8 +686,19 @@ describe('useMastra stream lifecycle', () => {
   }
 
   for (const decision of ['approve', 'decline'] as const) {
-    for (const status of ['pending', 'accepted', 'unknown'] as const) {
-      test(`после остановки ${decision} без результата сверяет исходное решение, ${status}`, async (): Promise<void> => {
+    for (const [status, stopped, onReload = 'pending'] of [
+      ['pending', true],
+      ['pending', false],
+      ['accepted', true],
+      ['accepted', false],
+      ['unknown', true],
+      ['unknown', false],
+      ['unknown', false, 'accepted']
+    ] as const) {
+      const stopResult = stopped ? 'подтверждена' : 'без подтверждения';
+      const recheck = status === 'unknown' ? `, при сверке ${onReload}` : '';
+
+      test(`остановка ${decision} ${stopResult}, решение ${status}${recheck}`, async (): Promise<void> => {
         const request = spyOn(globalThis, 'fetch')
           .mockImplementationOnce(
             async (_url, init) =>
@@ -700,9 +711,9 @@ describe('useMastra stream lifecycle', () => {
               })
           )
           .mockResolvedValueOnce(
-            status === 'pending'
-              ? new Response(null, { status: 503 })
-              : Response.json({ aborted: true })
+            stopped
+              ? Response.json({ aborted: true })
+              : new Response(null, { status: 503 })
           );
         const runtime = useMastra({ agentId: 'test-agent', chatId: 'chat' });
         runtimes.push(runtime);
@@ -756,6 +767,16 @@ describe('useMastra stream lifecycle', () => {
           expect(runtime.messages.value.some(message => message.loading)).toBe(
             false
           );
+          const stopNotice = 'Сервер не подтвердил остановку ответа.';
+          const notices = (messages: AIMessage[]): number =>
+            messages.filter(item => item.content.includes(stopNotice)).length;
+
+          expect(runtime.lastError.value?.includes(stopNotice) ?? false).toBe(
+            !stopped
+          );
+          expect(notices(runtime.messages.value)).toBe(stopped ? 0 : 1);
+          expect(notices(savedHistories.at(-1) ?? [])).toBe(stopped ? 0 : 1);
+
           if (status === 'pending') {
             expect(runtime.pendingApproval.value).toEqual(approval);
             expect(savedHistories.at(-1)?.[0]?.pendingToolApproval).toEqual(
@@ -779,14 +800,23 @@ describe('useMastra stream lifecycle', () => {
           }
 
           runtime.dispose();
-          approvalStatus = 'pending';
+          approvalStatus = onReload;
           const reopened = useMastra({ agentId: 'test-agent', chatId: 'chat' });
           runtimes.push(reopened);
           await reopened.waitForHistory();
 
+          const accepted = status === 'accepted' || onReload === 'accepted';
+
           expect(reopened.pendingApproval.value).toEqual(
-            status === 'accepted' ? null : approval
+            accepted ? null : approval
           );
+          expect(notices(reopened.messages.value)).toBe(stopped ? 0 : 1);
+          expect(notices(savedHistories.at(-1) ?? [])).toBe(stopped ? 0 : 1);
+          expect(
+            reopened.messages.value.some(message =>
+              message.content.includes('Сервер получил решение')
+            )
+          ).toBe(accepted);
           expect(checkApproval).toHaveBeenCalledTimes(
             status === 'unknown' ? 2 : 1
           );
@@ -954,6 +984,54 @@ describe('useMastra stream lifecycle', () => {
         savedHistories.at(-1)?.some(item => item.pendingToolApproval)
       ).toBe(false);
     } finally {
+      request.mockRestore();
+    }
+  });
+
+  test('перезагрузка во время сверки сохраняет отказ остановки и не повторяет решение', async (): Promise<void> => {
+    await saveChatMessages('chat', [question, prompt]);
+    const runtime = await openHistory();
+    const status = Promise.withResolvers<string>();
+    checkApproval.mockImplementationOnce(() => status.promise);
+    const request = spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(
+        async (_url, init) =>
+          new Promise<Response>((_, reject) => {
+            init?.signal?.addEventListener(
+              'abort',
+              () => reject(init.signal?.reason),
+              { once: true }
+            );
+          })
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 503 }));
+    const result = runtime.resolveToolApproval('approve');
+
+    try {
+      await waitFor(() => request.mock.calls.length === 1);
+      runtime.stopResponse();
+      await waitFor(() => checkApproval.mock.calls.length === 1);
+      const saved = savedHistories.at(-1)?.at(-1);
+
+      expect(saved?.content).toContain('Сервер не подтвердил остановку');
+      expect(saved?.approvalCheck?.promptId).toBe(prompt.id);
+      runtime.dispose();
+      approvalStatus = 'accepted';
+      const reopened = await openHistory();
+      const content = reopened.messages.value.at(-1)?.content;
+
+      expect(content).toContain('Сервер не подтвердил остановку');
+      expect(content).toContain('Сервер получил решение');
+      expect(reopened.pendingApproval.value).toBeNull();
+      expect(checkApproval).toHaveBeenCalledTimes(2);
+      expect(request).toHaveBeenCalledTimes(2);
+      status.resolve('pending');
+      await result;
+      expect(savedHistories.at(-1)?.at(-1)?.content).toBe(content);
+      expect(reopened.pendingApproval.value).toBeNull();
+    } finally {
+      status.resolve('pending');
+      await result;
       request.mockRestore();
     }
   });

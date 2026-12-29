@@ -118,6 +118,8 @@ interface ActiveResponse {
 
 const AI_STREAM_UI_FLUSH_MS = 50;
 const AI_STREAM_SAVE_DEBOUNCE_MS = 250;
+const STOP_UNCONFIRMED =
+  'Вывод остановлен. Сервер не подтвердил остановку ответа.';
 
 // Браузер может оставить запрос открытым после отмены до получения заголовков.
 function fetchAiResponse(
@@ -997,20 +999,26 @@ const useMastra = (options?: UseMastraOptions | false) => {
         message.requestId === requestId
     );
 
+    const stopError = check.stopUnconfirmed ? STOP_UNCONFIRMED : null;
+
     if (status === 'pending' && prompt) {
-      messages.value = messages.value
-        .filter(item => item.id !== reply.id)
-        .map(item =>
-          item.id === prompt.id
-            ? { ...item, pendingToolApproval: check.approval }
-            : item
-        );
+      messages.value = messages.value.flatMap((item): Message[] => {
+        if (item.id === prompt.id)
+          return [{ ...item, pendingToolApproval: check.approval }];
+        if (item.id !== reply.id) return [item];
+
+        return stopError
+          ? [{ ...item, content: stopError, approvalCheck: undefined }]
+          : [];
+      });
       pendingApproval.value = check.approval;
-      lastError.value = null;
+      lastError.value = stopError;
     } else {
       const received = status === 'accepted';
       const content = received
-        ? approvalWarning(check.decision, true)
+        ? [stopError, approvalWarning(check.decision, true)]
+            .filter(Boolean)
+            .join(' ')
         : reply.content;
 
       lastError.value = content;
@@ -1908,7 +1916,7 @@ const useMastra = (options?: UseMastraOptions | false) => {
 
         const stopError =
           stopped === false || (approvalSent && !stopped)
-            ? 'Вывод остановлен. Сервер не подтвердил остановку ответа.'
+            ? STOP_UNCONFIRMED
             : null;
 
         const index = responseIndex();
@@ -1928,9 +1936,22 @@ const useMastra = (options?: UseMastraOptions | false) => {
             .filter(Boolean)
             .join(' ');
 
-          if (checkpoint) {
+          if (checkpoint?.approvalCheck) {
             preparationStatus.value = 'Проверяю, получено ли решение';
-            await verifyStoppedApproval({ ...checkpoint, content });
+            if (stopError) {
+              // Сверка решения может завершиться уже после перезагрузки.
+              run.checkpoint = {
+                ...checkpoint,
+                content,
+                approvalCheck: {
+                  ...checkpoint.approvalCheck,
+                  stopUnconfirmed: true
+                }
+              };
+              persistStreamSnapshot();
+            }
+
+            await verifyStoppedApproval(run.checkpoint ?? checkpoint);
 
             return;
           }

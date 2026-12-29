@@ -57,6 +57,8 @@ export interface AIMessage {
     promptId: string;
     approval: PendingToolApproval;
     decision: 'approve' | 'decline';
+    /** Сверка решения не подтверждает остановку вывода на сервере. */
+    stopUnconfirmed?: true;
   };
 }
 

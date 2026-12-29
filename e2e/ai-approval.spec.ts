@@ -301,6 +301,9 @@ for (const [interrupt, status] of [
   ['остановка подтверждения', 'pending'],
   ['остановка подтверждения', 'accepted'],
   ['остановка подтверждения', 'unknown'],
+  ['сервер не подтвердил остановку', 'accepted'],
+  ['сервер не подтвердил остановку', 'pending'],
+  ['сервер не подтвердил остановку', 'unknown'],
   ['перезагрузка во время подтверждения', 'pending'],
   ['перезагрузка во время подтверждения', 'accepted']
 ] as const) {
@@ -312,8 +315,8 @@ for (const [interrupt, status] of [
     const toolCallId = 'time-entry-tool-call';
     const attempts: string[] = [];
     const checks: string[] = [];
-    const slowStop =
-      interrupt === 'остановка подтверждения' && status === 'pending';
+    const failedStop = interrupt === 'сервер не подтвердил остановку';
+    const slowStop = failedStop && status === 'pending';
     const abortReply = Promise.withResolvers<void>();
     const statusReply = Promise.withResolvers<void>();
     let release!: () => void;
@@ -410,9 +413,7 @@ for (const [interrupt, status] of [
         if (slowStop) await abortReply.promise;
 
         return route.fulfill(
-          status === 'pending'
-            ? { status: 503, body: '' }
-            : { json: { aborted: true } }
+          failedStop ? { status: 503, body: '' } : { json: { aborted: true } }
         );
       }
     );
@@ -505,6 +506,10 @@ for (const [interrupt, status] of [
         await expect(confirm).toHaveCount(0);
       }
 
+      const stopNotice = answers.filter({
+        hasText: 'Сервер не подтвердил остановку ответа.'
+      });
+      await expect(stopNotice).toHaveCount(failedStop ? 1 : 0);
       release();
 
       const savedState = (): Promise<string> =>
@@ -534,6 +539,7 @@ for (const [interrupt, status] of [
         expect(attempts).toEqual([requestId]);
       } else {
         await expect(confirm).toBeEnabled({ timeout: 30_000 });
+        await expect(stopNotice).toHaveCount(failedStop ? 1 : 0);
         expect(attempts).toEqual([requestId]);
         await confirm.click();
         await expect(
@@ -542,6 +548,7 @@ for (const [interrupt, status] of [
         expect(attempts).toEqual([requestId, requestId]);
       }
 
+      await expect(stopNotice).toHaveCount(failedStop ? 1 : 0);
       expect(checks).toHaveLength(status === 'unknown' ? 2 : 1);
       await expect(
         answers.filter({ hasText: /Поздний ответ|получил ли сервер решение/u })
