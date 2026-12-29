@@ -505,14 +505,15 @@ export const flushTelemetryEvents = async (
     }
     if (oversizedIds.size > 0) removeEvents(oversizedIds);
 
-    // При закрытии страницы WebKit отменяет обычный запрос.
-    // Для небольших пакетов разрешаем завершить уже начатую отправку.
-    const keepalive =
-      sendingAuthEvents ||
-      (reason === 'unload' && bytes <= TELEMETRY_KEEPALIVE_BYTES);
-
     while (batch.length > 0 && getTelemetryAuthToken() === token) {
       const body = JSON.stringify({ events: batch });
+      // После ответа 413 меньший пакет уже может пройти при закрытии страницы.
+      const keepalive =
+        sendingAuthEvents ||
+        (reason === 'unload' &&
+          telemetryEncoder.encode(body).byteLength <=
+            TELEMETRY_KEEPALIVE_BYTES);
+
       const response = await withNetworkTimeout(
         signal =>
           fetch(`${api}/telemetry/events`, {
