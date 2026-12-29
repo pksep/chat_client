@@ -60,6 +60,7 @@ export default defineConfig({
         'file-download-cancel.spec.ts',
         'browser-file-download.spec.ts',
         'telemetry-location.spec.ts',
+        'telemetry-lifecycle.spec.ts',
         'desktop-app-download.spec.ts',
         'message-reaction-picker-position.spec.ts',
         'forward-modal-desktop.spec.ts',
@@ -72,6 +73,7 @@ export default defineConfig({
       testMatch: [
         'ai-history-storage.spec.ts',
         'winter-decoration.spec.ts',
+        'telemetry-lifecycle.spec.ts',
         'ios-pwa.spec.ts',
         'history-entry.spec.ts',
         'ios-compact-modals.spec.ts',
