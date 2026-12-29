@@ -43,6 +43,7 @@ export default defineConfig({
     {
       name: 'webkit-desktop',
       testMatch: [
+        'ai-history-storage.spec.ts',
         'macos-desktop.spec.ts',
         'macos-form-styles.spec.ts',
         'image-editor-desktop.spec.ts',
@@ -69,6 +70,7 @@ export default defineConfig({
     {
       name: 'webkit-iphone-pwa',
       testMatch: [
+        'ai-history-storage.spec.ts',
         'winter-decoration.spec.ts',
         'ios-pwa.spec.ts',
         'history-entry.spec.ts',

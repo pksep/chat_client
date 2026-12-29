@@ -1451,9 +1451,12 @@ test('Tauri открывает обычный чат, а явный выбор �
   const editor = page.locator('.ai-assistant__composer');
   const folder = agents.getByRole('button', { name: 'Выбрать папку проекта' });
 
-  await expect(tabs.getByRole('tab')).toHaveText(['Агенты', 'Чаты'], {
-    timeout: 20_000
-  });
+  const waitForSections = (): Promise<void> =>
+    expect(tabs.getByRole('tab')).toHaveText(['Агенты', 'Чаты'], {
+      timeout: 20_000
+    });
+
+  await waitForSections();
   await expect(chatsTab).toHaveAttribute('aria-selected', 'true');
   await expectPlainCreateIcon(page.getByTestId('AI-MenuPanel').filter({ visible: true }));
   await expect(editor).toBeVisible();
@@ -1591,6 +1594,7 @@ test('Tauri открывает обычный чат, а явный выбор �
   await expect(project.locator('.ai-composer-settings__folder')).toBeVisible();
 
   await page.goto(`/ai/${CHAT_SESSION_ID}`);
+  await waitForSections();
   await expect(chatsTab).toHaveAttribute('aria-selected', 'true');
   await expect(
     page.locator('[data-testid$="-Header-AIAssistantTitle"]')
