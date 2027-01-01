@@ -6,10 +6,10 @@
     <deleted t="I">8</deleted>
     <error t="S">undefined method '[]' for nil</error>
     <inserted t="I">8</inserted>
-    <seconds t="F">296.075495894</seconds>
+    <seconds t="F">271.283119636</seconds>
     <version t="S">0.60.0</version>
     <what t="S">judges-summary</what>
-    <when t="T">2026-12-31T22:16:17Z</when>
+    <when t="T">2027-01-01T03:17:16Z</when>
   </f>
   <f>
     <_id t="I">1</_id>
