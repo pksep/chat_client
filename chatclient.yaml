@@ -4,10 +4,10 @@
   deleted: 8
   error: undefined method '[]' for nil
   inserted: 8
-  seconds: 249.611727955
+  seconds: 327.544338709
   version: 0.60.0
   what: judges-summary
-  when: 2027-01-02 01:42:03.296854280 Z
+  when: 2027-01-02 08:34:24.591935229 Z
 - _id: 1
   _job: 22088240971
   _time: 2026-02-17 06:25:36.183556345 Z
